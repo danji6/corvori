@@ -31,6 +31,20 @@ export const TOOL_CAPABILITIES = [
     tools: [ToolNames.COPY_ATTACHMENT_TOOL_NAME, ToolNames.ATTACH_FILE_TOOL_NAME],
   },
   {
+    name: ToolNames.SEARCH_MEMORIES_TOOL_NAME,
+    label: 'Search memories',
+    description: 'Look up memories from past interactions.',
+    category: 'memory',
+    tools: [ToolNames.SEARCH_MEMORIES_TOOL_NAME],
+  },
+  {
+    name: ToolNames.UPDATE_MEMORY_TOOL_NAME,
+    label: 'Update memory',
+    description: 'Save, correct, or forget a memory.',
+    category: 'memory',
+    tools: [ToolNames.UPDATE_MEMORY_TOOL_NAME],
+  },
+  {
     name: ToolNames.TASK_TOOL_NAME,
     label: 'Delegate tasks',
     description: 'Delegate work to subagents.',

@@ -22,6 +22,8 @@ import {
 type ToolIconName = BuiltinToolName | typeof ToolNames.EXEC_TOOL_NAME | typeof ToolNames.LIST_TOOL_NAME
 
 const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
+  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: LibraryIcon,
+  [ToolNames.UPDATE_MEMORY_TOOL_NAME]: PencilIcon,
   [ToolNames.WRITE_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.EDIT_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.READ_FILE_TOOL_NAME]: BookOpenTextIcon,

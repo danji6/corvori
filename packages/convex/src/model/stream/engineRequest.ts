@@ -113,6 +113,7 @@ async function prepareRequestPrefix(
     trimWindow: trimContext ? contextWindow : undefined,
     operationMessages,
     historyRows,
+    recallExecution: execution,
   })
 }
 

@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 import { buildRows, findToolRow } from '@/lib/chat'
 import type { MessageRecord } from '@/lib/chat/types'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import type { UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
 
@@ -367,6 +368,25 @@ describe('sender grouping', () => {
     ])
     expect(rows[2]).toMatchObject({ grouped: true })
     expect(rows.at(-1)).toMatchObject({ duration: 2 })
+  })
+
+  test('keeps the header on a reply that used recalled memories', () => {
+    const withRecall: MessageRecord = {
+      ...agentMeta,
+      metadata: {
+        recalledMemories: [{
+          id: 'memory' as Id<'agentMemories'>,
+          text: 'An excerpt',
+          revision: 1,
+        }],
+      },
+    }
+    const rows = rowsFor({ first: agentMeta, recalled: withRecall }, true)
+
+    expect(rows.filter((row) => row.kind === 'header').map((row) => row.messageId))
+      .toEqual(['first', 'recalled'])
+    expect(rows.filter((row) => row.kind === 'footer').map((row) => row.duration))
+      .toEqual([1, 1])
   })
 
   test('waits for the grouped continuation to finish across a hidden note', () => {

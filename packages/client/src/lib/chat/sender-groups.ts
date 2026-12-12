@@ -32,6 +32,8 @@ export function messageSenderKey(
   record: MessageRecord | undefined,
 ): string | null {
   if (!record?.sender || record.type) return null
+  // Keep the recall control with the reply that used those excerpts.
+  if (record.metadata?.recalledMemories?.length) return null
   const role = messageDisplayRole(message, record)
   const name = role === 'system' ? null : toDisplayName(record.senderName)
   return `${role}:${record.sender.type}:${record.sender.id}:${name ?? ''}`

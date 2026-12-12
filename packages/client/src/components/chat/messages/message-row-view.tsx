@@ -286,6 +286,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
             sender={sender}
             role={role}
             avatarRef={avatarHighlightRef}
+            recalledMemories={messageMeta?.metadata?.recalledMemories}
             timestamp={timestamp}
             openKey={`${row.messageId}:v${
               messageMeta?.selectedVersion ?? 1
@@ -301,6 +302,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
             sender={sender}
             role={role}
             avatarRef={avatarHighlightRef}
+            recalledMemories={messageMeta?.metadata?.recalledMemories}
             timestamp={timestamp}
             gutter
           />

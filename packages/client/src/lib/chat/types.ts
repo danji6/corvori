@@ -78,7 +78,7 @@ export type MessageRecord =
     | 'position'
   >
   & {
-    metadata?: Pick<MessageMetadata, 'error' | 'warnings' | 'usage'>
+    metadata?: Pick<MessageMetadata, 'error' | 'warnings' | 'usage' | 'recalledMemories'>
     /** Sum of the loaded segments' serialized sizes. */
     sizeBytes: number
     segments: MessageSegmentInfo[]

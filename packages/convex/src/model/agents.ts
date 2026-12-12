@@ -1,5 +1,6 @@
 import type { Prompt } from '@cv/core/types/prompts'
 
+import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
@@ -233,6 +234,7 @@ export async function remove(
     })
   }
 
+  await ctx.scheduler.runAfter(0, internal.memories._clean, { agentId })
   await Prompts.removeForAgent(ctx, agentId)
   await Reminders.removeForAgent(ctx, agentId)
   await removeSessionCache(ctx, agentId)

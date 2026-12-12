@@ -48,6 +48,7 @@
     "@hono/node-server": "^2.1.11",
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
+    "@huggingface/transformers": "4.3.2",
     "@internationalized/date": "^3.12.4",
     "@material/material-color-utilities": "^0.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",

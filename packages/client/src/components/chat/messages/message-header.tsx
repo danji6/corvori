@@ -6,7 +6,10 @@ import { useMinuteClock } from '@/hooks/minute-clock'
 import type { MessageRole, UIAvatar } from '@/lib/chat'
 import { cn, formatFullTimestamp, formatMessageTimestamp } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import type { MemoryExcerpt } from '@cv/convex/validators/memories'
 import { useCallback } from 'react'
+
+import { MemoryRecall } from './memory-recall'
 
 export type MessageSender = { name: string; avatarId?: Id<'avatars'> }
 
@@ -15,6 +18,7 @@ export type MessageHeaderProps = {
   role: MessageRole
   avatarRef?: React.Ref<HTMLDivElement>
   labelRef?: React.Ref<HTMLDivElement>
+  recalledMemories?: MemoryExcerpt[]
   /** Content rendered inline after the name. */
   extra?: React.ReactNode
   /** Message creation timestamp (ms) rendered after the name or extra slot. */
@@ -40,6 +44,7 @@ export function MessageHeader({
   avatarRef,
   labelRef,
   extra,
+  recalledMemories,
   timestamp,
   gutter,
 }: MessageHeaderProps) {
@@ -66,7 +71,7 @@ export function MessageHeader({
     )
     : name
 
-  const content = timestamp !== undefined
+  const content = timestamp !== undefined || recalledMemories?.length
     ? (
       <div
         className={cn(
@@ -75,7 +80,8 @@ export function MessageHeader({
         )}
       >
         {label}
-        <MessageTimestamp timestamp={timestamp} />
+        {!!recalledMemories?.length && <MemoryRecall records={recalledMemories} />}
+        {timestamp !== undefined && <MessageTimestamp timestamp={timestamp} />}
       </div>
     )
     : gutter
