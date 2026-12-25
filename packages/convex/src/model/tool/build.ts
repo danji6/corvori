@@ -19,6 +19,7 @@ import type { Session } from '../session/types'
 import { createAskTool } from './ask'
 import { createReadAttachmentTool } from './attachments'
 import { createAttachmentTransferTool } from './attachmentTransfers'
+import { createBrowserTool } from './browser'
 import type { PlanToolContext, WorkspaceToolContext } from './context'
 import type { FilesystemCall } from './executionApprovals'
 import { createEditFileTool, createReadFileTool, createWriteFileTool } from './files'
@@ -208,6 +209,7 @@ export async function getEnabledTools(
     mcpByName,
     resources: resources ?? EMPTY_TOOL_RESOURCES,
     workspace,
+    browserActor: options,
     skillsContext: ctx && options?.execution
       ? {
         ctx,
@@ -344,6 +346,7 @@ type BuildContext = {
   mcpByName: Map<string, McpManifestEntry>
   resources: ToolResources
   workspace?: WorkspaceToolContext
+  browserActor?: Pick<ToolBuildOptions, 'invokedBy' | 'agentId'>
   planContext?: PlanToolContext
   messageId?: Id<'messages'>
   execution?: StreamExecutionArgs
@@ -394,6 +397,9 @@ async function createManifestTool(
         ...build.execution,
         messageId: build.messageId,
       }) as Promise<AnyTool>
+    case ToolNames.BROWSER_TOOL_NAME:
+      if (!workspace) return undefined
+      return createBrowserTool(workspace, build.browserActor)
     case ToolNames.WEB_FETCH_TOOL_NAME:
       return createWebFetchTool()
     case ToolNames.WEB_SEARCH_TOOL_NAME:

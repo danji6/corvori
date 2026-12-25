@@ -16,7 +16,7 @@ import { loadEnvFile } from './env-file'
 import { assertPorts } from './ports'
 import { finishesWithin, type ManagedProcess, ProcessManager } from './processes'
 import { ensureSandboxHelpers } from './sandbox-helpers'
-import { startSidecar } from './sidecar'
+import { nativeBrowserToken, startSidecar } from './sidecar'
 import { applyUpdateIfRequested, rollbackUpdate } from './update'
 
 export async function run(args: string[]) {
@@ -185,6 +185,8 @@ async function start(
   console.log(`${APP_NAME} ready at http://localhost:${port}`)
   notify({
     type: 'ready',
+    nativeBrowserToken,
+    sidecarPort: config.sidecarPort,
     port,
     key,
     dataDir: config.dataDir,
@@ -226,7 +228,10 @@ function startFrontend(config: RunnerConfig, manager: ProcessManager) {
   ]
   return manager.spawn('vite-dev', args, {
     cwd: config.clientRoot,
-    env: { CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl },
+    env: {
+      CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl,
+      CORVORI_BROWSER_PORT: String(config.sidecarPort),
+    },
   })
 }
 

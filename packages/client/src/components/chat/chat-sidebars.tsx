@@ -7,7 +7,9 @@ import { isTasksPath } from '@/lib/chat/paths'
 import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
+import { api } from '@cv/convex/_generated/api'
 import { truncate } from '@cv/core/utils/strings'
+import { useQuery } from 'convex/react'
 import { memo, useRef } from 'react'
 import { useLocation } from 'wouter'
 
@@ -15,6 +17,7 @@ import type { SidebarShellProps } from '../ui/sidebar'
 import { ManageAgentsButton } from './entities/agent/agent-settings'
 import { ChatSettingsButton } from './entities/user/user-settings'
 import { NotificationInboxButton } from './notifications/notification-inbox'
+import { RightSidebarPanel } from './right-sidebar-panel'
 import { SearchHistoryButton, useChatSearch } from './search'
 import { AgentsStrip, JoinSessionButton, NewSessionButton, SessionListView, SessionPanel } from './sessions'
 import { UpdateButton } from './update-button'
@@ -199,41 +202,54 @@ function LeftSidebarSessions() {
 }
 
 const RightSidebar = memo(function RightSidebar() {
-  const { available: canSearch } = useChatSearch()
+  const account = useAccountId()
+  const session = useActiveSession()
+  const defaultWidth = window.corvori?.browserView
+    ? Math.round(window.innerWidth / 2)
+    : undefined
+  const grant = useQuery(api.sessions.browserAccess,
+    session ? { sessionId: session._id } : 'skip')
 
   return (
     <ChatSidebar side='right'>
-      <Sidebar.Panel>
-        <Sidebar.Collapsed>
-          <Sidebar.Header className='items-center'>
-            <QuickTooltip text='Expand' side='left'>
-              <Sidebar.Toggle className='text-muted-foreground' />
-            </QuickTooltip>
-          </Sidebar.Header>
-          <Sidebar.Content className='items-center'>
-            <AgentsStrip />
-          </Sidebar.Content>
-          <Sidebar.Footer className='items-center'>
-            {canSearch && (
-              <QuickTooltip text='Search (Ctrl+Shift+F)' side='left'>
-                <SearchHistoryButton collapsed />
-              </QuickTooltip>
-            )}
-            <NotificationInboxButton />
-          </Sidebar.Footer>
-        </Sidebar.Collapsed>
-        <Sidebar.Expanded>
-          <Sidebar.Header>
-            <Sidebar.Toggle />
-          </Sidebar.Header>
-          <Sidebar.Content>
-            <SessionPanel />
-          </Sidebar.Content>
-        </Sidebar.Expanded>
-      </Sidebar.Panel>
+      <RightSidebarPanel
+        resize={{
+          initial: getSidebarState(account, 'right').width ?? defaultWidth,
+          save: width => setSidebarState(account, 'right', { width }),
+        }}
+        session={<SessionPanel />}
+        key={grant ? grant.sessionId + grant.userId + grant.access : 'session'}
+        grant={grant ?? undefined}
+        collapsed={<RightSidebarRail />}
+      />
     </ChatSidebar>
   )
 })
+
+function RightSidebarRail() {
+  const { available: canSearch } = useChatSearch()
+
+  return (
+    <>
+      <Sidebar.Header className='items-center'>
+        <QuickTooltip text='Expand' side='left'>
+          <Sidebar.Toggle className='text-muted-foreground' />
+        </QuickTooltip>
+      </Sidebar.Header>
+      <Sidebar.Content className='items-center'>
+        <AgentsStrip />
+      </Sidebar.Content>
+      <Sidebar.Footer className='items-center'>
+        {canSearch && (
+          <QuickTooltip text='Search (Ctrl+Shift+F)' side='left'>
+            <SearchHistoryButton collapsed />
+          </QuickTooltip>
+        )}
+        <NotificationInboxButton />
+      </Sidebar.Footer>
+    </>
+  )
+}
 
 function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
   const { open, isOpen, isMobile } = useSidebar()

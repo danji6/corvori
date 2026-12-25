@@ -1,16 +1,17 @@
 import { Dialog, RippleButton, Sidebar, TrashButton } from '@/components/ui'
-import { FolderIcon, TerminalIcon } from '@/components/ui/icons'
+import { FolderIcon, GlobeIcon, TerminalIcon } from '@/components/ui/icons'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { RevokeSessionApprovalArgs } from '@cv/convex/validators/approvals'
-import { useMutation, useQuery } from 'convex/react'
+import { localSiteDescription, localTarget } from '@cv/core/browser'
+import { useAction, useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { type ReactNode, useState } from 'react'
 
 type PermissionListProps = {
   sessionId: Id<'sessions'>
-  kind: 'commands' | 'paths'
+  kind: 'commands' | 'paths' | 'sites'
 }
 
 type ApprovalList = RevokeSessionApprovalArgs['list']
@@ -30,15 +31,76 @@ export function SessionPermissionsSection(
       <Sidebar.Item className='gap-1 px-2'>
         <PermissionDialog sessionId={sessionId} kind='commands' />
         <PermissionDialog sessionId={sessionId} kind='paths' />
+        <PermissionDialog sessionId={sessionId} kind='sites' />
+        <ClearBrowser sessionId={sessionId} />
       </Sidebar.Item>
     </Sidebar.Section>
   )
 }
 
+function ClearBrowser({ sessionId }: Pick<PermissionListProps, 'sessionId'>) {
+  const grant = useQuery(api.sessions.browserAccess, { sessionId })
+  const clear = useAction(api.actions.sessions.clearBrowser)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!grant?.owner) return null
+  async function confirm() {
+    setBusy(true)
+    try {
+      await clear({ sessionId })
+      setOpen(false)
+    } catch (error) {
+      toastError(error, 'Could not clear browser data')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        render={<RippleButton variant='stealth' className='w-full justify-start' />}
+      >
+        <GlobeIcon />Clear browser data
+      </Dialog.Trigger>
+      <Dialog.Content>
+        <Dialog.Header>
+          <Dialog.Title>Clear browser data?</Dialog.Title>
+          <Dialog.Description>
+            This closes all tabs and removes saved sign-ins and site data for everyone in
+            this conversation. Site approvals stay in place.
+          </Dialog.Description>
+        </Dialog.Header>
+        <Dialog.Footer>
+          <RippleButton variant='stealth' onClick={() => setOpen(false)}>
+            Cancel
+          </RippleButton>
+          <RippleButton variant='destructive' disabled={busy} onClick={confirm}>
+            Clear data
+          </RippleButton>
+        </Dialog.Footer>
+      </Dialog.Content>
+    </Dialog>
+  )
+}
+
 function PermissionDialog({ sessionId, kind }: PermissionListProps) {
-  const commands = kind === 'commands'
-  const title = commands ? 'Allowed Commands' : 'Allowed Paths'
-  const Icon = commands ? TerminalIcon : FolderIcon
+  const { title, Icon, description } = {
+    commands: {
+      title: 'Allowed Commands',
+      Icon: TerminalIcon,
+      description: 'Shell permissions',
+    },
+    sites: {
+      title: 'Allowed Sites',
+      Icon: GlobeIcon,
+      description: 'Browser permissions',
+    },
+    paths: {
+      title: 'Allowed Paths',
+      Icon: FolderIcon,
+      description: 'File access permissions',
+    },
+  }[kind]
 
   return (
     <Dialog>
@@ -52,8 +114,7 @@ function PermissionDialog({ sessionId, kind }: PermissionListProps) {
         <Dialog.Header className='pr-10'>
           <Dialog.Title>{title}</Dialog.Title>
           <Dialog.Description className='text-muted-foreground'>
-            {commands ? 'Shell permissions' : 'File access permissions'}{' '}
-            remembered for this session.
+            {description} remembered for this session.
           </Dialog.Description>
         </Dialog.Header>
         <div className='min-h-0 overflow-y-auto'>
@@ -77,6 +138,20 @@ function PermissionList({ sessionId, kind }: PermissionListProps) {
   }
   if (!permissions) {
     return <PermissionStatus>Permissions are unavailable.</PermissionStatus>
+  }
+  if (kind === 'sites') {
+    return permissions.sites?.length
+      ? (
+        <PermissionValues
+          list='sites'
+          entries={permissions.sites.map(value => ({
+            value,
+            description: localTarget(new URL(value)) ? localSiteDescription : undefined,
+          }))}
+          onRevoke={onRevoke}
+        />
+      )
+      : <PermissionStatus>No browser sites to manage.</PermissionStatus>
   }
   if (kind === 'paths') {
     return permissions.paths.length
