@@ -747,9 +747,22 @@ test('work details grow upward at the bottom', async ({ page }) => {
     )
     .toBeLessThanOrEqual(1)
 
-  const { start, end, frames } = await work.evaluate(async (button) => {
+  const { start, end, frames, removed } = await work.evaluate(async (button) => {
     const start = scrollY
     const frames: { bottomDistance: number; opening: boolean }[] = []
+    // Rows above the viewport should leave once as the window moves down.
+    const removed: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          const key = node instanceof HTMLElement && node.dataset.rowKey
+          if (key) removed.push(key)
+        }
+      }
+    })
+    observer.observe(button.closest('[data-slot="transcript-window"]')!, {
+      childList: true,
+    })
     const deadline = performance.now() + 5000
     let lastHeight = -1
     let stable = 0
@@ -766,9 +779,11 @@ test('work details grow upward at the bottom', async ({ page }) => {
       stable = hasDetails && !opening && height === lastHeight ? stable + 1 : 0
       lastHeight = height
       frames.push({ bottomDistance: height - innerHeight - scrollY, opening })
-      if (stable >= 8) return { start, end: scrollY, frames }
+      if (stable >= 8) break
     }
-    throw new Error('The work details did not finish expanding')
+    observer.disconnect()
+    if (stable < 8) throw new Error('The work details did not finish expanding')
+    return { start, end: scrollY, frames, removed }
   })
 
   expect(frames.some((frame) => frame.opening)).toBe(true)
@@ -776,6 +791,7 @@ test('work details grow upward at the bottom', async ({ page }) => {
     true,
   )
   expect(end).toBeGreaterThan(start + 20)
+  expect(removed).toEqual([...new Set(removed)])
 })
 
 test('preparing a work summary keeps the existing reply visible in place', async ({ page }) => {

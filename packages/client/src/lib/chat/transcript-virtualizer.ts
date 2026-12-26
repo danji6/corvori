@@ -113,13 +113,21 @@ export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
   function viewportRange(
     viewportStart: number,
     viewportSize: number,
+    overscan = TRANSCRIPT_OVERSCAN,
   ): ItemRange {
     if (!layout.$getLength()) return [0, -1]
 
-    const start = viewportStart - store.$getItemOffset(0) - TRANSCRIPT_OVERSCAN
-    const end = start + viewportSize + 2 * TRANSCRIPT_OVERSCAN
+    const start = viewportStart - store.$getItemOffset(0) - overscan
+    const end = start + viewportSize + 2 * overscan
     if (end <= 0 || start >= layout.$getTotalSize()) return [0, -1]
     return layout.$getRange(Math.max(0, start), end)
+  }
+
+  /** Checks the actual viewport without requiring a buffer on both sides. */
+  function coversViewport(indices: readonly number[], viewportStart: number) {
+    const [first, last] = viewportRange(viewportStart, store.$getViewportSize(), 0)
+    if (last < first) return true
+    return indices.length > 0 && indices[0]! <= first && indices.at(-1)! >= last
   }
 
   function visibleIndices(
@@ -146,7 +154,7 @@ export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
     return indices
   }
 
-  return { layout, store, driver, update, visibleIndices }
+  return { layout, store, driver, update, visibleIndices, coversViewport }
 }
 
 /** Measures the edited row without anchoring the next row to its old offset. */

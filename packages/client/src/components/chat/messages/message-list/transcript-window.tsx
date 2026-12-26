@@ -83,23 +83,6 @@ export function TranscriptWindow({
     driver.$effect()
   }, [driver, version])
 
-  useLayoutEffect(() => {
-    if (!onRowsMeasured) return
-    const previousOffset = window.scrollY
-    onRowsMeasured()
-    if (window.scrollY === previousOffset) return
-
-    // A bottom hold can move the viewport before the browser emits scroll.
-    setRestoredViewport({
-      storeOffset: store.$getScrollOffset(),
-      start: -root.current!.getBoundingClientRect().top,
-    })
-  }, [onRowsMeasured, store, totalSize])
-
-  useLayoutEffect(() => {
-    if (transitions.size) positionTransitionContent(root.current!, transitions)
-  })
-
   useImperativeHandle(
     ref,
     () => ({
@@ -135,6 +118,28 @@ export function TranscriptWindow({
     hasRestoredViewport ? restoredViewport?.start : initialStart,
     useInitialTail ? fallbackViewportSize : undefined,
   )
+
+  const restoreViewport = useEffectEvent(() => {
+    // Only fill gaps before the scroll event. Forcing symmetric overscan on
+    // every frame remounts rows Virtua just dropped behind the moving viewport.
+    const start = -root.current!.getBoundingClientRect().top
+    if (transcript.coversViewport(visibleIndices, start)) return
+    setRestoredViewport({ storeOffset: store.$getScrollOffset(), start })
+  })
+
+  useLayoutEffect(() => {
+    if (!onRowsMeasured) return
+    const previousOffset = window.scrollY
+    onRowsMeasured()
+    if (window.scrollY === previousOffset) return
+
+    restoreViewport()
+  }, [onRowsMeasured, totalSize])
+
+  useLayoutEffect(() => {
+    if (transitions.size) positionTransitionContent(root.current!, transitions)
+  })
+
   const editingRowKey = rows[editingRowIndex]?.key
   const editOutsideRange = editingRowKey !== undefined
     && !visibleIndices.includes(editingRowIndex)
