@@ -1,0 +1,149 @@
+.message-navigation-gutter {
+  container: rail-gutter / inline-size;
+  width: calc((100% - var(--chat-dock-width, 100%)) / 2);
+}
+
+[data-slot='message-navigation'] {
+  --rail-edge: max(20dvh, var(--rail-top));
+
+  /* Mirror the dock clearance only when the rail cannot fit beside it. */
+  @container rail-gutter (width < 4.25rem) {
+    --rail-edge: max(20dvh, var(--rail-top), var(--rail-bottom));
+  }
+
+  /* Let a tall dock push the rail up only when centering leaves under 6rem. */
+  --rail-start: clamp(var(--rail-top), 100dvh - var(--rail-edge) - 6rem, var(--rail-edge));
+  top: var(--rail-start);
+  height: max(0px, 100dvh - var(--rail-start) - var(--rail-edge));
+}
+
+[data-slot='message-navigation-preview'] {
+  & > * + * {
+    margin-top: 0.375rem;
+  }
+
+  :is(h1, h2, h3, h4, h5, h6) {
+    font-size: 1.05em;
+    font-weight: 600;
+    line-height: inherit;
+    border: 0;
+    padding: 0;
+  }
+
+  pre, :not(pre) > code {
+    background: var(--color-muted);
+    border-radius: 0.25rem;
+    padding: 0.125rem 0.25rem;
+  }
+
+  code {
+    font-size: 0.9em;
+    border: 0;
+    background: transparent;
+  }
+}
+
+.navigation-rail {
+  button > span {
+    opacity: var(--mark-opacity, 0.32);
+    pointer-events: none;
+  }
+
+  button[aria-current] > span {
+    opacity: 1;
+  }
+}
+
+.navigation-rail[data-variant='dots'] {
+  button > span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+
+  button:not([aria-current]):is(:hover, :focus-visible) > span {
+    opacity: 0.72;
+  }
+}
+
+.navigation-rail[data-variant='lines'] {
+  --fade-size: min(3.5rem, 18%);
+  --mark-opacity: 0.2;
+
+  &[data-more-above] {
+    --fade-top: min(var(--fade-size), var(--active-top, 100%));
+  }
+
+  &[data-more-below] {
+    --fade-bottom: min(var(--fade-size), var(--active-bottom, 100%));
+  }
+
+  &:is([data-more-above], [data-more-below]) {
+    mask-image: linear-gradient(
+      transparent,
+      black var(--fade-top, 0px),
+      black calc(100% - var(--fade-bottom, 0px)),
+      transparent
+    );
+  }
+
+  &[data-side='left'] button {
+    justify-content: flex-start;
+  }
+
+  &[data-side='right'] button {
+    justify-content: flex-end;
+  }
+
+  button > span {
+    width: var(--extension, 28%);
+    height: 3px;
+    border-radius: 2px;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: width 165ms ease-out, opacity 165ms ease-out;
+    }
+  }
+
+  button[aria-current] > span {
+    height: 4px;
+    width: var(--extension, 57%);
+  }
+
+  /* Equal specificity lets the nearest highlight win when gradients overlap. */
+  :is([aria-current], :hover, :focus-visible) + * + * + button,
+  button:has(+ * + * + :is([aria-current], :hover, :focus-visible)) {
+    --mark-opacity: 0.28;
+  }
+
+  :is([aria-current], :hover, :focus-visible) + * + button,
+  button:has(+ * + :is([aria-current], :hover, :focus-visible)) {
+    --mark-opacity: 0.4;
+  }
+
+  :is([aria-current], :hover, :focus-visible) + button,
+  button:has(+ :is([aria-current], :hover, :focus-visible)) {
+    --mark-opacity: 0.58;
+  }
+
+  /* Only the ink grows. Each hit target stays the full width of the rail. */
+  :is(:hover, :focus-visible) + * + * + button,
+  button:has(+ * + * + :is(:hover, :focus-visible)) {
+    --extension: 36%;
+  }
+
+  :is(:hover, :focus-visible) + * + button,
+  button:has(+ * + :is(:hover, :focus-visible)) {
+    --extension: 51%;
+  }
+
+  :is(:hover, :focus-visible) + button,
+  button:has(+ :is(:hover, :focus-visible)) {
+    --extension: 76%;
+  }
+
+  button:is(:hover, :focus-visible) {
+    --extension: 100%;
+    --mark-opacity: 1;
+  }
+}

@@ -85,6 +85,10 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.get('keyboardEdit') === 'preview') {
+      return '## Progress\n\n- **Done** with `bun test`\n- [Details](#details)\n\n' +
+        '![Screenshot](attachment:example)\n\n' + 'More details. '.repeat(32)
+    }
     if (params.has('scrollReword')) {
       return 'An earlier paragraph in this message.\n\n'.repeat(16)
         + `Keep this. **${rewordSelection()}** Keep this too.\n\n`
@@ -1668,6 +1672,21 @@ function query(name: string, args: Record<string, unknown>) {
         termOffset: 0,
       },
     }
+  }
+  if (name === 'chat:messageDestinations') {
+    const { cursor, numItems } = args.paginationOpts as {
+      cursor: string | null
+      numItems: number
+    }
+    const start = Number(cursor)
+    const end = start + numItems
+    const page = [...messages].reverse().slice(start, end)
+      .filter(row => !row.hidden && !row.type)
+      .map(row => ({ id: row._id, role: row.role }))
+    return { page, continueCursor: String(end), isDone: end >= messages.length }
+  }
+  if (name === 'chat:messageDestinationPreview') {
+    return noteText(String(args.messageId))
   }
   if (name === 'chat:messagesWindow') {
     if (bufferedWork) {

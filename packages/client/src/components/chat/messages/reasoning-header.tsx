@@ -104,7 +104,7 @@ export function ReasoningDisclosure(
   )
 
   const body = (
-    <CollapsibleContent open={open} id={id}>
+    <CollapsibleContent open={open} id={id} clipX={false}>
       {visible.length > 0 && (
         <ReasoningReader
           key={openKey}

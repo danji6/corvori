@@ -13,7 +13,7 @@ export type ChatLayoutProps = {
   dockHeader?: (stackHeight: number, footerHeight: number) => React.ReactNode
   /** Content below the dock. */
   dockFooter?: React.ReactNode
-  dockFooterWidth?: string
+  dockWidth?: string
   /** Whether to render a custom scrollbar. */
   scrollbar?: boolean
   onScrollbarNavigate?: () => void
@@ -24,7 +24,7 @@ export function ChatLayout({
   dock,
   bottomInset = 0,
   dockFooter,
-  dockFooterWidth,
+  dockWidth,
   dockHeader,
   scrollbar,
   onScrollbarNavigate,
@@ -40,11 +40,14 @@ export function ChatLayout({
       {scrollbar && (
         <OverlayScrollbar
           onNavigate={onScrollbarNavigate}
-          className='lg:right-0'
+          className='right-(--chat-scrollbar-inset) w-(--chat-scrollbar-width)'
         />
       )}
       {/* Isolate main content so inner z-10 rows stay under the top/bottom fades. */}
-      <div className='isolate flex min-w-0 flex-1 flex-col'>
+      <div
+        className='isolate flex min-w-0 flex-1 flex-col'
+        style={{ '--chat-dock-width': dockWidth } as React.CSSProperties}
+      >
         {mainContent(
           bottomHeight + bottomInset,
           Math.max(0, bottomHeight - footerHeight),
@@ -71,7 +74,7 @@ export function ChatLayout({
             />
             <div
               className='flex min-h-6 items-center px-1 pt-1.5 pb-0.5'
-              style={dockFooterWidth ? { width: dockFooterWidth } : undefined}
+              style={{ width: dockWidth }}
             >
               {dockFooter}
             </div>

@@ -67,6 +67,12 @@
     --message-summary-padding-y: --spacing(2.5);
   }
 
+  [data-slot='message-list'][data-navigation] {
+    --chat-rail-inset: calc(var(--chat-scrollbar-inset) + var(--chat-scrollbar-width) + 8px);
+    --chat-rail-width: 38px;
+    --chat-rail-margin: calc(var(--chat-rail-inset) + var(--chat-rail-width) + 8px);
+  }
+
   .chat-transcript-column {
     --message-surface-outset: 0px;
     --message-surface-edge-inset: 0px;

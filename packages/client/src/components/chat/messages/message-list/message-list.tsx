@@ -1,4 +1,5 @@
 import { useAccountId } from '@/hooks/account-scope'
+import { useNavigationRails } from '@/hooks/breakpoint'
 import { useScrollMode } from '@/hooks/chat'
 import { useActiveSession, useActiveSessionId, useActiveSessionStatus, useChatStatus, useMessageIds, useMessageRows, useMessageStore, useRunningShellSender, useStreamInvokedBy, useStreamProcessingMessageId, useUserProfile, useWindowControls, useWindowMetadata } from '@/hooks/chat'
 import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
@@ -28,6 +29,7 @@ import type { ScrollDeps, WindowMeta } from './deps'
 import { MessageListContent } from './message-list-content'
 import { MessageListContext } from './message-list-context'
 import { type MessageListHandle, useMessageListHandle } from './message-list-handle'
+import { MessageNavigation } from './message-navigation'
 
 export type { MessageListHandle } from './message-list-handle'
 
@@ -74,6 +76,7 @@ export function MessageList({
   restoreComposerFocus,
   ...rest
 }: MessageListProps) {
+  const desktop = useNavigationRails()
   const messageIds = useMessageIds()
   const messageRows = useMessageRows()
   const edit = useMessageEdit()
@@ -450,6 +453,7 @@ export function MessageList({
     ],
   )
 
+  const navigationSession = desktop && !isEmpty ? activeSession?._id : undefined
   const overlayInset = useMemo(
     () => ({ top: getNavPaddingPx(topPad), bottom: bottomPadding ?? 0 }),
     [topPad, bottomPadding],
@@ -458,6 +462,7 @@ export function MessageList({
   return (
     <ChatScrollArea
       data-slot='message-list'
+      data-navigation={navigationSession ? '' : undefined}
       mode='window'
       className={className}
       scrollRef={scrollRef as React.RefObject<HTMLDivElement>}
@@ -466,6 +471,18 @@ export function MessageList({
     >
       <MessageListContext.Provider value={messageListCtxValue}>
         <>
+          {navigationSession && revealed && (
+            <MessageNavigation
+              key={navigationSession}
+              sessionId={navigationSession}
+              inset={overlayInset}
+              rows={rows}
+              virtualizer={virtuaRef}
+              atTail={isAtLiveTail}
+              requestScrollToMessage={requestScrollToMessage}
+              onNavigate={onTranscriptNavigate}
+            />
+          )}
           <MessageListContent
             revealed={revealed}
             contentReady={contentReady}

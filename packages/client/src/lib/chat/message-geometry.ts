@@ -16,8 +16,10 @@ const clampSize = (size: number) =>
 const gutterFor = (size: number) => clampSize(size) + AVATAR_GAP
 
 /** Width of the message column. */
-export const columnWidth = (chatWidth: number, unit: '%' | 'cqw') =>
-  `calc(min(95${unit}, ${chatWidth}px - var(--spacing)*36) - var(--spacing)*6)`
+export const columnWidth = (chatWidth: number, unit: '%' | 'cqw') => `min(
+    100${unit} - 2 * var(--chat-rail-margin, 0px),
+    min(95${unit}, ${chatWidth}px - var(--spacing)*36) - var(--spacing)*6
+  )`
 
 /** Space on either side of the centered message text. */
 export const columnMargin = (chatWidth: number) =>

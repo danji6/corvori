@@ -294,7 +294,7 @@ export function partAddressAt(segments: SegmentParts[], partIndex: number) {
 }
 
 /** Reads the first quotable text or labels an attachment-only message. */
-async function quotedText(ctx: QueryCtx, message: Doc<'messages'>) {
+export async function quotedText(ctx: QueryCtx, message: Doc<'messages'>) {
   const answerLast = message.role === 'assistant'
   const segments = queryMessageSegments(
     ctx,

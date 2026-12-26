@@ -471,7 +471,7 @@ export function ChatSessionView({
                 <SlowModeLabel className='ml-auto shrink-0' />
               </div>
             }
-            dockFooterWidth={dockWidth}
+            dockWidth={dockWidth}
             dock={
               <ChatDock
                 width={dockWidth}

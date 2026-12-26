@@ -420,6 +420,10 @@ function query(name: string, args: Record<string, unknown>) {
     }
   }
   if (name === 'chat:getActiveStream') return stream(sessionId)
+  if (name === 'chat:messageDestinations') {
+    const page = messageWindow(sessionId).page.map(row => ({ id: row._id, role: row.role }))
+    return { page, isDone: true, continueCursor: '' }
+  }
   if (name === 'chat:messagesWindow') return messageWindow(sessionId)
   if (name === 'attachments:getUrlMap') {
     if (!attachmentUrlsReady) return {}

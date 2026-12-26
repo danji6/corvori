@@ -23,13 +23,21 @@
   }
 }
 
+[data-slot='chat-layout'] {
+  --chat-scrollbar-width: calc(var(--spacing) * 2.5);
+  --chat-scrollbar-inset: calc(var(--spacing) * 0.5);
+
+  @media (width >= 64rem) {
+    --chat-scrollbar-inset: 0px;
+  }
+}
+
 /* Center the chat scrollbar on the collapsed right rail seam above the rail's z-31 layer. */
 [data-slot='chat-area']:has([data-side='right'][data-collapsed='true'])
-  [data-slot='chat-layout']
-  > [data-slot='overlay-scrollbar-layer'] {
-  z-index: 32;
+  [data-slot='chat-layout'] {
+  --chat-scrollbar-inset: calc(var(--spacing) * -0.5);
 
-  > [data-slot='overlay-scrollbar'] {
-    right: calc(var(--spacing) * -0.5);
+  > [data-slot='overlay-scrollbar-layer'] {
+    z-index: 32;
   }
 }

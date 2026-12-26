@@ -1186,10 +1186,12 @@ Rows are derived in `packages/client/src/lib/chat/rows.ts`:
 The list itself renders through virtua's window-scroll `WindowVirtualizer`.
 Message rows clamp to grow-only heights (only an explicit collapsible collapse
 or a settled structural re-measure of a group row shrinks one) so streaming and
-prepends do not cause viewport jumps. Nothing nests a second virtualizer or
-`content-visibility` inside the list.
+prepends do not cause viewport jumps. The reasoning reader virtualizes thoughts
+in its own scroll area. Its desktop navigation rail shares `NavigationRail` with
+the chat. The chat rail pages through `chat.messageDestinations` independently
+of the loaded window and uses the existing message seek for distant jumps.
 
-Scroll behavior is factored into hooks under `message-list/hooks`:
+Scroll behavior is factored into hooks under `hooks/chat/message-list`:
 
 - `window-slide`: captures the first still-visible message before an
   older/newer page loads, then converges back onto it once the slide settles

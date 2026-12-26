@@ -46,7 +46,7 @@ for (const side of ['left', 'right']) {
   })
 }
 
-test('the sidebar scrollbar overlays the viewport and hides after use', async ({
+test('the sidebar scrollbar appears only on hover and during a drag', async ({
   page,
 }) => {
   await page.goto('/?fixture=sidebar&side=right')
@@ -67,6 +67,8 @@ test('the sidebar scrollbar overlays the viewport and hides after use', async ({
   await viewport.hover()
   await page.mouse.wheel(0, 180)
   await expect.poll(scrollTop).toBeGreaterThan(0)
+  await expect(thumb).toHaveCSS('opacity', '0')
+  await viewport.locator('[data-slot="overlay-scrollbar"]').hover()
   await expect(thumb).toHaveCSS('opacity', '1')
   expect(await gutter()).toBe(0)
 
@@ -74,7 +76,8 @@ test('the sidebar scrollbar overlays the viewport and hides after use', async ({
   const { x, y, width, height } = (await thumb.boundingBox())!
   await page.mouse.move(x + width / 2, y + height / 2)
   await page.mouse.down()
-  await page.mouse.move(x + width / 2, y + height / 2 + 50)
+  await page.mouse.move(x - 50, y + height / 2 + 50)
+  await expect(thumb).toHaveCSS('opacity', '1')
   await page.mouse.up()
   await expect.poll(scrollTop).toBeGreaterThan(beforeDrag)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)

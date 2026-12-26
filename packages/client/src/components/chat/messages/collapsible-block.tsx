@@ -332,6 +332,7 @@ function Content({ id, children }: { id: string; children?: React.ReactNode }) {
 export type CollapsibleContentProps = {
   open: boolean
   id?: string
+  clipX?: boolean
   children?: React.ReactNode
 }
 
@@ -339,6 +340,7 @@ export type CollapsibleContentProps = {
 export function CollapsibleContent({
   open,
   id,
+  clipX = true,
   children,
 }: CollapsibleContentProps) {
   const contentRef = useRef<HTMLDivElement>(null)
@@ -385,7 +387,9 @@ export function CollapsibleContent({
       )}
       style={{ gridTemplateRows: expanded ? '1fr' : '0fr' }}
     >
-      <div className='min-h-0 min-w-0 overflow-clip'>{children}</div>
+      <div className={cn('min-h-0 min-w-0', clipX ? 'overflow-clip' : 'overflow-y-clip')}>
+        {children}
+      </div>
     </div>
   )
 }

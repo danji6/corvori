@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui'
 import { ChevronDownIcon } from '@/components/ui/icons'
 import { OverlayScrollArea } from '@/components/ui/overlay-scroll-area'
+import { useNavigationRails } from '@/hooks/breakpoint'
 import type { MessageRow } from '@/lib/chat/rows'
 import { cn, formatDuration } from '@/lib/utils'
 import { useCallback, useRef, useState } from 'react'
@@ -30,6 +31,7 @@ export function ReasoningReader(props: ReaderProps) {
   const last = thoughts.length - 1
   const selected = useRef<number | null>(null)
   const selection = useSelectedThought(scroll)
+  const desktop = useNavigationRails()
   const multiple = thoughts.length > 1
 
   function sync() {
@@ -61,8 +63,8 @@ export function ReasoningReader(props: ReaderProps) {
 
   return (
     <div className={cn('relative mt-3', row.summary && 'border-border border-b pb-3')}>
-      <div ref={panel} className='flex max-h-[min(20rem,45dvh)] flex-col'>
-        {overflow && multiple && (
+      <div ref={panel} className='flex max-h-[min(20rem,45dvh)]'>
+        {desktop && overflow && multiple && (
           <ReasoningTimeline
             thoughts={thoughts}
             active={Math.min(active, last)}
@@ -76,7 +78,7 @@ export function ReasoningReader(props: ReaderProps) {
           aria-label='Reasoning'
           tabIndex={overflow ? 0 : undefined}
           className={cn(
-            '[overflow-anchor:none]',
+            'min-w-0 flex-1 [overflow-anchor:none]',
             overflow && 'overscroll-contain',
           )}
           onWheel={isolate}
@@ -105,7 +107,7 @@ export function ReasoningReader(props: ReaderProps) {
                   row={row}
                   thought={thought}
                   index={index}
-                  multiple={multiple}
+                  count={thoughts.length}
                   active={overflow && index === active}
                 />
               )}
@@ -133,11 +135,12 @@ type ThoughtProps = {
   row: MessageRow
   thought: HeaderThought
   index: number
-  multiple: boolean
+  count: number
   active: boolean
 }
 
-function ThoughtItem({ row, thought, index, multiple, active }: ThoughtProps) {
+function ThoughtItem({ row, thought, index, count, active }: ThoughtProps) {
+  const multiple = count > 1
   const contentRef = useRef<HTMLDivElement>(null)
   const separate = multiple || row.summary
   const highlightRef = useMessageHighlightRef(separate
@@ -170,8 +173,7 @@ function ThoughtItem({ row, thought, index, multiple, active }: ThoughtProps) {
               active && 'text-primary',
             )}
           >
-            <span className='size-1.5 rounded-full bg-current' />
-            Thought {index + 1}
+            Thought {index + 1} of {count}
             <span
               className={cn('text-muted-foreground ml-auto', streaming && 'text-shimmer')}
             >

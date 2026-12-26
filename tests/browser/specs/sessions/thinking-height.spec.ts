@@ -26,8 +26,9 @@ async function expectAnimatedExpansion(block: Locator) {
       button.getBoundingClientRect().top - element.getBoundingClientRect().top
     const closed = inset()
     button.click()
-    await new Promise((resolve) => requestAnimationFrame(resolve))
-    await new Promise((resolve) => requestAnimationFrame(resolve))
+    while (element.getAttribute('data-open') !== 'true') {
+      await new Promise(requestAnimationFrame)
+    }
     const animations = element.getAnimations({ subtree: true })
     const sample = (time: number) => {
       for (const animation of animations) {
@@ -132,25 +133,31 @@ test('the timeline virtualizes thoughts and restores reading position across cha
   expect(button.x + button.width).toBeLessThan((await track.boundingBox())!.x)
 
   const bar = timeline.getByRole('button', { name: /^Thought 35 / })
+  const rail = timeline.getByRole('toolbar')
+  await rail.hover()
+  await page.evaluate(() => document.fonts.ready)
   const outer = await page.evaluate(() => scrollY)
   const readerTop = async () => (await reader.boundingBox())!.y
   const originalTop = await readerTop()
+  await page.mouse.wheel(0, 320)
+  await expect(bar).toBeInViewport()
   await bar.click()
   await expect(step).toBeInViewport()
-  await expect(timeline).toContainText('35 / 60')
+  await expect(bar).toHaveAttribute('aria-current', 'true')
   const relativeTop = async () =>
     (await step.boundingBox())!.y - (await reader.boundingBox())!.y
   await expect.poll(async () => Math.abs(await relativeTop())).toBeLessThan(60)
-  await bar.press('ArrowRight')
-  await expect(timeline).toContainText('36 / 60')
-  await page.keyboard.press('ArrowLeft')
-  await expect(timeline).toContainText('35 / 60')
+  await bar.press('ArrowDown')
+  await expect(timeline.getByRole('button', { name: /^Thought 36 / })).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(bar).toHaveAttribute('aria-current', 'true')
   await expect(step).toBeInViewport()
 
   const previous = await relativeTop()
   await reader.hover()
   await page.mouse.wheel(0, 24)
-  await expect.poll(relativeTop).toBeLessThan(previous)
+  // WebKit can deliver the wheel delta over several frames.
+  await expect.poll(relativeTop).toBeCloseTo(previous - 24, 0)
   const top = await relativeTop()
   expect(await page.evaluate(() => scrollY)).toBeCloseTo(outer, 0)
   await page.evaluate(() => window.dispatchEvent(new Event('append-thought')))
@@ -199,13 +206,15 @@ test('live thinking follows text growth until the reader scrolls up', async ({ p
   await page.evaluate(() => window.dispatchEvent(new Event('extend-thought')))
   await expect(reader.getByText('End of update.')).toBeVisible()
   await expect.poll(distance).toBeLessThanOrEqual(1)
+  await expect(reader.locator('[data-slot="overlay-scrollbar-thumb"]')).toHaveCSS('opacity', '0')
   await expect(reader).toHaveCSS('pointer-events', 'auto')
   await reader.hover()
   await page.mouse.wheel(0, -130)
+  await expect.poll(distance).toBeGreaterThanOrEqual(129)
   await expect(latest).toBeVisible()
   const top = await reader.evaluate(el => el.scrollTop)
   await page.evaluate(() => window.dispatchEvent(new Event('append-thought')))
-  await expect(page.locator('[data-slot="reasoning-timeline"]')).toContainText('/ 61')
+  await expect(reader.getByText(/Thought \d+ of 61/).first()).toBeVisible()
   await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeCloseTo(top, 0)
 
   const track = reader.locator('[data-slot="overlay-scrollbar"]')
@@ -226,6 +235,16 @@ test('the thinking timeline appears only while the text overflows', async ({ pag
   await expect(timeline).toHaveCount(0)
   await page.setViewportSize({ width: 800, height: 260 })
   await expect(timeline).toBeVisible()
+  const header = page.locator('[data-slot="reasoning-surface"] [data-slot="message-header"]')
+  const reader = page.getByRole('region', { name: 'Reasoning' })
+  const inset = async () => (await reader.boundingBox())!.x - (await header.boundingBox())!.x
+  const dots = (await timeline.boundingBox())!
+  expect(dots.x + dots.width).toBeCloseTo((await reader.boundingBox())!.x, 0)
+  expect(await inset()).toBeCloseTo(6, 0)
+  const second = timeline.getByRole('button', { name: /^Thought 2 / })
+  await second.click()
+  await expect(second).toHaveAttribute('aria-current', 'true')
   await page.setViewportSize({ width: 800, height: 900 })
   await expect(timeline).toHaveCount(0)
+  expect(await inset()).toBeCloseTo(0, 0)
 })

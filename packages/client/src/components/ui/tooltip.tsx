@@ -150,7 +150,7 @@ function TooltipArrow({ className, ...props }: TooltipPrimitive.Arrow.Props) {
     <TooltipPrimitive.Arrow
       data-slot='tooltip-arrow'
       className={cn(
-        'bg-m3-inverse-surface fill-m3-inverse-surface z-55 size-2.5 rotate-45 rounded-[2px]',
+        'bg-inherit z-55 size-2.5 rotate-45 rounded-[2px]',
         'data-[side=bottom]:top-px data-[side=bottom]:-translate-y-1/2',
         'data-[side=top]:bottom-px data-[side=top]:translate-y-1/2',
         'data-[side=left]:right-px data-[side=left]:translate-x-1/2',

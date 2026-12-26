@@ -1,5 +1,9 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import {
+  messageDestinationPreview,
+  messageDestinations,
+} from '@cv/convex/model/chat/navigation'
+import {
   messagesWindow,
   processingMessageSegments,
 } from '@cv/convex/model/chat/queries'
@@ -10,7 +14,9 @@ import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 async function fixture() {
-  const { ctx, db } = skillsDatabase()
+  const { ctx, db } = skillsDatabase({
+    by_messageId_version_segment: ['messageId', 'version', 'segmentIndex'],
+  })
   const sessionId = (await db.insert('sessions', {
     ownerId: ctx.userId,
   })) as Id<'sessions'>
@@ -38,6 +44,71 @@ async function fixture() {
   }
   return { ctx, db, sessionId, ids }
 }
+
+test('navigation pages exclude hidden activity and authorize previews separately', async () => {
+  const { ctx, db, sessionId, ids } = await fixture()
+  const sender = { type: 'user', id: ctx.userId }
+  await db.patch(ids[0], { sender, role: 'user' })
+  await db.patch(ids[1], { sender, role: 'assistant' })
+  await db.patch(ids[2], { sender, role: 'user', hidden: true })
+
+  const read = (cursor: string | null) => messageDestinations(ctx, {
+    sessionId,
+    paginationOpts: { cursor, numItems: 1 },
+  })
+  const start = await read(null)
+  expect(start.page).toEqual([])
+  expect(start.isDone).toBe(false)
+  const next = await read(start.continueCursor)
+  expect(next.page).toEqual([{ id: ids[1], role: 'assistant' }])
+  expect((await read(next.continueCursor)).page).toEqual([
+    { id: ids[0], role: 'user' },
+  ])
+  const target = { messageId: ids[1] }
+  expect(await messageDestinationPreview(ctx, target)).toBe('2:1')
+  expect(await messageDestinationPreview(ctx, { messageId: ids[0] })).toBe('1:0')
+  expect(await messageDestinationPreview(ctx, { messageId: ids[2] })).toBeNull()
+
+  await db.patch(ids[2], {
+    hidden: false,
+    sender: { type: 'agent', id: 'reporter' },
+  })
+  expect((await read(null)).page).toEqual([])
+  await db.patch(sessionId, { parent: { agentId: 'reporter' } })
+  expect((await read(null)).page).toEqual([{ id: ids[2], role: 'user' }])
+
+  const outsider = { ...ctx, userId: 'other' as Id<'users'> }
+  const paginationOpts = { cursor: null, numItems: 10 }
+  const denied = await messageDestinations(outsider, { sessionId, paginationOpts })
+  expect(denied.page).toEqual([])
+  expect(await messageDestinationPreview(outsider, target)).toBeNull()
+})
+
+test('message previews preserve bounded Markdown before a tool-only segment', async () => {
+  const { ctx, db, sessionId } = await fixture()
+  const markdown = '## Summary\n\n- **Done** with `code`\n- [Details](https://example.com)'
+  const { messageId } = await insertMessage(ctx, {
+    role: 'assistant',
+    sender: { type: 'user', id: ctx.userId },
+    sessionId,
+    status: 'done',
+  }, [
+    { type: 'text', text: 'Checking progress' },
+    { type: 'reasoning', text: 'Work in progress' },
+    { type: 'text', text: markdown + '\n\n' + 'Long answer. '.repeat(100) },
+  ])
+  await db.insert('messageContents', {
+    sessionId,
+    messageId,
+    version: 1,
+    segmentIndex: 1,
+    parts: [{ type: 'tool-exec', toolCallId: 'check', state: 'output-available' }],
+  })
+  const preview = await messageDestinationPreview(ctx, { messageId })
+  expect(preview?.startsWith(markdown)).toBe(true)
+  expect(preview).toHaveLength(600)
+  expect(preview?.endsWith('…')).toBe(true)
+})
 
 test('projects exec descriptions and exact source in the live and saved transcript', async () => {
   const { ctx, db, sessionId } = await fixture()

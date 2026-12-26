@@ -1,17 +1,7 @@
-import { cn, isTouchDevice } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 
 const MIN_THUMB = 32
-const HIDE_DELAY = 1200
-const SCROLL_KEYS = new Set([
-  ' ',
-  'ArrowDown',
-  'ArrowUp',
-  'End',
-  'Home',
-  'PageDown',
-  'PageUp',
-])
 
 type Geometry = {
   scrollY: number
@@ -46,7 +36,6 @@ export function OverlayScrollbar({
   const trackRef = useRef<HTMLDivElement>(null)
   const geo = useScrollGeometry(trackRef, getScroller, contentRef)
   const [dragging, setDragging] = useState(false)
-  const [active, poke] = useActivity()
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
   const maxScroll = Math.max(0, geo.scrollHeight - geo.viewport)
@@ -66,28 +55,6 @@ export function OverlayScrollbar({
   useEffect(() => () => {
     dragCleanupRef.current?.()
   }, []) // prettier-ignore
-
-  useEffect(() => {
-    if (viewportRef) {
-      const viewport = viewportRef.current
-      viewport?.addEventListener('scroll', poke, { passive: true })
-      return () => viewport?.removeEventListener('scroll', poke)
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key)) poke()
-    }
-
-    window.addEventListener('wheel', poke, { passive: true })
-    window.addEventListener('touchmove', poke, { passive: true })
-    window.addEventListener('keydown', onKeyDown)
-
-    return () => {
-      window.removeEventListener('wheel', poke)
-      window.removeEventListener('touchmove', poke)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [poke, viewportRef])
 
   const beginDrag = useCallback(
     (
@@ -114,8 +81,8 @@ export function OverlayScrollbar({
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onEnd)
         window.removeEventListener('pointercancel', onEnd)
-        window.removeEventListener('blur', finishDrag)
-        el.removeEventListener('lostpointercapture', finishDrag)
+        window.removeEventListener('blur', cleanup)
+        el.removeEventListener('lostpointercapture', cleanup)
         if (el.hasPointerCapture(pointerId)) {
           el.releasePointerCapture(pointerId)
         }
@@ -127,28 +94,24 @@ export function OverlayScrollbar({
         scroller.scrollTo({ top: startScroll + (e.clientY - startY) * perPx })
       }
 
-      const finishDrag = () => {
-        cleanup()
-        poke()
-      }
-
       const onEnd = (e: PointerEvent) => {
         if (e.pointerId !== pointerId) return
-        finishDrag()
+        cleanup()
       }
 
       dragCleanupRef.current = cleanup
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onEnd)
       window.addEventListener('pointercancel', onEnd)
-      window.addEventListener('blur', finishDrag)
-      el.addEventListener('lostpointercapture', finishDrag)
+      window.addEventListener('blur', cleanup)
+      el.addEventListener('lostpointercapture', cleanup)
     },
-    [maxScroll, onNavigate, poke, travel],
+    [maxScroll, onNavigate, travel],
   )
 
   const onThumbPointerDown = useCallback(
     (event: React.PointerEvent) => {
+      if (event.pointerType === 'touch') return
       event.stopPropagation()
       const scroller = getScroller()
       if (scroller) beginDrag(event, scroller, readScrollTop(scroller))
@@ -158,18 +121,20 @@ export function OverlayScrollbar({
 
   const onTrackPointerDown = useCallback(
     (event: React.PointerEvent) => {
-      if (isTouchDevice()) return
+      if (event.pointerType === 'touch') return
       const track = trackRef.current
       const scroller = getScroller()
       if (!track || !scroller || travel <= 0) return
       const clickY = event.clientY - track.getBoundingClientRect().top
       const target = Math.min(Math.max(clickY - thumbHeight / 2, 0), travel)
-      const scrollTop = (target / travel) * maxScroll
+      // A stream may have grown since the last animation frame.
+      const { scrollHeight, viewport } = readScrollRange(scroller)
+      const scrollTop = (target / travel) * (scrollHeight - viewport)
 
       scroller.scrollTo({ top: scrollTop })
       beginDrag(event, scroller, scrollTop)
     },
-    [beginDrag, getScroller, maxScroll, travel, thumbHeight],
+    [beginDrag, getScroller, travel, thumbHeight],
   )
 
   const top = viewportRef ? '0px' : 'var(--bar-height, 0px)'
@@ -186,9 +151,8 @@ export function OverlayScrollbar({
         data-slot='overlay-scrollbar'
         aria-hidden='true'
         onPointerDown={onTrackPointerDown}
-        onPointerEnter={poke}
         className={cn(
-          'group absolute top-1 right-0.5 w-2.5 touch-none select-none',
+          'group/scrollbar absolute top-1 right-0.5 w-2.5 select-none pointer-coarse:hidden',
           scrollable ? 'pointer-events-auto' : 'pointer-events-none',
           className,
         )}
@@ -198,10 +162,9 @@ export function OverlayScrollbar({
           data-slot='overlay-scrollbar-thumb'
           onPointerDown={onThumbPointerDown}
           className={cn(
-            'bg-primary absolute right-0 w-1 touch-none rounded-full transition-[opacity,width] duration-150 group-hover:w-2',
-            !scrollable && 'opacity-0',
-            scrollable && (dragging || active ? 'opacity-100' : 'opacity-0'),
-            dragging && 'w-2',
+            'bg-primary absolute right-0 w-1 rounded-full opacity-0 motion-safe:transition-[opacity,width] motion-safe:duration-150',
+            scrollable && 'group-hover/scrollbar:w-2 group-hover/scrollbar:opacity-100',
+            scrollable && dragging && 'w-2 opacity-100',
           )}
           style={{
             height: thumbHeight,
@@ -215,6 +178,14 @@ export function OverlayScrollbar({
 
 function readScrollTop(scroller: Window | HTMLDivElement) {
   return scroller instanceof HTMLElement ? scroller.scrollTop : scroller.scrollY
+}
+
+function readScrollRange(scroller: Window | HTMLDivElement) {
+  const view = scroller instanceof HTMLElement ? scroller : document.documentElement
+  return {
+    scrollHeight: view.scrollHeight,
+    viewport: scroller instanceof HTMLElement ? view.clientHeight : window.innerHeight,
+  }
 }
 
 function useScrollGeometry(
@@ -238,8 +209,7 @@ function useScrollGeometry(
       raf = 0
       const next: Geometry = {
         scrollY: readScrollTop(scroller),
-        scrollHeight: viewport?.scrollHeight ?? document.documentElement.scrollHeight,
-        viewport: viewport?.clientHeight ?? window.innerHeight,
+        ...readScrollRange(scroller),
         trackHeight: trackRef.current?.clientHeight ?? 0,
       }
       setGeo((prev) =>
@@ -275,20 +245,4 @@ function useScrollGeometry(
   }, [contentRef, getScroller, trackRef])
 
   return geo
-}
-
-/** Reveals the thumb on activity and fades it after a short idle delay. */
-function useActivity(): [boolean, () => void] {
-  const [active, setActive] = useState(false)
-  const timer = useRef(0)
-
-  const poke = useCallback(() => {
-    setActive(true)
-    clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setActive(false), HIDE_DELAY)
-  }, [])
-
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  return [active, poke]
 }

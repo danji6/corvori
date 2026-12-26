@@ -10,20 +10,29 @@ const breakpoints: Record<Breakpoint, number> = {
   '2xl': 1536,
 }
 
-const query = (bp: Breakpoint) => `(max-width: ${breakpoints[bp] - 1}px)`
-
 // Checked lazily
 const hasWindow = () => typeof window !== 'undefined'
 
 export function useBreakpoint(bp: Breakpoint) {
+  return useMediaQuery(`(max-width: ${breakpoints[bp] - 1}px)`)
+}
+
+/** Keep precision navigation off touch and hybrid devices. */
+export function useNavigationRails() {
+  return useMediaQuery(
+    '(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))',
+  )
+}
+
+function useMediaQuery(query: string) {
   const [match, setMatch] = useState(
-    () => hasWindow() && window.matchMedia(query(bp)).matches,
+    () => hasWindow() && window.matchMedia(query).matches,
   )
 
   useEffect(() => {
     if (!hasWindow()) return
 
-    const m = window.matchMedia(query(bp))
+    const m = window.matchMedia(query)
 
     function handleChange() {
       setMatch(m.matches)
@@ -36,7 +45,7 @@ export function useBreakpoint(bp: Breakpoint) {
     return () => {
       m.removeEventListener('change', handleChange)
     }
-  }, [bp])
+  }, [query])
 
   return match
 }

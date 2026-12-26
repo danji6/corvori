@@ -11,6 +11,7 @@ import * as ChangeLocations from './model/changes/locations'
 import * as Changes from './model/changes/sets'
 import * as Chat from './model/chat'
 import * as AttachmentSends from './model/chat/attachmentSends'
+import * as Navigation from './model/chat/navigation'
 import { readReword, readRewordHistory } from './model/reword/reads'
 import { getReplyAttachment } from './model/chat/replies'
 import {
@@ -39,6 +40,16 @@ import {
 export const messagesWindow = authQuery({
   args: V.messagesWindowArgsValidator.fields,
   handler: Chat.messagesWindow,
+})
+
+export const messageDestinations = authQuery({
+  args: { sessionId: v.id('sessions'), paginationOpts: paginationOptsValidator },
+  handler: Navigation.messageDestinations,
+})
+
+export const messageDestinationPreview = authQuery({
+  args: { messageId: v.id('messages') },
+  handler: Navigation.messageDestinationPreview,
 })
 
 export const replyAttachment = authQuery({
