@@ -8,19 +8,19 @@ Dated sections record the rollout of individual changes. See the
 
 ## Harness feature inventory
 
-| Area | Workflows to exercise |
-| --- | --- |
-| Accounts and collaboration | Sign up, sign in, sign out, and change passwords with revocation of other login sessions. Verify owner, member, and admin permissions. Share chats with revocable invite links, link several agents with one active at a time, set per-chat names and avatars, and observe live presence and typing. |
-| Agents and models | Create, categorize, duplicate, import/export, and customize agents. Configure identities, ordered prompt and reminder libraries, peer attribution, built-in capabilities, skills, MCP, memory, approval rules, and sub-agent rosters. Configure provider accounts or API keys, model discovery or manual entries, inference and reasoning options, session model selection, and agent/sub-agent overrides. |
-| Sessions and chat | Start, rename, auto-title, disable, duplicate, import/export, pin, organize, and search chats. Use nested folders with inherited source roots and personal organization for joined chats. Send silently or passively, set slow mode and response/hand-off delays, quote several selections, edit or reword text, copy links, and delete parts or ranges. |
-| Turn and context control | Watch live text, reasoning, tool cards, token/cache usage, and request diagnostics. Stop, time out, resume, regenerate, and switch response versions. Use prompt preview, dynamic JavaScript and conditionals with session variables, step-based reminders, `/eval`, `/new`, `/compact`, `/autoCompact`, and the remaining composer commands. |
-| Planning and collaboration tools | Use `visualize` for interactive charts and diagrams in a sandboxed chat frame, `ask` for structured human decisions, `sleep` to wait within a turn, `yield` to hand the next turn to a linked agent, and `task` for independent background children with reviewable approvals and return reports. Maintain todos and draft, revise, and approve a plan in the transcript. |
-| Files, shell, and attachments | Exercise `workspace://`, `agent://`, and `session://`, workspace mentions, bounded reads, write/edit diffs, and conflict-checked turn Revert/Reapply. Run agent or composer shell commands, interact with live terminals, and wait, detach, or stop jobs. Upload, preview, embed, search, reuse, download, copy, and publish attachments. |
-| Tool orchestration and access | Discover live tools with `list` and `info` and compose calls with `exec`, including parallel work and session-persisted JSON results. Exercise capability toggles, path and command approvals, sandboxed launches, reviewed host retries, and live authorization changes. |
-| Web, skills, and MCP | Fetch readable pages and search via configured SearXNG. List and read library-assigned, project, and toolkit skills. Link toolkit roots and configure standalone MCP servers, refresh and search catalogs, call tools, browse prompts and resources, and retrieve complete large outputs. |
-| Persistent memory | Manage an agent's memory bank, save/correct/forget entries, search by meaning, and recall relevant memories into later chats using local embedding models. |
-| Scheduled tasks and notifications | Configure one-time or recurring tasks with timezone, agent, model, optional workspace, and task-scoped approvals. Run now, pause, resume, archive, and inspect run chats and outcomes. Exercise the notification inbox, toasts, desktop delivery, and pending questions and approvals. |
-| Editors, appearance, and deployment | Use Markdown, math, code, literal HTML previews, draft recovery, fullscreen editing, editor scripts, shortcuts, and custom themes, CSS, fonts, and layout. Verify the self-hosted launcher, configuration, updates, rollback, migrations, and maintenance separately from in-chat tools. |
+| Area                                | Workflows to exercise                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accounts and collaboration          | Sign up, sign in, sign out, and change passwords with revocation of other login sessions. Verify owner, member, and admin permissions. Share chats with revocable invite links, link several agents with one active at a time, set per-chat names and avatars, and observe live presence and typing.                                                                                                       |
+| Agents and models                   | Create, categorize, duplicate, import/export, and customize agents. Configure identities, ordered prompt and reminder libraries, peer attribution, built-in capabilities, skills, MCP, memory, approval rules, and sub-agent rosters. Configure provider accounts or API keys, model discovery or manual entries, inference and reasoning options, session model selection, and agent/sub-agent overrides. |
+| Sessions and chat                   | Start, rename, auto-title, disable, duplicate, import/export, pin, organize, and search chats. Use nested folders with inherited source roots and personal organization for joined chats. Send silently or passively, set slow mode and response/hand-off delays, quote several selections, edit or reword text, copy links, and delete parts or ranges.                                                   |
+| Turn and context control            | Watch live text, reasoning, tool cards, token/cache usage, and request diagnostics. Stop, time out, resume, regenerate, and switch response versions. Use prompt preview, dynamic JavaScript and conditionals with session variables, step-based reminders, `/eval`, `/new`, `/compact`, `/autoCompact`, and the remaining composer commands.                                                              |
+| Planning and collaboration tools    | Use `visualize` for interactive charts and diagrams in a sandboxed chat frame, `ask` for structured human decisions, `sleep` to wait within a turn, `yield` to hand the next turn to a linked agent, and `task` for independent background children with reviewable approvals and return reports. Maintain todos and draft, revise, and approve a plan in the transcript.                                  |
+| Files, shell, and attachments       | Exercise `workspace://`, `agent://`, and `session://`, workspace mentions, bounded reads, write/edit diffs, and conflict-checked turn Revert/Reapply. Run agent or composer shell commands, interact with live terminals, and wait, detach, or stop jobs. Upload, preview, embed, search, reuse, download, copy, and publish attachments.                                                                  |
+| Tool orchestration and access       | Discover live tools with `list` and `info` and compose calls with `exec`, including parallel work and session-persisted JSON results. Exercise capability toggles, path and command approvals, sandboxed launches, reviewed host retries, and live authorization changes.                                                                                                                                  |
+| Web, skills, and MCP                | Fetch readable pages and search via configured SearXNG. List and read library-assigned, project, and toolkit skills. Link toolkit roots and configure standalone MCP servers, refresh and search catalogs, call tools, browse prompts and resources, and retrieve complete large outputs.                                                                                                                  |
+| Persistent memory                   | Manage an agent's memory bank, save/correct/forget entries, search by meaning, and recall relevant memories into later chats using local embedding models.                                                                                                                                                                                                                                                 |
+| Scheduled tasks and notifications   | Configure one-time or recurring tasks with timezone, agent, model, optional workspace, and task-scoped approvals. Run now, pause, resume, archive, and inspect run chats and outcomes. Exercise the notification inbox, toasts, desktop delivery, and pending questions and approvals.                                                                                                                     |
+| Editors, appearance, and deployment | Use Markdown, math, code, literal HTML previews, draft recovery, fullscreen editing, editor scripts, shortcuts, and custom themes, CSS, fonts, and layout. Verify the self-hosted launcher, configuration, updates, rollback, migrations, and maintenance separately from in-chat tools.                                                                                                                   |
 
 Tool availability is resolved for the current agent, invoker, session, mode, and
 configured integrations. A live harness test can discover its own tools through
@@ -409,8 +409,8 @@ The major orchestration files now delegate to modules with distinct owners:
 
 | Area                   | Coordinator / public API                           | Extracted responsibilities                                                                                                                                                                    |
 | ---------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stream engine          | `model/stream/engine.ts`                         | `engine_setup`, `engine_step`, `engine_output`, `engine_approval`, `engine_log`, `engine_watchdog`                                                                                            |
-| Provider history       | `model/stream/history.ts`                        | Ordered content conversion, tool pairing, approval preview, and sender handling in `history_*`                                                                                                |
+| Stream engine          | `model/stream/engine.ts`                           | `engine_setup`, `engine_step`, `engine_output`, `engine_approval`, `engine_log`, `engine_watchdog`                                                                                            |
+| Provider history       | `model/stream/history.ts`                          | Ordered content conversion, tool pairing, approval preview, and sender handling in `history_*`                                                                                                |
 | Provider options       | `model/provider/options.ts`                        | `model_factory`, `reasoning_options`, `reasoning_replay`, `inference_options`                                                                                                                 |
 | Durable streams        | `model/stream/lifecycle.ts`                        | Claims, progress, metadata, terminal transitions, cleanup, control, and reservations in `lifecycle_*`                                                                                         |
 | Sessions               | `model/session/sessions.ts`                        | Access, queries, settings, duplication, workspace, and teardown in `session_*`                                                                                                                |
@@ -625,6 +625,15 @@ schema, and marks the release complete. Startup aborts before serving the
 frontend if any phase fails; migration failures also trigger a best-effort
 strict deploy. Raw child-process logs go to `.data/logs`. The sidecar binds to
 `127.0.0.1`.
+
+Desktop and terminal resolve the default profile through `@cv/core/profile`.
+`CORVORI_PROFILE_DIR` takes precedence over the platform profile's `profile.json`
+locator. The development profile stays in the checkout. Desktop's trusted
+launcher and local workspace can request a full profile move. After shutdown,
+`packages/desktop/src/bootstrap.ts` runs the Bun migration worker with Chromium
+using a separate directory. It verifies the copy before publishing the locator.
+An unavailable drive or mismatched profile marker blocks startup. Desktop can
+retry or locate the matching directory before opening the normal workspace.
 
 The runner distinguishes **where the backend listens** from **what a browser
 talks to**, which is what makes a TLS-terminating reverse proxy work:
@@ -1907,14 +1916,14 @@ and construction in `model/tool/build.ts`.
 The [capability registry](packages/core/src/tool-capabilities.ts) defines the
 built-ins and their settings groups.
 
-| Section | Model tool names |
-| --- | --- |
-| General | `ask`, `sleep`, `read_attachment`, `copy_attachment`, `attach_file` |
-| Memory | `search_memories`, `update_memory` |
-| Collaboration | `task`, `yield` |
-| Web | `web_fetch`, `web_search` |
-| Workspace | `read_file`, `write_file`, `edit_file`, `shell`, `shell_output`, `kill_shell` |
-| Planning | `write_plan`, `edit_plan`, `write_todo`, `edit_todo` |
+| Section        | Model tool names                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| General        | `ask`, `sleep`, `read_attachment`, `copy_attachment`, `attach_file`                                 |
+| Memory         | `search_memories`, `update_memory`                                                                  |
+| Collaboration  | `task`, `yield`                                                                                     |
+| Web            | `web_fetch`, `web_search`                                                                           |
+| Workspace      | `read_file`, `write_file`, `edit_file`, `shell`, `shell_output`, `kill_shell`                       |
+| Planning       | `write_plan`, `edit_plan`, `write_todo`, `edit_todo`                                                |
 | MCP and skills | `search_mcp_tools`, `call_mcp_tool`, `mcp_protocol`, `read_mcp_output`, `list_skills`, `read_skill` |
 
 The All built-in tools checkbox controls every capability independently of

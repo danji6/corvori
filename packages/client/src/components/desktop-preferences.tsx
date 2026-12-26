@@ -71,8 +71,10 @@ export function DesktopPreferences({
         )}
         <DesktopActions info={info} dirty={dirty} actions={actions} />
       </SettingsList>
-      <DataDirectory
-        path={info.dataDir}
+      <ProfileDirectory
+        info={info}
+        dirty={dirty}
+        onChange={actions.changeDirectory}
         onOpen={actions.openFolder}
         className={variant === 'default' ? 'mx-auto mt-1 w-[calc(100%-2rem)]' : undefined}
       />
@@ -134,16 +136,22 @@ function DesktopActions({ info, dirty, actions }: DesktopActionsProps) {
   )
 }
 
-type DataDirectoryProps = {
-  path: string
+type ProfileDirectoryProps = {
+  info: DesktopInfo
+  dirty: boolean
+  onChange: () => void
   onOpen: () => void
   className?: string
 }
 
-function DataDirectory({ path, onOpen, className }: DataDirectoryProps) {
+function ProfileDirectory(props: ProfileDirectoryProps) {
+  const { info, dirty, onOpen, onChange, className } = props
+  const reason = info.profileManaged
+    ? 'The profile location is set by an environment variable.'
+    : dirty && 'Save or discard changes before moving your profile.'
   return (
     <SettingsCollapsible
-      label='Data directory'
+      label='Profile directory'
       labelClassName='text-sm font-medium'
       className={className}
       actions={
@@ -157,8 +165,18 @@ function DataDirectory({ path, onOpen, className }: DataDirectoryProps) {
       }
     >
       <p className='text-muted-foreground pb-1 text-sm break-all select-text'>
-        {path}
+        {info.profileDir}
       </p>
+      {reason && <p className='text-muted-foreground text-sm'>{reason}</p>}
+      <RippleButton
+        className='mt-2'
+        variant='surface'
+        size='sm'
+        disabled={!!reason}
+        onClick={onChange}
+      >
+        Change directory
+      </RippleButton>
     </SettingsCollapsible>
   )
 }
@@ -203,6 +221,7 @@ function useDesktopPreferences(onUpdateCheck: DesktopPreferencesProps['onUpdateC
     errors,
     change,
     changeServer: () => void track('server', desktop.changeServer()),
+    changeDirectory: () => void track('folder', desktop.changeDirectory()),
     openFolder: () => void track('folder', desktop.folder()),
     ...updates,
   }

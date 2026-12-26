@@ -37,6 +37,7 @@ async function createFixture() {
     'packages/core/src/desktop.ts',
     'packages/core/src/local-network.ts',
     'packages/core/src/profile.ts',
+    'packages/core/src/profile-location.ts',
     'tsconfig.json',
     'versions.json',
   ]

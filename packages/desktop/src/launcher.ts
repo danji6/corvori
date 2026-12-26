@@ -7,6 +7,7 @@ export type LauncherState = {
   settings: boolean
   destination?: string
   recovery: boolean
+  maintenance?: boolean
 }
 
 const launcher = {

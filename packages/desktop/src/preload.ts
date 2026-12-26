@@ -12,6 +12,7 @@ const api: DesktopBridge = {
   info: () => ipcRenderer.invoke('desktop', 'info'),
   preference: (key, value) => ipcRenderer.invoke('desktop', 'preference', key, value),
   folder: () => ipcRenderer.invoke('desktop', 'folder'),
+  changeDirectory: () => ipcRenderer.invoke('desktop', 'changeDirectory'),
   changeServer: () => ipcRenderer.invoke('desktop', 'change'),
   check: () => ipcRenderer.invoke('desktop', 'check'),
   update: () => ipcRenderer.invoke('desktop', 'update'),

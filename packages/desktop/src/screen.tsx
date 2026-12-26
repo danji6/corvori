@@ -161,7 +161,7 @@ function LauncherScreen({ state }: { state?: LauncherState }) {
                   </Suspense>
                 )
                 : <ServerChoice state={state} />)}
-              <Footer state={state} />
+              {!state.maintenance && <Footer state={state} />}
             </main>
           </OverlayScrollArea>
         </div>

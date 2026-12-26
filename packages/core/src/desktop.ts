@@ -33,6 +33,8 @@ export type Preferences = {
 export type DesktopInfo = Preferences & {
   version: string
   dataDir: string
+  profileDir: string
+  profileManaged: boolean
   isLocal: boolean
   publicDeployment: boolean
 }
@@ -68,6 +70,7 @@ export type DesktopBridge = {
   info(): Promise<DesktopInfo>
   preference(key: keyof Preferences, value: boolean): Promise<void>
   folder(): Promise<void>
+  changeDirectory(): Promise<void>
   changeServer(): Promise<void>
   check(): Promise<UpdateStatus>
   update(): Promise<void>

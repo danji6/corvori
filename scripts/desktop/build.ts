@@ -28,7 +28,8 @@ async function run(command: string[]) {
 async function build() {
   await mkdir(application, { recursive: true })
   const result = await Bun.build({
-    entrypoints: ['main.ts', 'launcher.ts', 'preload.ts'].map(name => join(source, name)),
+    entrypoints: ['bootstrap.ts', 'launcher.ts', 'preload.ts']
+      .map(name => join(source, name)),
     target: 'node',
     format: 'cjs',
     naming: '[name].cjs',
@@ -54,7 +55,7 @@ async function build() {
     productName: APP_NAME,
     desktopName: `${applicationId}.desktop`,
     version: manifest.version,
-    main: 'main.cjs',
+    main: 'bootstrap.cjs',
     author: APP_NAME,
     description: `${APP_NAME} workspace`,
   }))

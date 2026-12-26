@@ -1,23 +1,18 @@
 import { APP_NAME } from '@cv/core/const'
 import { type DesktopPromptRequest, type Preferences, preferences } from '@cv/core/desktop'
-import { app, BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { app, type BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
 import { connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
 import type { LauncherState } from './launcher'
+import { launcherWindow, page, trustedSender } from './launcher-window'
 import { installMenu, trayHostAvailable } from './menu'
 import { loopback, remoteOrigin } from './policy'
+import { chooseProfileMove, cleanup, scheduleMove } from './profile-actions'
 import { allowStopPrompt, createPromptManager, httpServerPrompt, switchServerPrompt, terminalRunningPrompt } from './prompts'
 import { type Ready, startRunner, StartupError } from './runner'
 import { info, profile, save, saved, setLogin } from './settings'
-import { configureLauncherWindow, launcherOptions } from './titlebar'
 import { check, update } from './updates'
 import { restoreWindow, sameOriginUrl, workspace } from './windows'
 
-const LAUNCHER_WIDTH = 440
-const LAUNCHER_HEIGHT = 580
-
-const page = join(app.getAppPath(), 'renderer', 'index.html')
 let tray: Tray | undefined
 let canHideToTray = false
 let control: BrowserWindow
@@ -31,14 +26,9 @@ let destination = saved.remote
 let stage = ''
 let launcherState: LauncherState | undefined
 
-app.commandLine.appendSwitch('disable-quic')
-app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp')
-app.setPath('userData', join(profile.root, app.isPackaged ? 'desktop' : 'desktop-dev'))
-
 if (!app.requestSingleInstanceLock()) {
   app.quit()
-}
-else {
+} else {
   app.on('second-instance', open)
   app.on('activate', open)
   app.on('before-quit', event => {
@@ -102,22 +92,8 @@ function close(win: BrowserWindow) {
 }
 
 async function createLauncher() {
-  const win = new BrowserWindow({
-    ...launcherOptions(LAUNCHER_WIDTH, LAUNCHER_HEIGHT),
-    show: false,
-    title: `${APP_NAME} Launcher`,
-    webPreferences: {
-      preload: join(app.getAppPath(), 'launcher.cjs'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      partition: 'launcher',
-    },
-  })
-  configureLauncherWindow(win)
+  const win = launcherWindow()
   close(win)
-  win.webContents.on('will-navigate', event => event.preventDefault())
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('did-finish-load', () => {
     if (control === win) sendState()
   })
@@ -142,9 +118,27 @@ async function start() {
   else if (saved.mode === 'remote' && destination) {
     await transition(() => connect(destination))
   } else show()
+  if (!local && !prompts.current(control.webContents)) {
+    await transition(() => cleanup(askCleanup, false))
+  }
 }
 
-async function nativePrompt(request: DesktopPromptRequest) {
+async function changeDirectory(sender: PromptSurface) {
+  const move = await chooseProfileMove(request => ask(sender, request), !!runner)
+  if (!move || quitting) return
+  if (!await allowStop('Move and restart', sender) || quitting) return
+  await stop()
+  if (quitting) return
+  quitting = true
+  try {
+    scheduleMove(move)
+  } catch (error) {
+    quitting = false
+    throw error
+  }
+}
+
+const prompts = createPromptManager(async request => {
   const { response } = await dialog.showMessageBox({
     message: request.title,
     detail: request.description,
@@ -153,21 +147,24 @@ async function nativePrompt(request: DesktopPromptRequest) {
     defaultId: 0,
   })
   return response === 1
-}
-
-const prompts = createPromptManager(nativePrompt)
+})
 
 type PromptSurface = 'launcher' | 'workspace'
 
+function canPrompt(win: BrowserWindow | undefined): win is BrowserWindow {
+  return !!win && !win.isDestroyed() && !win.webContents.isDestroyed()
+    && !win.webContents.isCrashed()
+}
+
 function promptTarget(preferred: PromptSurface) {
   const activeView = preferred === 'workspace' && local ? view : undefined
-  if (activeView && !activeView.isDestroyed() && activeView.isVisible()) {
+  if (canPrompt(activeView) && activeView.isVisible()) {
     reveal(activeView)
     return activeView
   }
-  if (control && !control.isDestroyed()) {
+  if (canPrompt(control)) {
     background = false
-    if (!launcherState) show()
+    if (!launcherState || (view && !control.isVisible())) show()
     else reveal(control)
     return control
   }
@@ -176,6 +173,15 @@ function promptTarget(preferred: PromptSurface) {
 
 function ask(preferred: PromptSurface, request: DesktopPromptRequest) {
   return prompts.ask(promptTarget(preferred), request)
+}
+
+/** Return to the workspace if the launcher was only shown for cleanup. */
+async function askCleanup(request: DesktopPromptRequest) {
+  const hidden = view && canPrompt(control) && !control.isVisible()
+  const target = promptTarget('workspace')
+  const confirmed = await prompts.ask(target, request)
+  if (hidden && target === control && view && canPrompt(control)) control.hide()
+  return confirmed
 }
 
 async function allowStop(action: string, target: PromptSurface) {
@@ -191,7 +197,11 @@ async function confirmSwitchServer() {
 
 function discardView() {
   if (view && !view.isDestroyed()) {
-    save({ bounds: view.getNormalBounds() })
+    try {
+      save({ bounds: view.getNormalBounds() })
+    } catch {
+      // A disconnected profile drive must not prevent service shutdown.
+    }
     view.destroy()
   }
   view = undefined
@@ -387,6 +397,7 @@ async function startLocal(lan?: boolean) {
       lanEnabled: local.lanEnabled,
       pendingLan: undefined,
     })
+    await cleanup(askCleanup, true)
   }
 }
 
@@ -417,7 +428,9 @@ async function preference(
   if (!known || typeof value !== 'boolean') {
     throw new Error('Invalid preference')
   }
-  if (key === 'login') setLogin(value)
+  if (key === 'login') {
+    setLogin(value)
+  }
   if (key === 'nativeDecorations') {
     await transition(async () => {
       save({ nativeDecorations: value })
@@ -429,7 +442,9 @@ async function preference(
     save({ [key]: value })
     return
   }
-  if (!local) throw new Error('Only available on this computer.')
+  if (!local) {
+    throw new Error('Only available on this computer.')
+  }
   if (local.publicDeployment) {
     throw new Error('Network sharing is disabled when a public URL is configured.')
   }
@@ -438,18 +453,6 @@ async function preference(
     save({ pendingLan: value })
     await startLocal(value)
   })
-}
-
-function trustedSender(event: Electron.IpcMainInvokeEvent) {
-  const frame = event.senderFrame
-  if (!frame || frame !== event.sender.mainFrame) throw new Error('Unknown frame')
-  const launcher = event.sender === control.webContents
-    && frame.url === pathToFileURL(page).href
-  if (launcher) return 'launcher'
-  const trusted = local && event.sender === view?.webContents
-    && new URL(frame.url).origin === loopback(local.port)
-  if (!trusted) throw new Error('Untrusted sender')
-  return 'workspace'
 }
 
 async function prepareUpdate(target: PromptSurface) {
@@ -463,7 +466,7 @@ async function handle(
   action: string,
   ...args: unknown[]
 ) {
-  const sender = trustedSender(event)
+  const sender = trustedSender(event, control, view, local?.port)
   if (action === 'browserView' && sender === 'workspace' && view) {
     return positionBrowser(view, args[0])
   }
@@ -481,8 +484,10 @@ async function handle(
   switch (action) {
     case 'info':
       return info(local)
+    case 'changeDirectory':
+      return transition(() => changeDirectory(sender))
     case 'folder': {
-      const error = await shell.openPath(info(local).dataDir)
+      const error = await shell.openPath(profile.root)
       if (error) throw new Error(error)
       return
     }

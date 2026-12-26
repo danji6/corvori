@@ -14,11 +14,7 @@ export class StartupError extends Error {
   }
 }
 
-export function startRunner(
-  progress: (stage: string) => void,
-  failed: (error: Error) => void,
-  lan?: boolean,
-) {
+export function spawnRuntime(args: string[]) {
   const root = app.isPackaged
     ? join(process.resourcesPath, 'runtime')
     : process.cwd()
@@ -26,9 +22,21 @@ export function startRunner(
     ? join(root, 'bin', process.platform === 'win32' ? 'bun.exe' : 'bun')
     : process.env.CORVORI_BUN!
 
+  return spawn(bun, ['--no-env-file', '--no-install', ...args], {
+    cwd: root,
+    // Survive Electron's process group or Windows job until IPC cleanup finishes.
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  })
+}
+
+export function startRunner(
+  progress: (stage: string) => void,
+  failed: (error: Error) => void,
+  lan?: boolean,
+) {
   const args = [
-    '--no-env-file',
-    '--no-install',
     'scripts/runner.ts',
     'start',
     '--no-update',
@@ -37,14 +45,7 @@ export function startRunner(
   if (app.isPackaged) args.push('--packaged')
   if (lan !== undefined) args.push(lan ? '--lan' : '--local-only')
 
-  const child = spawn(bun, args, {
-    cwd: root,
-    // Survive Electron's process group or Windows job until IPC cleanup finishes.
-    detached: true,
-    windowsHide: true,
-    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-  })
-
+  const child = spawnRuntime(args)
   const ready = Promise.withResolvers<Ready>()
   const exit = Promise.withResolvers<boolean>()
 

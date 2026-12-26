@@ -93,6 +93,13 @@ export function profileFor(target: RunnerProfile | RunnerMode) {
   return profilePaths(target === 'dev' ? projectRoot : undefined)
 }
 
+/** Reject a move between loading the credentials and acquiring the profile lock. */
+export function assertCurrentProfile(config: RunnerConfig, envFile: string) {
+  if (config.envFile !== envFile || profileFor(config.profile).envFile !== envFile) {
+    throw new Error('The active profile changed. Please try again.')
+  }
+}
+
 function savedLan(file: string) {
   try {
     return preferences(readJson<SavedPreferences>(file) ?? {}).lanEnabled

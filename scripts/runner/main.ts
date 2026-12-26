@@ -1,4 +1,5 @@
 import { APP_NAME } from '@cv/core/const'
+import { markProfileInitialized } from '@cv/core/profile-location'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -9,7 +10,7 @@ import { lockProfile, ProfileBusy, type ProfileLock } from './lock'
 
 import { ensureConvexBinaries } from './binaries'
 import { buildFrontendIfNeeded } from './build-cache'
-import { browserOrigins, getConfig, parseRunnerOptions, profileFor, type RunnerConfig, type RunnerOptions } from './config'
+import { assertCurrentProfile, browserOrigins, getConfig, parseRunnerOptions, profileFor, type RunnerConfig, type RunnerOptions } from './config'
 import { deployUnvalidatedSchema, deployWithMigrations, prepareEnvironment, setConvexEnvironment, startBackend, startConvexDev } from './convex'
 import { ensureDependencies } from './deps'
 import { loadEnvFile } from './env-file'
@@ -27,7 +28,8 @@ export async function run(args: string[]) {
 
   const options = parseRunnerOptions(args)
   const { mode, profile } = options
-  await loadEnvFile(profileFor(profile).envFile)
+  const { envFile } = profileFor(profile)
+  await loadEnvFile(envFile)
   options.update &&= process.env.AUTO_UPDATE !== 'false'
   const config = getConfig(mode, options.lan, args.includes('--packaged'), profile)
   let lock: ProfileLock
@@ -40,6 +42,7 @@ export async function run(args: string[]) {
     throw error
   }
   try {
+    assertCurrentProfile(config, envFile)
     await supervise(config, options, lock)
   } finally {
     lock.release()
@@ -145,8 +148,12 @@ async function launch(
   mark('pending')
   notify({ type: 'progress', stage: 'Starting local services' })
 
-  if (config.mode === 'dev') await dev(config, manager, () => mark('complete'))
-  else await start(config, manager, options, lock, setup, () => mark('complete'))
+  function complete() {
+    mark('complete')
+    if (config.profile === 'default') markProfileInitialized(config.dataDir)
+  }
+  if (config.mode === 'dev') await dev(config, manager, complete)
+  else await start(config, manager, options, lock, setup, complete)
 }
 
 async function start(

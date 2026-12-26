@@ -6,7 +6,12 @@ import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, watch } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { captureLogs, dumpFailure, waitForBackend } from './startup-diagnostics.mjs'
+
+import {
+  captureLogs,
+  dumpFailure,
+  waitForBackend,
+} from './startup-diagnostics.mjs'
 
 const backendPort = '19310'
 
@@ -29,8 +34,8 @@ function launch(home) {
 
 async function closeToBackground(app, page) {
   const win = await app.browserWindow(page)
-  const hidden = await win.evaluate(async win => {
-    await new Promise(resolve => {
+  const hidden = await win.evaluate(async (win) => {
+    await new Promise((resolve) => {
       win.once('close', resolve)
       win.close()
     })
@@ -49,9 +54,10 @@ async function checkBackgroundChangeServer(app, launcher) {
   const win = await closeToBackground(app, launcher)
   await app.evaluate(({ Menu }) => {
     const menu = Menu.getApplicationMenu().items[0].submenu
-    menu.items.find(item => item.label === 'Change server').click()
+    menu.items.find((item) => item.label === 'Change server').click()
   })
-  await expect.poll(() => win.evaluate(win => win.isVisible() && !win.isMinimized()))
+  await expect
+    .poll(() => win.evaluate((win) => win.isVisible() && !win.isMinimized()))
     .toBe(true)
 }
 
@@ -92,16 +98,19 @@ async function interruptStartup() {
 async function checkServerCancel(app, launcher) {
   const win = await app.browserWindow(launcher)
   // Xvfb has no window manager to honor a minimize request.
-  const closed = await win.evaluateHandle(win => {
+  const closed = await win.evaluateHandle((win) => {
     let requested = false
-    win.once('close', () => requested = true)
+    win.once('close', () => (requested = true))
     return () => requested
   })
   await launcher.getByRole('button', { name: 'Cancel' }).click()
-  await expect.poll(() => closed.evaluate(requested => requested())).toBe(true)
+  await expect
+    .poll(() => closed.evaluate((requested) => requested()))
+    .toBe(true)
   await closed.dispose()
   await app.evaluate(({ app }) => app.emit('second-instance'))
-  await expect.poll(() => win.evaluate(win => win.isVisible() && !win.isMinimized()))
+  await expect
+    .poll(() => win.evaluate((win) => win.isVisible() && !win.isMinimized()))
     .toBe(true)
   await launcher.getByRole('button', { name: 'Desktop settings' }).click()
   await launcher.getByRole('button', { name: 'Cancel' }).click()
@@ -111,7 +120,9 @@ async function checkServerCancel(app, launcher) {
 async function checkLoginError(page) {
   const login = page.getByRole('switch', { name: 'Launch at system startup' })
   await login.click()
-  const row = page.locator('[data-slot="settings-list-item"]').filter({ has: login })
+  const row = page
+    .locator('[data-slot="settings-list-item"]')
+    .filter({ has: login })
   await expect(row.getByRole('alert')).toHaveText(
     'Install the desktop application to register login.',
   )
@@ -121,11 +132,15 @@ async function checkLoginError(page) {
 async function checkLauncherSettings(app, launcher, home) {
   await launcher.getByRole('button', { name: 'Desktop settings' }).click()
   // Never change OS login settings in the packaged smoke test.
-  if (!await app.evaluate(({ app }) => app.isPackaged)) await checkLoginError(launcher)
-  const directory = launcher.getByRole('button', { name: 'Data directory' })
+  if (!(await app.evaluate(({ app }) => app.isPackaged)))
+    await checkLoginError(launcher)
+  const directory = launcher.getByRole('button', { name: 'Profile directory' })
   await expect(directory).toHaveAttribute('aria-expanded', 'false')
   await directory.click()
-  await expect(launcher.getByText(join(home, 'data'))).toBeVisible()
+  await expect(launcher.getByText(home, { exact: true })).toBeVisible()
+  await expect(
+    launcher.getByRole('button', { name: 'Change directory' }),
+  ).toBeDisabled()
   const minimized = launcher.getByRole('switch', { name: 'Start minimized' })
   await minimized.click()
   await expect(minimized).toBeChecked()
@@ -138,15 +153,15 @@ async function showDesktopLayout(app, view) {
   // The compositor can resize the workspace to a narrow window when it opens.
   await view.locator('[data-slot="chat-area"]').waitFor()
   const win = await app.browserWindow(view)
-  await expect.poll(() => win.evaluate(win => win.isVisible())).toBe(true)
-  await win.evaluate(win => win.maximize())
+  await expect.poll(() => win.evaluate((win) => win.isVisible())).toBe(true)
+  await win.evaluate((win) => win.maximize())
   await view.waitForFunction(() => window.innerWidth >= 1024)
 }
 
 async function checkTitlebar(view) {
   await expect(view.locator('[data-slot="window-title"]')).toBeEmpty()
   const area = await view.evaluate(() =>
-    navigator.windowControlsOverlay.getTitlebarAreaRect().toJSON()
+    navigator.windowControlsOverlay.getTitlebarAreaRect().toJSON(),
   )
   assert(area.width > 0 && area.height > 0)
   // Both layers remain mounted during the crossfade.
@@ -155,43 +170,58 @@ async function checkTitlebar(view) {
     const toggle = active.getByRole('button', { name, exact: true })
     for (const expanded of [true, false]) {
       await toggle.click()
-      const current = active.getByRole('button', { name, exact: true, expanded })
+      const current = active.getByRole('button', {
+        name,
+        exact: true,
+        expanded,
+      })
       await current.waitFor()
       // Playwright clicks bypass Electron's native drag hit testing.
-      await view.waitForFunction(() =>
-        !document.getAnimations().some(animation =>
-          animation.transitionProperty === 'width'
-        )
+      await view.waitForFunction(
+        () =>
+          !document
+            .getAnimations()
+            .some((animation) => animation.transitionProperty === 'width'),
       )
       const box = await current.boundingBox()
-      const drag = await view.locator('[data-slot="window-title"] > span').boundingBox()
+      const drag = await view
+        .locator('[data-slot="window-title"] > span')
+        .boundingBox()
       assert(box && box.x >= area.left && box.x + box.width <= area.right, name)
       assert(box.y >= 0 && box.y + box.height <= area.bottom, name)
-      assert(drag && (box.x + box.width <= drag.x || box.x >= drag.x + drag.width), name)
+      assert(
+        drag && (box.x + box.width <= drag.x || box.x >= drag.x + drag.width),
+        name,
+      )
     }
   }
 }
 
 async function checkDevTools(app, page) {
   const win = await app.browserWindow(page)
-  const id = await win.evaluate(win => win.id)
-  const viewport = () => page.evaluate(() => [window.innerWidth, window.innerHeight])
+  const id = await win.evaluate((win) => win.id)
+  const viewport = () =>
+    page.evaluate(() => [window.innerWidth, window.innerHeight])
   const before = await viewport()
   try {
     await app.evaluate(({ BrowserWindow, Menu }, id) => {
       const win = BrowserWindow.fromId(id)
-      const view = Menu.getApplicationMenu().items.find(item => item.label === 'View')
-      const toggle = view.submenu.items.find(item =>
-        item.label === 'Toggle Developer Tools'
+      const view = Menu.getApplicationMenu().items.find(
+        (item) => item.label === 'View',
+      )
+      const toggle = view.submenu.items.find(
+        (item) => item.label === 'Toggle Developer Tools',
       )
       toggle.click({}, win, win.webContents)
     }, id)
-    await expect.poll(() => win.evaluate(win => win.webContents.isDevToolsOpened()), {
-      timeout: 10000,
-    }).toBe(true)
+    await expect
+      .poll(() => win.evaluate((win) => win.webContents.isDevToolsOpened()), {
+        timeout: 10000,
+      })
+      .toBe(true)
     assert.deepEqual(await viewport(), before)
   } finally {
-    await win.evaluate(win => win.webContents.closeDevTools())
+    await win.evaluate((win) => win.webContents.closeDevTools())
   }
 }
 
@@ -200,13 +230,15 @@ async function checkReconnect(app, view, launcher, home) {
   const owner = join(home, 'data.owner.json')
   const before = statSync(owner).mtimeMs
   const win = await app.browserWindow(view)
-  await win.evaluate(win => win.webContents.emit('render-process-gone'))
+  await win.evaluate((win) => win.webContents.emit('render-process-gone'))
   await expect(launcher.getByRole('alert')).toBeVisible()
   const opened = app.waitForEvent('window')
   await launcher.locator('#local').click()
   const restored = await opened
   await showDesktopLayout(app, restored)
-  await restored.getByRole('button', { name: 'Settings', exact: true }).first()
+  await restored
+    .getByRole('button', { name: 'Settings', exact: true })
+    .first()
     .waitFor({ timeout: 20000 })
   assert.equal(statSync(owner).mtimeMs, before)
   return restored
@@ -228,7 +260,7 @@ async function checkQuitFromTray(app, view, home) {
       writeFileSync(report, JSON.stringify(shown))
     })
     const menu = Menu.getApplicationMenu().items[0].submenu
-    menu.items.find(item => item.label === 'Quit').click()
+    menu.items.find((item) => item.label === 'Quit').click()
   }, report)
   await closed
   const shown = JSON.parse(await readFile(report, 'utf8'))
@@ -243,7 +275,7 @@ const app = await launch(home)
 const logs = captureLogs(app)
 const launcher = await app.firstWindow()
 try {
-  launcher.on('pageerror', err => console.error(err.message))
+  launcher.on('pageerror', (err) => console.error(err.message))
   await checkServerCancel(app, launcher)
   await checkLauncherSettings(app, launcher, home)
   await launcher.locator('#address').fill('http://example.test')
@@ -255,11 +287,14 @@ try {
   assert.equal(app.windows().length, 1)
   // A synthetic HTTPS origin exercises the actual remote partition without leaving the machine.
   await app.evaluate(({ app }) => {
-    app.once('session-created', session => {
-      session.protocol.handle('https', () =>
-        new Response('<h1>Remote fixture</h1>', {
-          headers: { 'content-type': 'text/html' },
-        }))
+    app.once('session-created', (session) => {
+      session.protocol.handle(
+        'https',
+        () =>
+          new Response('<h1>Remote fixture</h1>', {
+            headers: { 'content-type': 'text/html' },
+          }),
+      )
     })
   })
   const remoteOpened = app.waitForEvent('window')
@@ -273,18 +308,19 @@ try {
   assert.equal(existsSync(join(home, 'data')), false)
   await checkDevTools(app, remote)
   await app.evaluate(({ Menu }) =>
-    Menu.getApplicationMenu().items[0].submenu.items[1].click()
+    Menu.getApplicationMenu().items[0].submenu.items[1].click(),
   )
   await launcher.locator('#local').click()
   const view = await Promise.race([
     app.waitForEvent('window', { timeout: 180000 }),
-    launcher.locator('#choice').waitFor({ state: 'visible', timeout: 180000 }).then(
-      async () => {
+    launcher
+      .locator('#choice')
+      .waitFor({ state: 'visible', timeout: 180000 })
+      .then(async () => {
         throw Error(await launcher.locator('#message').innerText())
-      },
-    ),
+      }),
   ])
-  view.on('pageerror', err => console.error(err.message))
+  view.on('pageerror', (err) => console.error(err.message))
   await view.locator('#username').waitFor({ timeout: 30000 })
   const info = await view.evaluate(() => window.corvori.info())
   assert.equal(info.dataDir, join(home, 'data'))
@@ -294,16 +330,21 @@ try {
   await view.locator('#password').fill(randomUUID())
   await view.getByRole('button', { name: 'Create account' }).click()
   await showDesktopLayout(app, view)
-  const settings = view.getByRole('button', { name: 'Settings', exact: true }).first()
+  const settings = view
+    .getByRole('button', { name: 'Settings', exact: true })
+    .first()
   await settings.waitFor({ timeout: 20000 })
   await checkTitlebar(view)
   // Convex blocks unloading while initial account writes are pending.
   await view.waitForFunction(() =>
-    window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
   )
   await view.reload({ waitUntil: 'domcontentloaded' })
   await settings.click({ timeout: 20000 })
-  await view.getByText('General', { exact: true }).first().click({ timeout: 15000 })
+  await view
+    .getByText('General', { exact: true })
+    .first()
+    .click({ timeout: 15000 })
   const rows = view.locator('[data-slot="settings-list-item"]')
   const minimized = view.getByRole('switch', { name: 'Start minimized' })
   await expect(minimized).toBeChecked()
@@ -311,19 +352,21 @@ try {
   await expect(minimized).not.toBeChecked()
   await rows.filter({ hasText: 'Allow access from other devices' }).click()
   await view.getByRole('button', { name: 'Cancel', exact: true }).last().click()
-  assert.equal(await view.evaluate(async () => (await window.corvori.info()).lanEnabled),
-    false)
+  assert.equal(
+    await view.evaluate(async () => (await window.corvori.info()).lanEnabled),
+    false,
+  )
   await view.evaluate(() => window.corvori.changeServer())
   await launcher.locator('#cancel').click()
   await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().find(win =>
-      win.webContents.getURL().startsWith('http:')
-    ).close()
+    BrowserWindow.getAllWindows()
+      .find((win) => win.webContents.getURL().startsWith('http:'))
+      .close(),
   )
   await app.evaluate(({ app }) => app.emit('second-instance'))
   assert.equal(
     await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().some(win => win.isVisible())
+      BrowserWindow.getAllWindows().some((win) => win.isVisible()),
     ),
     true,
   )

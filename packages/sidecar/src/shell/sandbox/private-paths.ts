@@ -3,12 +3,23 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { APP_ID } from '@cv/core/const'
-import { regularProfile } from '@cv/core/profile'
+import { defaultProfileRoot, readLocation } from '@cv/core/profile-location'
 import { dataRoot } from '../../agent-files/storage'
 import { isOutside } from '../../mcp/workspace/access'
 import { ensurePlainDirectory } from '../../session-files/storage'
 import type { ShellEnvironment } from '../launch'
 import { SandboxScopeError } from './scope-error'
+
+// Protect the locator and the original files while cleanup is pending.
+function privateProfiles() {
+  const override = process.env.CORVORI_PROFILE_DIR
+  if (override) return [resolve(override)]
+  const paths = [defaultProfileRoot()]
+  const location = readLocation()
+  if (location) paths.push(location.path)
+  if (location?.previous) paths.push(location.previous.path)
+  return paths
+}
 
 function installationData() {
   return resolve(process.env.CHAT_DATA_DIR || '.data')
@@ -48,7 +59,7 @@ export async function privateShellPaths(
   const storage = [
     data,
     sidecar,
-    regularProfile(),
+    ...privateProfiles(),
     ...(process.env.CORVORI_AUTH_DIR ? [process.env.CORVORI_AUTH_DIR] : []),
   ]
   const personal = [env?.SESSION_DIR, env?.AGENT_DIR]

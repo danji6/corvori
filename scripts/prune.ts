@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline/promises'
 
 import { ensureConvexBinaries } from './runner/binaries'
 import { checkCompatibility } from './runner/compatibility'
-import { getConfig, profileFor, projectRoot, type RunnerConfig } from './runner/config'
+import { assertCurrentProfile, getConfig, profileFor, projectRoot, type RunnerConfig } from './runner/config'
 import { deriveAdminKey, startBackend } from './runner/convex'
 import { loadEnvFile } from './runner/env-file'
 import { lockProfile, type ProfileLock } from './runner/lock'
@@ -28,12 +28,14 @@ export async function pruneDeployment(args: string[]) {
   const skipConfirm = args.includes('--yes') || args.includes('-y')
 
   const mode = args.includes('--dev') ? 'dev' : 'start'
-  await loadEnvFile(profileFor(mode).envFile)
+  const { envFile } = profileFor(mode)
+  await loadEnvFile(envFile)
   const config = getConfig(mode)
   config.convexInterface = '127.0.0.1'
   console.log('Pruning ' + config.dataDir)
   const lock = lockProfile(config.dataDir)
   try {
+    assertCurrentProfile(config, envFile)
     checkCompatibility(config)
     await assertPorts(config, true)
     await prune(config, skipConfirm, lock)

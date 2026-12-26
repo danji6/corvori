@@ -2,10 +2,12 @@ import { readJson, writeJson } from '@cv/core/atomic-json'
 import { APP_ID, APP_NAME } from '@cv/core/const'
 import { type DesktopInfo, preferences, type SavedPreferences } from '@cv/core/desktop'
 import { profilePaths } from '@cv/core/profile'
+import { managedLocation } from '@cv/core/profile-location'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { readEnvFile } from '~/scripts/runner/env-file'
 import type { Ready } from './runner'
 
 type Saved = SavedPreferences & {
@@ -27,6 +29,7 @@ function readSettings() {
 export const saved = readSettings()
 
 export function save(change: Saved) {
+  if (profilePaths().root !== profile.root) throw new Error('The profile changed.')
   const next = { ...saved, ...change }
   writeJson(profile.settings, next)
   Object.assign(saved, next)
@@ -69,7 +72,13 @@ export function setLogin(enabled: boolean) {
   if (startup(enabled) !== enabled) throw new Error('System login registration failed.')
 }
 
-export function info(ready?: Ready): DesktopInfo {
+export async function profileManaged() {
+  if (managedLocation()) return true
+  const env = await readEnvFile(profile.envFile)
+  return managedLocation(env)
+}
+
+export async function info(ready?: Ready): Promise<DesktopInfo> {
   const current = preferences(saved)
   return {
     ...current,
@@ -78,6 +87,8 @@ export function info(ready?: Ready): DesktopInfo {
     login: app.isPackaged && startup(),
     version: app.getVersion(),
     dataDir: ready?.dataDir ?? profile.dataDir,
+    profileDir: profile.root,
+    profileManaged: await profileManaged(),
     isLocal: ready !== undefined,
   }
 }
