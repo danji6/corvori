@@ -1,5 +1,5 @@
+import { useClampedText } from '@/hooks/clamped-text'
 import { cn } from '@/lib/utils'
-import { useLayoutEffect, useRef, useState } from 'react'
 
 /** Shows a two-line description with an explicit control for the full text. */
 export function ExpandableDescription({
@@ -9,21 +9,10 @@ export function ExpandableDescription({
   description: string
   className?: string
 }) {
-  const text = useRef<HTMLParagraphElement>(null)
-  const [expanded, setExpanded] = useState(false)
-  const [overflow, setOverflow] = useState(false)
-  useLayoutEffect(() => {
-    const element = text.current
-    if (!element) return
-    const measure = () => {
-      if (!expanded)
-        setOverflow(element.scrollHeight > element.clientHeight + 1)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [description, expanded])
+  const { text, expanded, setExpanded, overflow } = useClampedText<HTMLParagraphElement>(
+    description,
+  )
+
   return (
     <>
       <p
@@ -38,8 +27,8 @@ export function ExpandableDescription({
       </p>
       {(overflow || expanded) && (
         <button
-          type="button"
-          className="text-muted-foreground text-xs underline"
+          type='button'
+          className='text-muted-foreground text-xs underline'
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >

@@ -1,16 +1,15 @@
-import { BookmarkIcon, CheckIcon, ChevronDownIcon, FolderIcon, type IconComponent, LockKeyholeIcon, MessageSquareIcon, TerminalIcon, WrenchIcon } from '@/components/ui/icons'
+import { BookmarkIcon, CheckIcon, ChevronDownIcon, MessageSquareIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import type { ApprovalMenuOption } from '@/hooks/chat/tool-approval'
-import { APPROVAL_ACTION_LABELS } from '@cv/core/approval-presentation'
-import type { KeyboardEvent } from 'react'
+import { APPROVAL_ACTION_LABELS, APPROVAL_GRANT_DESCRIPTIONS } from '@cv/core/approval-presentation'
+import { type KeyboardEvent, useRef } from 'react'
 
-type ShellPermission = 'command' | 'host'
+import { RequiredPermission } from './required-permission'
 
 type ApprovalOptionsProps = {
   options: ApprovalMenuOption[]
   requiredPaths: string[]
-  shellPermission?: ShellPermission
   onSelect: (option?: ApprovalMenuOption) => void
   onHighlight: () => void
   canHighlightOnPointer: () => boolean
@@ -20,7 +19,6 @@ export function ApprovalOptions(
   {
     options,
     requiredPaths,
-    shellPermission,
     onSelect,
     onHighlight,
     canHighlightOnPointer,
@@ -46,19 +44,11 @@ export function ApprovalOptions(
         <span className='hidden @3xs/approval-actions:inline'>More</span>
         <ChevronDownIcon className='size-3.5' aria-hidden='true' />
       </Popover.Trigger>
-      <Popover.Content
-        align='end'
-        sideOffset={8}
-        className='max-h-(--available-height) w-88 gap-3 overflow-y-auto rounded-xl p-3'
-        onKeyDown={handlePermissionKeyDown}
-      >
-        <PermissionChoices
-          paths={requiredPaths}
-          shellPermission={shellPermission}
-          options={options}
-          onSelect={onSelect}
-        />
-      </Popover.Content>
+      <PermissionChoices
+        paths={requiredPaths}
+        options={options}
+        onSelect={onSelect}
+      />
     </Popover>
   )
 }
@@ -68,6 +58,7 @@ function handlePermissionKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 
   // Keep the approval action list from handling keys inside the popup.
   event.stopPropagation()
+  if (!(event.target instanceof HTMLButtonElement)) return
   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
   if (
     event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
@@ -92,35 +83,34 @@ function handlePermissionKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 
 type PermissionChoicesProps = {
   paths: string[]
-  shellPermission?: ShellPermission
   options: ApprovalMenuOption[]
   onSelect: (option?: ApprovalMenuOption) => void
 }
 
 function PermissionChoices({
   paths,
-  shellPermission,
   options,
   onSelect,
 }: PermissionChoicesProps) {
+  const allowOnce = useRef<HTMLButtonElement>(null)
+
   return (
-    <>
+    <Popover.Content
+      initialFocus={allowOnce}
+      align='end'
+      sideOffset={8}
+      className='max-h-(--available-height) w-88 gap-3 overflow-y-auto rounded-xl p-3'
+      onKeyDown={handlePermissionKeyDown}
+    >
       <Popover.Title className='px-1 pt-0.5 text-sm font-semibold'>
         Permissions
       </Popover.Title>
       <div className='grid min-h-0 gap-2 overflow-y-auto p-0.5'>
-        {paths.map(path => (
-          <RequiredPermission
-            key={path}
-            value={path}
-            icon={FolderIcon}
-            description='Read and edit files'
-          />
-        ))}
-        <GrantDetails paths={paths} options={options} shellPermission={shellPermission} />
+        {paths.map(path => <RequiredPermission key={path} value={path} kind='paths' />)}
+        <GrantDetails paths={paths} options={options} />
       </div>
       <div className='border-border grid shrink-0 gap-0.5 border-t pt-2'>
-        <PermissionAction onSelect={() => onSelect()} />
+        <PermissionAction ref={allowOnce} onSelect={() => onSelect()} />
         {options.map(option => (
           <PermissionAction
             key={option.label}
@@ -129,50 +119,17 @@ function PermissionChoices({
           />
         ))}
       </div>
-    </>
+    </Popover.Content>
   )
 }
 
-type PermissionSummaryProps = {
-  value: string
-  icon: IconComponent
-  description: string
+type PermissionActionProps = {
+  ref?: React.RefObject<HTMLButtonElement | null>
+  option?: ApprovalMenuOption
+  onSelect: () => void
 }
 
-const permissionRow =
-  'min-h-12 min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-2'
-
-function PermissionSummary({ value, icon: Icon, description }: PermissionSummaryProps) {
-  return (
-    <>
-      <Icon className='text-muted-foreground size-4 shrink-0' />
-      <span className='min-w-0 flex-1'>
-        <code className='font-mono break-all whitespace-pre-wrap'>{value}</code>
-        {description && (
-          <span className='text-muted-foreground block text-xs'>{description}</span>
-        )}
-      </span>
-    </>
-  )
-}
-
-function RequiredPermission(props: PermissionSummaryProps) {
-  return (
-    <div className={`${permissionRow} border-m3-primary/40 bg-m3-primary/10 flex`}>
-      <PermissionSummary {...props} />
-      <span className='text-m3-primary flex shrink-0 items-center gap-1 px-2 py-1 text-xs'>
-        <LockKeyholeIcon className='size-3.5' />
-        Required
-      </span>
-    </div>
-  )
-}
-
-const outsideSandbox = 'Run outside the sandbox'
-
-type PermissionActionProps = { option?: ApprovalMenuOption; onSelect: () => void }
-
-function PermissionAction({ option, onSelect }: PermissionActionProps) {
+function PermissionAction({ ref, option, onSelect }: PermissionActionProps) {
   const Icon = !option
     ? CheckIcon
     : option.memory.rememberAgent
@@ -180,6 +137,7 @@ function PermissionAction({ option, onSelect }: PermissionActionProps) {
     : MessageSquareIcon
   return (
     <Popover.Close
+      ref={ref}
       onClick={onSelect}
       render={
         <RippleButton
@@ -196,16 +154,14 @@ function PermissionAction({ option, onSelect }: PermissionActionProps) {
 }
 
 function GrantDetails(
-  { paths, options, shellPermission }: Pick<
-    PermissionChoicesProps,
-    'paths' | 'options' | 'shellPermission'
-  >,
+  { paths, options }: Pick<PermissionChoicesProps, 'paths' | 'options'>,
 ) {
   const first = options[0]?.details
   if (!first) return null
   const sharedValues = options.every(({ details }) =>
-    (details.values?.length ?? 0) === (first.values?.length ?? 0)
-    && (first.values?.every((value, i) => value === details.values?.[i]) ?? true)
+    details.kind === first.kind
+    && details.values.length === first.values.length
+    && first.values.every((value, i) => value === details.values[i])
   )
   const groups = sharedValues
     ? [{ label: '', details: first }]
@@ -217,7 +173,6 @@ function GrantDetails(
       label={label}
       details={details}
       paths={paths}
-      shellPermission={shellPermission}
     />
   ))
 }
@@ -226,33 +181,25 @@ type GrantGroupProps = {
   label: string
   details: ApprovalMenuOption['details']
   paths: string[]
-  shellPermission?: ShellPermission
 }
 
-function GrantGroup({ label, details, paths, shellPermission }: GrantGroupProps) {
-  const values = details.values?.filter(value => !paths.includes(value)) ?? []
+function GrantGroup({ label, details, paths }: GrantGroupProps) {
+  const values = details.values.filter(value => !paths.includes(value))
   if (!values.length) {
-    return !paths.length && details.description
-      ? <p className='text-muted-foreground px-2.5 py-1 text-xs'>{details.description}</p>
-      : null
+    return paths.length ? null : (
+      <p className='text-muted-foreground px-2.5 py-1 text-xs'>
+        {APPROVAL_GRANT_DESCRIPTIONS[details.kind]}
+      </p>
+    )
   }
-  const description = shellPermission === 'host'
-    ? outsideSandbox
-    : shellPermission === 'command'
-    ? 'Run shell command'
-    : details.description
+
   return (
     <div className='grid gap-1'>
       {label && (
         <h3 className='text-muted-foreground px-2.5 text-xs font-medium'>{label}</h3>
       )}
       {values.map(value => (
-        <RequiredPermission
-          key={value}
-          value={value}
-          icon={shellPermission ? TerminalIcon : WrenchIcon}
-          description={description}
-        />
+        <RequiredPermission key={value} value={value} kind={details.kind} />
       ))}
     </div>
   )

@@ -15,10 +15,14 @@ const sessionApprovalPaths = new URLSearchParams(location.search).has(
   'sessionApprovalPaths',
 )
 const sessionRoot = '/data/sidecar/sessions/parent'
+const hostCommand = new URLSearchParams(location.search).get('hostCommand')
+  ?? 'npm install electron --no-audit --no-fund'
 const hostRequest = new URLSearchParams(location.search).has('hostRequest')
 const manyApprovalPaths = new URLSearchParams(location.search).has('manyApprovalPaths')
 const directoryApproval = new URLSearchParams(location.search).has('directoryApproval')
 const externalPaths = Array.from({ length: 14 }, (_, i) => `/work/outside/path-${i}.txt`)
+externalPaths[1] = '/work/' + 'nested/'.repeat(20) + 'report.txt'
+
 type Part = {
   approvalPathStatus?: 'paths'
   approvalPaths?: string[]
@@ -73,7 +77,7 @@ const part = (id: string): Part => ({
     ? { path: '/work/outside/' + id + '.txt', content: 'Fixture report' }
     : {
       cmd: hostRequest
-        ? 'npm install electron --no-audit --no-fund'
+        ? hostCommand
         : `git push origin ${id}`,
       ...(sessionApprovalPaths && { cwd: sessionRoot }),
       ...(hostRequest && { escalate: true, desc: 'Download Electron' }),

@@ -238,7 +238,7 @@ export function useToolApprovalPicker({
     options.push({
       label: 'Always allow this agent',
       details: {
-        description: '',
+        kind: permanent.list,
         values: permanent.values,
       },
       memory: {

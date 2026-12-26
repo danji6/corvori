@@ -27,9 +27,18 @@ export const APPROVAL_ACTION_LABELS = {
   stop: 'Stop turn',
 } as const
 
+export const APPROVAL_GRANT_DESCRIPTIONS = {
+  paths: 'Read and edit files',
+  shell: 'Run shell command',
+  browser: 'Access site',
+  mcpRequest: 'Run MCP request',
+  mcpTool: 'Access MCP tool',
+  tool: 'Run tool',
+} as const
+
 export type ApprovalGrantDetails = {
-  description: string
-  values?: string[]
+  kind: keyof typeof APPROVAL_GRANT_DESCRIPTIONS
+  values: string[]
 }
 
 export type ApprovalRememberOption = {

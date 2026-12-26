@@ -1,5 +1,5 @@
 import { type ApprovalHold, type ApprovalRememberOption, getCommand, toolDisplayName } from '@cv/core/approval-presentation'
-import { browserOrigin, localSiteDescription, localTarget } from '@cv/core/browser'
+import { browserOrigin } from '@cv/core/browser'
 import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpProtocolBrokerSchema } from '@cv/core/types/mcp-protocol'
@@ -38,11 +38,7 @@ export function toolRememberOption({
     if (!isFileTool(toolName)) return
     return {
       remember: 'paths',
-      details: {
-        description:
-          'For this session, allow file tools and sandboxed commands to change files in these directories and their subfolders.',
-        ...(paths?.length && { values: paths }),
-      },
+      details: { kind: 'paths', values: paths ?? [] },
     }
   }
 
@@ -51,23 +47,14 @@ export function toolRememberOption({
     if (!grant) return
     return {
       remember: 'patterns',
-      details: hostGrantDetails(grant),
+      details: {
+        kind: 'shell',
+        values: grant.list === 'shell' ? grant.patterns : [grant.command],
+      },
     }
   }
   if (hold !== null || isFileMutationTool(toolName)) return
   return ordinaryRememberOption(toolName, input, approvals)
-}
-
-function hostGrantDetails(grant: NonNullable<ReturnType<typeof hostSessionGrant>>) {
-  return grant.list === 'shell'
-    ? {
-      description: 'Allow these command prefixes to run outside the sandbox.',
-      values: grant.patterns,
-    }
-    : {
-      description: 'Allow this exact command to run outside the sandbox.',
-      values: [grant.command],
-    }
 }
 
 function ordinaryRememberOption(
@@ -80,12 +67,7 @@ function ordinaryRememberOption(
     if (!origin) return
     return {
       remember: 'patterns',
-      details: {
-        description: localTarget(new URL(origin))
-          ? localSiteDescription
-          : 'Browser access',
-        values: [origin],
-      },
+      details: { kind: 'browser', values: [origin] },
     }
   }
   if (toolName === ToolNames.SHELL_TOOL_NAME) {
@@ -95,10 +77,7 @@ function ordinaryRememberOption(
     if (!unapproved.length) return
     return {
       remember: 'patterns',
-      details: {
-        description: 'Allow these command prefixes for this session.',
-        values: unapproved,
-      },
+      details: { kind: 'shell', values: unapproved },
     }
   }
 
@@ -108,8 +87,7 @@ function ordinaryRememberOption(
       return {
         remember: 'patterns',
         details: {
-          description:
-            'Allow this MCP request with the same server and arguments for this session.',
+          kind: 'mcpRequest',
           values: [JSON.stringify(request.data, null, 2)],
         },
       }
@@ -119,9 +97,7 @@ function ordinaryRememberOption(
   return {
     remember: 'patterns',
     details: {
-      description: toolName === ToolNames.CALL_MCP_TOOL_NAME
-        ? 'Allow this MCP target for this session.'
-        : 'Allow this tool for this session.',
+      kind: toolName === ToolNames.CALL_MCP_TOOL_NAME ? 'mcpTool' : 'tool',
       values: [toolDisplayName(toolName, input)],
     },
   }

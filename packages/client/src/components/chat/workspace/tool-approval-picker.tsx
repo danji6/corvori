@@ -65,9 +65,6 @@ export function ToolApprovalPicker({
   const displayCwd = typeof cwd === 'string' && cwd.trim()
     ? hostRequest ? cwd : aliasSessionPath(cwd, sessionRoot)
     : undefined
-  const shellPermission = toolName === SHELL_TOOL_NAME && hold !== 'paths'
-    ? hostRequest ? 'host' : 'command'
-    : undefined
 
   const {
     rootRef,
@@ -230,7 +227,6 @@ export function ToolApprovalPicker({
                     <ApprovalOptions
                       options={options}
                       requiredPaths={hold === 'paths' ? paths ?? [] : []}
-                      shellPermission={shellPermission}
                       onSelect={selectOption}
                       onHighlight={() => setSelectedAction(action.id)}
                       canHighlightOnPointer={() =>

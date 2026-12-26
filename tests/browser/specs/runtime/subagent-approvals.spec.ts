@@ -231,6 +231,7 @@ test('can remember a write directory for the session', async ({ page }) => {
 test('can navigate the directory approval menu and allow once on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 650 })
   await page.goto('/?fixture=subagent-approvals&id=child&directoryApproval')
+  await expect(actions(page)).toBeFocused()
   await moreOptions(page).press('Enter')
   const menu = permissionsMenu(page)
   const allowOnce = menu.getByRole('button', { name: 'Allow once', exact: true })
@@ -273,6 +274,33 @@ test('reviews the exact host command, directory and reason for direct and exec c
   }
 })
 
+test('can inspect a long host command without approving it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 650 })
+  const command = 'cd /work && ' + 'echo hello && '.repeat(40) + 'pwd > result.txt'
+  await page.goto(
+    '/?fixture=subagent-approvals&id=child&hostRequest&hostCommand='
+      + encodeURIComponent(command),
+  )
+  await expect(actions(page)).toBeFocused()
+  await moreOptions(page).press('Enter')
+  const menu = permissionsMenu(page)
+  const allow = menu.getByRole('button', { name: 'Allow once' })
+  await expect(allow).toBeFocused()
+  await allow.press('Shift+Tab')
+  const expand = menu.getByRole('button', { name: 'Show full command' })
+  await expect(expand).toBeFocused()
+  await expand.press('Enter')
+  const full = menu.getByText(command, { exact: true })
+  await page.keyboard.press('Shift+Tab')
+  await expect(full).toBeFocused()
+  await full.press('ArrowDown')
+  await expect.poll(() => full.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  await expect(allow).toBeInViewport({ ratio: 1 })
+  await menu.getByRole('button', { name: 'Show less' }).click()
+  await expect(expand).toBeVisible()
+  expect(await mutations(page)).toEqual([])
+})
+
 test('discloses the full path list and can save the verified paths permanently', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&manyApprovalPaths')
   const prompt = picker(page)
@@ -283,6 +311,9 @@ test('discloses the full path list and can save the verified paths permanently',
   await moreOptions(page).click()
   const menu = permissionsMenu(page)
   await expect(menu.getByText(last, { exact: true })).toBeAttached()
+  await menu.getByRole('button', { name: 'Show full path' }).click()
+  await expect(menu.getByText('/work/' + 'nested/'.repeat(20) + 'report.txt'))
+    .toBeVisible()
   await menu.getByRole('button', { name: 'Always allow this agent' }).click()
   expect((await mutations(page))[0].args).toMatchObject({
     toolCallId: 'first',
