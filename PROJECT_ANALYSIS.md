@@ -28,6 +28,38 @@ configured integrations. A live harness test can discover its own tools through
 changes, and deployment checks need a user or an external test driver. Record an
 unavailable prerequisite separately from a feature failure.
 
+## Shared browser
+
+The right sidebar holds Session, shared page tabs and a local URL draft.
+Session has a fixed width. Pages remember the last sidebar width. On the local
+Electron host they fit the pane at native display density. Standalone hosts
+stream a 1280 × 800 page. Each viewer and agent selects independently.
+Members with control and agents can interact concurrently. Web links in
+messages open shared tabs by default for members with control.
+
+Convex verifies membership and issues short-lived viewer tickets. The sidecar
+owns tab selection, per-tab queues, approvals and in-memory tool observations.
+Agent access requires site approval. Human navigation does not grant it.
+Remembered loopback approvals cover localhost, 127.0.0.1 and [::1] on the
+same scheme and port. Use a managed shell job with `wait: 0` for dev servers
+and check readiness before navigating.
+
+When Electron starts the server, its main process owns sandboxed
+`WebContentsView` pages. A private authenticated connection carries typed
+commands from the sidecar. The trusted workspace places the selected view.
+Native menus leave the page in place. Chromium visibility tracking switches
+to a temporary live mirror when workspace overlays cover it. The page stays
+alive during tab changes and workspace reloads.
+Standalone hosts use Playwright. Remote and read-only clients receive the
+selected tab's shared JPEG stream and idle PNGs.
+
+The host saves ordered addresses and separate Electron and Playwright profiles
+under its browser directory per conversation. Loopback services are isolated by
+protocol and port. Reopening a conversation restores tabs without loading them.
+Closing tabs preserves saved sign-ins. Owner reset and conversation deletion
+clear browser data. See the [browser suite](tests/browser/specs/built-in-browser/browser.spec.ts)
+and [Electron test](tests/features/built-in-browser/browser/native.test.ts).
+
 ## Scheduled Tasks and Notifications
 
 The Tasks page supports one-time runs and minute, hour, daily, weekly, and

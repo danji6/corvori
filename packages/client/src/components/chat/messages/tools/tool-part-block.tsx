@@ -13,6 +13,7 @@ import { ReadFileBlock } from './read-file-block'
 import { ShellBlock } from './shell-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
+import { ToolShell } from './tool-shell'
 import {
   AttachFileBlock,
   CopyAttachmentBlock,
@@ -51,6 +52,15 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <ShellBlock {...props} />
     case ToolNames.KILL_SHELL_TOOL_NAME:
       return <KillShellBlock {...props} />
+    case ToolNames.BROWSER_TOOL_NAME: {
+      const input = props.part.input as { action?: string; url?: string } | undefined
+      return (
+        <ToolShell
+          {...props}
+          label={['Browser', input?.action, input?.url].filter(Boolean).join(' · ')}
+        />
+      )
+    }
     case ToolNames.VISUALIZE_TOOL_NAME:
       return <VisualizeBlock {...props} />
     case ToolNames.WEB_FETCH_TOOL_NAME:

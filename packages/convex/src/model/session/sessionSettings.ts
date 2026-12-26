@@ -1,3 +1,4 @@
+import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
@@ -124,6 +125,12 @@ export async function revokeApproval(
   const ownerId = await getApprovalSessionId(ctx, args.sessionId)
   if (ownerId !== args.sessionId) await requireAccess(ctx, ownerId, ctx.userId)
   await removeApproval(ctx, { ...args, sessionId: ownerId })
+  if (args.list === 'sites') {
+    await ctx.scheduler.runAfter(0, internal.actions.sessions._revokeBrowserSite, {
+      sessionId: ownerId,
+      site: args.value,
+    })
+  }
 }
 
 export async function setDisabled(
@@ -135,7 +142,12 @@ export async function setDisabled(
   await ctx.db.patch(sessionId, {
     settings: { ...session?.settings, disabled },
   })
-  if (disabled) await stopForSession(ctx, sessionId)
+  if (disabled) {
+    await stopForSession(ctx, sessionId)
+    await ctx.scheduler.runAfter(0, internal.actions.sessions._invalidateBrowser, {
+      sessionId,
+    })
+  }
 }
 
 export async function setHidden(
