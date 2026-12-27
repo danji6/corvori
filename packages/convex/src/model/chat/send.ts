@@ -1,8 +1,10 @@
 import { parseFileMentions } from '@cv/core/mentions/parse'
 import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
+import { clampSkillSnapshot, type SkillLinkSnapshot } from '@cv/core/skills/snapshot'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { toDisplayName } from '@cv/core/utils/names'
+import { MAX_SNAPSHOT_LABEL_CHARS } from '@cv/core/workspace/files'
 import { clampLinkSnapshot } from '@cv/core/workspace/snapshot'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -11,6 +13,7 @@ import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
 import type { SendMessageArgs } from '../../validators/messages'
+import type { ResolvedSkillLink } from '../../validators/skills'
 import { insertMessage } from '../messageContents'
 import { messagePreview, partsHaveScript, syncActivity } from '../messages'
 import { notificationPreviewFromParts, notifyUserMessage } from '../notifications/records'
@@ -100,6 +103,7 @@ export async function sendMessage(
   const fileLinkParts = resolvedLinks || session.workspace
     ? snapshotFileLinkParts(parseFileMentions(content), resolvedLinks)
     : []
+  const skillLinkParts = snapshotSkillLinkParts(args.skillLinks)
 
   const parts = [
     ...(await dirtyPlanLinkParts(ctx, args.sessionId)),
@@ -112,6 +116,7 @@ export async function sendMessage(
       embed,
     })),
     ...fileLinkParts,
+    ...skillLinkParts,
     ...(content.trim() ? [{ type: 'text', text: content.trim() }] : []),
   ]
 
@@ -355,8 +360,28 @@ export async function executeImpersonate(
 }
 
 type SnapshotLink = WorkspaceLinkSnapshot<Id<'_storage'>>
-type ResolvedFileLink = { path: string; snapshot?: SnapshotLink }
-type FileLinkPart = { type: 'file-link'; path: string; snapshot?: SnapshotLink }
+
+type ResolvedFileLink = {
+  path: string
+  snapshot?: SnapshotLink
+}
+
+type FileLinkPart = {
+  type: 'file-link'
+  path: string
+  snapshot?: SnapshotLink
+}
+
+type SkillLinkPart = {
+  type: 'skill-link'
+  name: string
+  skillId: string
+  path: string
+  origin?: string
+  snapshot?: SkillLinkSnapshot
+}
+
+const MAX_SKILL_LINK_PARTS = 50
 
 /** A manual user edit marks the plan dirty and the next send injects it again. */
 async function dirtyPlanLinkParts(
@@ -393,6 +418,38 @@ function resolvedFileLinkParts(resolved: ResolvedFileLink[]): FileLinkPart[] {
         : { type: 'file-link', path: canonical },
     )
   }
+  return parts
+}
+
+function snapshotSkillLinkParts(
+  resolved: ResolvedSkillLink[] | undefined,
+): SkillLinkPart[] {
+  if (!resolved?.length) return []
+  const seen = new Set<string>()
+  const parts: SkillLinkPart[] = []
+
+  for (const item of resolved) {
+    const skillId = item.skillId.trim().slice(0, MAX_SNAPSHOT_LABEL_CHARS)
+    const name = item.name.trim().slice(0, MAX_SNAPSHOT_LABEL_CHARS)
+    const path = item.path.trim().slice(0, MAX_SNAPSHOT_LABEL_CHARS)
+    if (!skillId || !name || !path || seen.has(skillId)) continue
+
+    seen.add(skillId)
+    const origin = item.origin?.trim().slice(0, MAX_SNAPSHOT_LABEL_CHARS)
+    const snapshot = item.snapshot ? clampSkillSnapshot(item.snapshot) : undefined
+
+    parts.push({
+      type: 'skill-link',
+      name,
+      skillId,
+      path: snapshot?.path ?? path,
+      ...(origin && { origin }),
+      ...(snapshot && { snapshot }),
+    })
+
+    if (parts.length >= MAX_SKILL_LINK_PARTS) break
+  }
+
   return parts
 }
 

@@ -8,6 +8,7 @@ export type CatalogRequest = {
   search?: string
   exactName?: string
   compact?: boolean
+  limit?: number
 }
 
 /** Validates continuation against the complete merged metadata, including entries outside the page. */
@@ -33,6 +34,9 @@ export class CatalogWindow {
   }
 
   private pageLimit() {
+    if (this.input.limit !== undefined) {
+      return Math.max(0, Math.min(5000, Math.floor(this.input.limit)))
+    }
     return this.input.compact ? SKILL_CATALOG_CHARACTERS : SKILL_PAGE_SIZE
   }
 

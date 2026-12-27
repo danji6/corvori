@@ -3,6 +3,7 @@ import { isKatexLoaded, loadKatex, renderMathHtml } from '@/lib/katex/render'
 import { containsPreviewRow, hidePreviewRows, mapPreviewSpans, multilinePreviews, type PreviewRows } from '@/lib/tiptap/decorations/preview-lines'
 import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { sourceCodeRanges } from '@/lib/tiptap/source-context'
+import { findSkillMentions } from '@cv/core/mentions/skills'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import type { EditorState, Selection } from '@tiptap/pm/state'
@@ -16,10 +17,18 @@ export interface MathDecorationOptions {
 
 type MathPluginState = {
   mathMode: MathMode
+  skillRefs: ReadonlySet<string>
   spans: Span[]
   revealSig: string
   decorations: DecorationSet
 }
+
+type MathPluginMeta = {
+  mathMode?: MathMode
+  skillRefs?: ReadonlySet<string>
+}
+
+const EMPTY_SKILL_REFS: ReadonlySet<string> = new Set()
 
 const mathKey = new PluginKey<MathPluginState>('mathDecoration')
 
@@ -38,21 +47,27 @@ export const MathDecoration = Extension.create<MathDecorationOptions>({
         key: mathKey,
         state: {
           init: (_, state) => {
-            const spans = collectSpans(state.doc, initialMode)
+            const spans = collectSpans(state.doc, initialMode, EMPTY_SKILL_REFS)
             return {
               mathMode: initialMode,
+              skillRefs: EMPTY_SKILL_REFS,
               spans,
               revealSig: revealSignature(spans, state.selection),
               decorations: buildDecorations(state.doc, spans, state.selection),
             }
           },
           apply: (tr, prev, _old, state) => {
-            const meta = tr.getMeta(mathKey) as { mathMode: MathMode } | undefined
+            const meta = tr.getMeta(mathKey) as MathPluginMeta | undefined
             const mathMode = meta?.mathMode ?? prev.mathMode
-            const modeChanged = mathMode !== prev.mathMode
-            if (!modeChanged && !tr.docChanged && !tr.selectionSet) return prev
+            const skillRefs = meta?.skillRefs ?? prev.skillRefs // dprint-ignore
+            const configChanged = mathMode !== prev.mathMode || skillRefs !== prev.skillRefs
+            if (!configChanged && !tr.docChanged && !tr.selectionSet) return prev
 
-            if (!modeChanged && tr.docChanged && tr.getMeta(sourcePresentation)) {
+            if (
+              !configChanged
+              && tr.docChanged
+              && tr.getMeta(sourcePresentation)
+            ) {
               const { spans, boundaryInserted } = mapPreviewSpans(
                 prev.spans,
                 tr.mapping,
@@ -61,6 +76,7 @@ export const MathDecoration = Extension.create<MathDecorationOptions>({
               if (revealSig === prev.revealSig && !boundaryInserted) {
                 return {
                   mathMode,
+                  skillRefs,
                   spans,
                   revealSig,
                   decorations: prev.decorations.map(tr.mapping, tr.doc),
@@ -68,6 +84,7 @@ export const MathDecoration = Extension.create<MathDecorationOptions>({
               }
               return {
                 mathMode,
+                skillRefs,
                 spans,
                 revealSig,
                 decorations: buildDecorations(state.doc, spans, state.selection),
@@ -75,21 +92,20 @@ export const MathDecoration = Extension.create<MathDecorationOptions>({
             }
 
             // Re-walk the doc only when its content or the math policy changed
-            const spans = tr.docChanged || modeChanged
-              ? collectSpans(state.doc, mathMode)
+            const spans = tr.docChanged || configChanged
+              ? collectSpans(state.doc, mathMode, skillRefs)
               : prev.spans
             const revealSig = revealSignature(spans, state.selection)
 
             if (
               !tr.docChanged
-              && !modeChanged
+              && !configChanged
               && revealSig === prev.revealSig
-            ) {
-              return prev
-            }
+            ) return prev
 
             return {
               mathMode,
+              skillRefs,
               spans,
               revealSig,
               decorations: buildDecorations(state.doc, spans, state.selection),
@@ -107,6 +123,14 @@ export const MathDecoration = Extension.create<MathDecorationOptions>({
 /** Syncs the active math policy into a live editor (see `useMathMode`). */
 export function setEditorMathMode(editor: Editor, mathMode: MathMode) {
   editor.view.dispatch(editor.state.tr.setMeta(mathKey, { mathMode }))
+}
+
+/** Syncs known `$skill` references so single-dollar math ignores them. */
+export function setEditorMathSkillRefs(
+  editor: Editor,
+  skillRefs: ReadonlySet<string>,
+) {
+  editor.view.dispatch(editor.state.tr.setMeta(mathKey, { skillRefs }))
 }
 
 type Span = {
@@ -136,7 +160,11 @@ function hasMathTrigger(text: string, mode: MathMode): boolean {
 }
 
 /** Walks the doc for every math span, independent of the current selection. */
-function collectSpans(doc: Node, mathMode: MathMode): Span[] {
+function collectSpans(
+  doc: Node,
+  mathMode: MathMode,
+  skillRefs: ReadonlySet<string>,
+): Span[] {
   if (mathMode === 'off') return []
 
   const multiline = multilinePreviews(doc, displayRows, hasDisplayMathTrigger)
@@ -166,7 +194,7 @@ function collectSpans(doc: Node, mathMode: MathMode): Span[] {
       if (!child.isText || !child.text) return
       if (child.marks.some((mark) => mark.type.spec.code)) return
       if (!hasMathTrigger(child.text, mathMode)) return
-      const found = findMath(child.text, mathMode)
+      const found = findMath(child.text, mathMode, skillRefs)
       if (!found.length) return
       code ??= sourceCodeRanges(doc)
       const base = pos + 1 + childPos
@@ -286,7 +314,14 @@ function matchDisplayBlock(node: Node): string | null {
 type MathSpan = { start: number; end: number; latex: string; display: boolean }
 
 /** Finds inline math spans in a text run, honoring `mode`. */
-function findMath(text: string, mode: MathMode): MathSpan[] {
+function findMath(
+  text: string,
+  mode: MathMode,
+  skillRefs: ReadonlySet<string>,
+): MathSpan[] {
+  const skillStarts = mode === 'single' && skillRefs.size > 0 && text.includes('$')
+    ? skillMentionStarts(text, skillRefs)
+    : undefined
   const spans: MathSpan[] = []
   let i = 0
 
@@ -313,8 +348,8 @@ function findMath(text: string, mode: MathMode): MathSpan[] {
         i = close + 2
         continue
       }
-    } else if (mode === 'single') {
-      const close = findInlineClose(text, i + 1)
+    } else if (mode === 'single' && !skillStarts?.has(i)) {
+      const close = findInlineClose(text, i + 1, skillStarts)
       const latex = close === -1 ? '' : text.slice(i + 1, close)
       if (close !== -1 && isValidInline(latex)) {
         spans.push({ start: i, end: close + 1, latex, display: false })
@@ -327,6 +362,19 @@ function findMath(text: string, mode: MathMode): MathSpan[] {
   }
 
   return spans
+}
+
+function skillMentionStarts(
+  text: string,
+  skillRefs: ReadonlySet<string>,
+): Set<number> {
+  const starts = new Set<number>()
+  for (const match of findSkillMentions(text)) {
+    if (skillRefs.has(match.ref) || skillRefs.has(match.name)) {
+      starts.add(match.start)
+    }
+  }
+  return starts
 }
 
 /** Matches a LaTeX-delimiter span at `i`: `\[..\]` display, `\(..\)` inline. */
@@ -360,14 +408,19 @@ function indexOfUnescaped(text: string, token: string, from: number): number {
   return at
 }
 
-/** Next unescaped single `$` that isn't part of a `$$` delimiter. */
-function findInlineClose(text: string, from: number): number {
+/** Next unescaped single `$` that isn't part of a `$$` delimiter or skill mention. */
+function findInlineClose(
+  text: string,
+  from: number,
+  skillStarts?: ReadonlySet<number>,
+): number {
   for (let j = from; j < text.length; j++) {
     if (text[j] !== '$' || text[j - 1] === '\\') continue
     if (text[j + 1] === '$') {
       j++
       continue
     }
+    if (skillStarts?.has(j)) continue
     return j
   }
   return -1

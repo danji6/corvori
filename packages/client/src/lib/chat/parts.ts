@@ -33,6 +33,27 @@ export function isFileLinkPart(part: unknown): part is FileLinkPart {
   )
 }
 
+/**
+ * A `$skill` reference snapshotted at send time. Snapshot bodies are
+ * stripped server-side before reaching the client.
+ */
+export type SkillLinkPart = {
+  type: 'skill-link'
+  name: string
+  skillId: string
+  path: string
+  origin?: string
+  skippedReason?: string
+}
+
+export function isSkillLinkPart(part: unknown): part is SkillLinkPart {
+  return (
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'skill-link'
+  )
+}
+
 export type PlanLinkPart = {
   type: 'plan-link'
   /** Snapshot content is stripped before reaching the client. */
@@ -171,13 +192,23 @@ export function isRenderablePartGroup(group: PartGroup): boolean {
   }
 
   const { part } = group
-  if (isPlanPresentationPart(part)) return true
-  if (isFileLinkPart(part) || isPlanLinkPart(part)) return true
-  if (isSubagentReportPart(part) || isShellReportPart(part)) return true
+
+  if (isPlanPresentationPart(part)) {
+    return true
+  }
+  if (isFileLinkPart(part) || isSkillLinkPart(part) || isPlanLinkPart(part)) {
+    return true
+  }
+  if (isSubagentReportPart(part) || isShellReportPart(part)) {
+    return true
+  }
   if (isTextUIPart(part) || isReasoningUIPart(part)) {
     return part.text.trim().length > 0
   }
-  if (isToolUIPart(part)) return part.type !== 'dynamic-tool'
+  if (isToolUIPart(part)) {
+    return part.type !== 'dynamic-tool'
+  }
+
   return false
 }
 

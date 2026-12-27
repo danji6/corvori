@@ -1,6 +1,6 @@
 import type { PartMetadata, UIMessageType } from '@/lib/chat'
-import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SubagentReportPart } from '@/lib/chat/parts'
-import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSubagentReportPart } from '@/lib/chat/parts'
+import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SkillLinkPart, SubagentReportPart } from '@/lib/chat/parts'
+import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSkillLinkPart, isSubagentReportPart } from '@/lib/chat/parts'
 import { isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
 import type { UIMessage } from 'ai'
@@ -11,6 +11,7 @@ import { FileBlock } from './file-block'
 import { FileLinkBlock } from './file-link-block'
 import { PlanLinkBlock } from './plan-link-block'
 import { ShellReportBlock } from './shell-report-block'
+import { SkillLinkBlock } from './skill-link-block'
 import { SummaryBlock } from './summary-block'
 import { TextBlock } from './text-block'
 import { SubagentGroupBlock } from './tools/subagent-group-block'
@@ -48,6 +49,10 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
 
   if (isFileLinkPart(part)) {
     return <FileLinkBlock path={(part as FileLinkPart).path} />
+  }
+
+  if (isSkillLinkPart(part)) {
+    return <SkillLinkBlock part={part as SkillLinkPart} />
   }
 
   if (isPlanLinkPart(part)) {
@@ -89,6 +94,7 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
         return (
           <TextBlock
             part={part}
+            messageParts={message.parts}
             segmentIndex={props.segmentIndex ?? 0}
             index={group.index}
             linkPreviews={props.linkPreviews}

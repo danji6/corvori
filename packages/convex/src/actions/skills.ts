@@ -6,6 +6,8 @@ import { v } from 'convex/values'
 import { action, internalAction } from '../_generated/server'
 import { operationAttemptArgsValidator } from '../validators/fileOperations'
 import {
+  listComposerSkillsArgsValidator,
+  resolveSkillLinksArgsValidator,
   skillVerificationPageValidator,
   verifySkillIdsValidator,
 } from '../validators/skills'
@@ -66,5 +68,23 @@ export const homeStatus = action({
   handler: async (ctx, { agentId }) => {
     const { homeStatus } = await import('../model/skills/runtime')
     return homeStatus(ctx, agentId)
+  },
+})
+
+export const listComposerSkills = action({
+  args: listComposerSkillsArgsValidator.fields,
+  handler: async (ctx, args) => {
+    const { listComposerSkills } =
+      await import('../model/skills/composerActions')
+    return listComposerSkills(ctx, args)
+  },
+})
+
+export const resolveSkillLinks = action({
+  args: resolveSkillLinksArgsValidator.fields,
+  handler: async (ctx, args) => {
+    const { resolveSkillLinks } =
+      await import('../model/skills/composerActions')
+    return resolveSkillLinks(ctx, args)
   },
 })

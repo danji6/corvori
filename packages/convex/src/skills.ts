@@ -4,6 +4,7 @@ import { v } from 'convex/values'
 import { internalMutation, internalQuery } from './_generated/server'
 import { authMutation, authQuery } from './functions'
 import * as Completion from './model/skills/completion'
+import { composerAssignedSkillAccess, composerProjectSkillAccess, composerSkillContext, composerToolkitSkillAccess } from './model/skills/composerContext'
 import { assignedSkillAccess, projectSkillAccess } from './model/skills/context'
 import * as Endpoints from './model/skills/endpoints'
 import { claimExecution } from './model/skills/execution'
@@ -16,31 +17,11 @@ import * as Preferences from './model/skills/preferences'
 import { cleanupRecords } from './model/skills/removal'
 import * as Uploads from './model/skills/uploads'
 import * as Verification from './model/skills/verification'
-import {
-  completeAgentFileArgsValidator,
-  copySkillAssignmentsArgsValidator,
-  failAgentFileArgsValidator,
-  invalidateAgentHomeArgsValidator,
-  operationAttemptArgsValidator,
-  removeDeletedAssignmentArgsValidator,
-  reserveHomeArgsValidator,
-  startFileOperationArgsValidator,
-} from './validators/fileOperations'
-import {
-  continueSkillImportArgsValidator,
-  finishSkillImportArgsValidator,
-  prepareSkillImportArgsValidator,
-  projectSkillReadArgsValidator,
-  removeMissingSkillArgsValidator,
-  setSkillEnabledArgsValidator,
-  skillAssignmentsArgsValidator,
-  skillListArgsValidator,
-  skillReadArgsValidator,
-  verifySkillIdsValidator,
-} from './validators/skills'
+import * as FileOperationsV from './validators/fileOperations'
+import * as SkillsV from './validators/skills'
 
 export const list = authQuery({
-  args: skillListArgsValidator.fields,
+  args: SkillsV.skillListArgsValidator.fields,
   handler: Library.list,
 })
 
@@ -50,7 +31,7 @@ export const deletionPreview = authQuery({
 })
 
 export const _removeDeletedAssignment = internalMutation({
-  args: removeDeletedAssignmentArgsValidator.fields,
+  args: FileOperationsV.removeDeletedAssignmentArgsValidator.fields,
   handler: LibraryDeletion.removeDeletedAssignment,
 })
 
@@ -60,17 +41,17 @@ export const _assignmentLibrary = internalQuery({
 })
 
 export const setEnabled = authMutation({
-  args: setSkillEnabledArgsValidator.fields,
+  args: SkillsV.setSkillEnabledArgsValidator.fields,
   handler: Preferences.setEnabled,
 })
 
 export const verificationTargets = authQuery({
-  args: verifySkillIdsValidator.fields,
+  args: SkillsV.verifySkillIdsValidator.fields,
   handler: Verification.verificationTargets,
 })
 
 export const _removeMissingSkill = internalMutation({
-  args: removeMissingSkillArgsValidator.fields,
+  args: SkillsV.removeMissingSkillArgsValidator.fields,
   handler: Verification.removeMissingSkill,
 })
 
@@ -80,7 +61,7 @@ export const assigned = authQuery({
 })
 
 export const start = authMutation({
-  args: startFileOperationArgsValidator.fields,
+  args: FileOperationsV.startFileOperationArgsValidator.fields,
   handler: (ctx, { operation }) => Endpoints.start(ctx, operation),
 })
 
@@ -123,7 +104,7 @@ export const _deleteUpload = internalMutation({
 })
 
 export const _assignments = internalQuery({
-  args: skillAssignmentsArgsValidator.fields,
+  args: SkillsV.skillAssignmentsArgsValidator.fields,
   handler: Endpoints.assignments,
 })
 
@@ -133,52 +114,72 @@ export const _agent = internalQuery({
 })
 
 export const _assignedSkillAccess = internalQuery({
-  args: skillReadArgsValidator,
+  args: SkillsV.skillReadArgsValidator,
   handler: assignedSkillAccess,
 })
 
 export const _projectSkillAccess = internalQuery({
-  args: projectSkillReadArgsValidator,
+  args: SkillsV.projectSkillReadArgsValidator,
   handler: projectSkillAccess,
 })
 
+export const _getComposerSkillContext = internalQuery({
+  args: SkillsV.composerSkillContextArgsValidator.fields,
+  handler: composerSkillContext,
+})
+
+export const _composerAssignedSkillAccess = internalQuery({
+  args: SkillsV.composerSkillReadArgsValidator.fields,
+  handler: composerAssignedSkillAccess,
+})
+
+export const _composerProjectSkillAccess = internalQuery({
+  args: SkillsV.composerProjectSkillReadArgsValidator.fields,
+  handler: composerProjectSkillAccess,
+})
+
+export const _composerToolkitSkillAccess = internalQuery({
+  args: SkillsV.composerToolkitSkillReadArgsValidator.fields,
+  handler: composerToolkitSkillAccess,
+})
+
 export const _complete = internalMutation({
-  args: completeAgentFileArgsValidator.fields,
+  args: FileOperationsV.completeAgentFileArgsValidator.fields,
   handler: Completion.complete,
 })
 
 export const _fail = internalMutation({
-  args: failAgentFileArgsValidator.fields,
+  args: FileOperationsV.failAgentFileArgsValidator.fields,
   handler: Completion.fail,
 })
 
 export const _prepareImportSkill = internalMutation({
-  args: prepareSkillImportArgsValidator.fields,
+  args: SkillsV.prepareSkillImportArgsValidator.fields,
   handler: Imports.prepare,
 })
 
 export const _finishImportSkill = internalMutation({
-  args: finishSkillImportArgsValidator.fields,
+  args: SkillsV.finishSkillImportArgsValidator.fields,
   handler: Imports.finish,
 })
 
 export const _continueImport = internalMutation({
-  args: continueSkillImportArgsValidator.fields,
+  args: SkillsV.continueSkillImportArgsValidator.fields,
   handler: Imports.continueImport,
 })
 
 export const _claimExecution = internalMutation({
-  args: operationAttemptArgsValidator.fields,
+  args: FileOperationsV.operationAttemptArgsValidator.fields,
   handler: claimExecution,
 })
 
 export const _copyAssignments = internalMutation({
-  args: copySkillAssignmentsArgsValidator.fields,
+  args: FileOperationsV.copySkillAssignmentsArgsValidator.fields,
   handler: Endpoints.copyAssignments,
 })
 
 export const _watchdog = internalMutation({
-  args: operationAttemptArgsValidator.fields,
+  args: FileOperationsV.operationAttemptArgsValidator.fields,
   handler: Endpoints.watchdog,
 })
 
@@ -188,16 +189,16 @@ export const getHome = authQuery({
 })
 
 export const _reserveDestination = internalMutation({
-  args: reserveHomeArgsValidator.fields,
+  args: FileOperationsV.reserveHomeArgsValidator.fields,
   handler: Endpoints.reserveDestination,
 })
 
 export const _invalidateHomeCaches = internalMutation({
-  args: invalidateAgentHomeArgsValidator.fields,
+  args: FileOperationsV.invalidateAgentHomeArgsValidator.fields,
   handler: Endpoints.invalidateHomeCaches,
 })
 
 export const _cleanupHomeRecords = internalMutation({
-  args: operationAttemptArgsValidator.fields,
+  args: FileOperationsV.operationAttemptArgsValidator.fields,
   handler: cleanupRecords,
 })

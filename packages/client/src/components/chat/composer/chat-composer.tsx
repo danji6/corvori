@@ -7,6 +7,7 @@ import type { ComposerHandle } from '@/hooks/chat/composer-editor'
 import { COMPOSER_FULLSCREEN_ID, useComposerEditor } from '@/hooks/chat/composer-editor'
 import { useComposerMentions } from '@/hooks/chat/composer-mentions'
 import { useComposerSharePaste } from '@/hooks/chat/composer-share-paste'
+import { type ComposerSkillIndex, useComposerSkillMentions } from '@/hooks/chat/composer-skills'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { useFullscreenView } from '@/hooks/fullscreen'
@@ -24,7 +25,7 @@ import { truncate } from '@cv/core/utils/strings'
 import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { ChatStatus } from 'ai'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'
 import { DropZone, FileStrip, FullscreenEditor, fullscreenFill, fullscreenGrow, InputGroup } from '../../ui'
@@ -39,6 +40,7 @@ import { ComposerSendFailure } from './composer-send-failure'
 import type { ComposerToolbarMode } from './composer-toolbar'
 import { ComposerActions } from './composer-toolbar'
 import { SendButton } from './send-button'
+import { SkillMentionPicker } from './skill-mention-picker'
 
 export type { ComposerHandle } from '@/hooks/chat/composer-editor'
 
@@ -83,6 +85,8 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   focusOnMount?: boolean
   /** Workspace file index enabling `@path/to/file` mention autocomplete. */
   fileIndex?: WorkspaceFileIndex
+  /** Session or draft skill index enabling `$skill` mention autocomplete. */
+  skillIndex?: ComposerSkillIndex
   /** Whether agent invocation should be non-automatic. */
   passiveSend?: boolean
   /** Whether sending messages should be disabled. */
@@ -121,6 +125,7 @@ export function ChatComposer({
   inputRef,
   focusOnMount = true,
   fileIndex,
+  skillIndex,
   passiveSend = false,
   sendDisabled = false,
   fileDropDisabled = false,
@@ -166,6 +171,7 @@ export function ChatComposer({
 
   const {
     activeMention,
+    activeSkillMention,
     clearEditor,
     commandText,
     handleEditorReady,
@@ -266,6 +272,7 @@ export function ChatComposer({
   const attachmentDialogOpen = allowAttachmentEmbedding && !!attachmentChoice
     && attachmentChoice.draftKey === draftKey && !props.inert
   const sendBlocked = sendDisabled || shellBlocked || attachments.processing
+
   const mentions = useComposerMentions({
     activeMention,
     editorRef,
@@ -273,6 +280,21 @@ export function ChatComposer({
     fileIndex,
     resetKey: draftKey,
   })
+  const skillMentions = useComposerSkillMentions({
+    activeSkillMention,
+    editorRef,
+    enabled: Boolean(skillIndex?.enabled) && !isCommandMode && !isShellMode,
+    skillIndex,
+    resetKey: draftKey,
+  })
+  const skillRefs = useMemo(() => {
+    const refs = new Set<string>()
+    for (const skill of skillIndex?.skills ?? []) {
+      refs.add(skill.name)
+      refs.add(skill.skillId)
+    }
+    return refs
+  }, [skillIndex?.skills])
 
   function handleSubmit(silent = false) {
     if (attachmentDialogOpen || props.inert || isSending() || shares.isResolving) {
@@ -379,6 +401,7 @@ export function ChatComposer({
     onInterpreterEnter: () => boolean,
   ): boolean {
     if (mentions.handleKey(e)) return true
+    if (skillMentions.handleKey(e)) return true
 
     // Escape stops an in-flight or debouncing agent turn if not fullscreen
     if (e.key === 'Escape' && isStop && !fullscreen.active) {
@@ -537,6 +560,15 @@ export function ChatComposer({
               onSelect={mentions.select}
             />
           )}
+          {!mentions.open && skillMentions.open && (
+            <SkillMentionPicker
+              matches={skillMentions.matches}
+              ambiguous={skillMentions.ambiguous}
+              selectedIndex={skillMentions.selectedIndex}
+              onSelectedIndexChange={skillMentions.setSelectedIndex}
+              onSelect={skillMentions.select}
+            />
+          )}
           {shellHint && <Hint>{shellHint}</Hint>}
           <InputGroup
             data-slot='chat-box'
@@ -588,6 +620,7 @@ export function ChatComposer({
                   placeholder={placeholder}
                   autoFocus={focusOnMount}
                   editorClassName='pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!'
+                  skillRefs={skillRefs}
                   onReady={handleEditorReady}
                   handleKeyDown={(_view, event, onInterpreterEnter) =>
                     handleEditorKeyDown(event, onInterpreterEnter)}

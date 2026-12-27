@@ -30,6 +30,7 @@ export type StreamContext = {
   hasStoredMcpOutput?: boolean
   toolkits?: Doc<'toolkits'>[]
   hasToolkitAccess?: boolean
+  hasSkillAccess?: boolean
   toolkitContext?: Infer<typeof toolkitContextValidator>[]
   toolkitSkillRevision?: string
   toolkitCount?: number

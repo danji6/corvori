@@ -28,6 +28,13 @@ export function transcriptParts({
       const { snapshot: _snapshot, ...rest } = part
       return rest
     }
+    if (isSnapshottedSkillLink(part)) {
+      const { snapshot, ...rest } = part
+      const skippedReason = isSkippedSkillSnapshot(snapshot)
+        ? snapshot.reason
+        : undefined
+      return skippedReason ? { ...rest, skippedReason } : rest
+    }
     if (isSnapshottedPlanLink(part)) {
       // Keep the status for the client, drop the plan content
       return { ...part, snapshot: { status: part.snapshot.status } }
@@ -60,6 +67,24 @@ function isSnapshottedFileLink(
     && (part as { type?: unknown }).type === 'file-link'
     && 'snapshot' in part
   )
+}
+
+function isSnapshottedSkillLink(
+  part: unknown,
+): part is { type: 'skill-link'; snapshot?: unknown } {
+  return (
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: unknown }).type === 'skill-link'
+    && 'snapshot' in part
+  )
+}
+
+function isSkippedSkillSnapshot(
+  value: unknown,
+): value is { kind: 'skipped'; reason: string } {
+  const snapshot = value as { kind?: unknown; reason?: unknown } | null
+  return snapshot?.kind === 'skipped' && typeof snapshot.reason === 'string'
 }
 
 function isSnapshottedPlanLink(

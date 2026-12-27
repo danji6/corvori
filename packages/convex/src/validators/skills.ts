@@ -10,27 +10,23 @@ export const skillReadArgsValidator = v.object({
   offset: v.number(),
   length: v.number(),
 })
-
 export type SkillReadArgs = Infer<typeof skillReadArgsValidator>
 
 export const projectSkillReadArgsValidator = v.object({
   ...skillReadArgsValidator.fields,
   sourceId: v.string(),
 })
-
 export type ProjectSkillReadArgs = Infer<typeof projectSkillReadArgsValidator>
 
 export const toolkitSkillReadArgsValidator = v.object({
   ...skillReadArgsValidator.fields,
   toolkitName: v.string(),
 })
-
 export type ToolkitSkillReadArgs = Infer<typeof toolkitSkillReadArgsValidator>
 
 export const verifySkillIdsValidator = v.object({
   skillIds: v.array(v.id('skills')),
 })
-
 export type VerifySkillIdsArgs = Infer<typeof verifySkillIdsValidator>
 
 export const skillVerificationPageValidator = v.object({
@@ -40,7 +36,6 @@ export const skillVerificationPageValidator = v.object({
   isDone: v.boolean(),
   continueCursor: v.string(),
 })
-
 export type SkillVerificationPage = Infer<typeof skillVerificationPageValidator>
 
 export const removeMissingSkillArgsValidator = v.object({
@@ -48,10 +43,7 @@ export const removeMissingSkillArgsValidator = v.object({
   ownerId: v.id('users'),
   importOperationId: v.optional(v.id('agentFileOperations')),
 })
-
-export type RemoveMissingSkillArgs = Infer<
-  typeof removeMissingSkillArgsValidator
->
+export type RemoveMissingSkillArgs = Infer<typeof removeMissingSkillArgsValidator>
 
 export const skillAssignmentsArgsValidator = v.object({
   agentId: v.id('agents'),
@@ -59,7 +51,6 @@ export const skillAssignmentsArgsValidator = v.object({
   search: v.optional(v.string()),
   enabledOnly: v.optional(v.boolean()),
 })
-
 export type SkillAssignmentsArgs = Infer<typeof skillAssignmentsArgsValidator>
 
 export const setSkillEnabledArgsValidator = v.object({
@@ -67,7 +58,6 @@ export const setSkillEnabledArgsValidator = v.object({
   assignmentId: v.id('agentSkills'),
   enabled: v.boolean(),
 })
-
 export type SetSkillEnabledArgs = Infer<typeof setSkillEnabledArgsValidator>
 
 export const prepareSkillImportArgsValidator = v.object({
@@ -76,10 +66,7 @@ export const prepareSkillImportArgsValidator = v.object({
   cursor: v.number(),
   metadata: v.object({ name: v.string(), description: v.string() }),
 })
-
-export type PrepareSkillImportArgs = Infer<
-  typeof prepareSkillImportArgsValidator
->
+export type PrepareSkillImportArgs = Infer<typeof prepareSkillImportArgsValidator>
 
 export const finishSkillImportArgsValidator = v.object({
   attempt: v.number(),
@@ -94,7 +81,6 @@ export const finishSkillImportArgsValidator = v.object({
   ),
   message: v.optional(v.string()),
 })
-
 export type FinishSkillImportArgs = Infer<typeof finishSkillImportArgsValidator>
 
 export const skillListArgsValidator = v.object({
@@ -103,7 +89,6 @@ export const skillListArgsValidator = v.object({
   agentId: v.optional(v.id('agents')),
   assignment: v.optional(v.union(v.literal('added'), v.literal('not-added'))),
 })
-
 export type SkillListArgs = Infer<typeof skillListArgsValidator>
 
 export const continueSkillImportArgsValidator = v.object({
@@ -111,10 +96,7 @@ export const continueSkillImportArgsValidator = v.object({
   cursor: v.number(),
   attempt: v.number(),
 })
-
-export type ContinueSkillImportArgs = Infer<
-  typeof continueSkillImportArgsValidator
->
+export type ContinueSkillImportArgs = Infer<typeof continueSkillImportArgsValidator>
 
 /** An owner-bound upload ticket and its verified storage object. */
 export const skillUploadSchema = v.object({
@@ -137,6 +119,52 @@ export const skillSchema = v.object({
   importOperationId: v.optional(v.id('agentFileOperations')),
 })
 
+export const listComposerSkillsArgsValidator = v.object({
+  sessionId: v.optional(v.id('sessions')),
+  agentId: v.optional(v.id('agents')),
+  folderId: v.optional(v.id('sessionFolders')),
+})
+export type ListComposerSkillsArgs = Infer<typeof listComposerSkillsArgsValidator>
+
+export const resolveSkillLinksArgsValidator = v.object({
+  sessionId: v.id('sessions'),
+  refs: v.array(v.string()),
+})
+export type ResolveSkillLinksArgs = Infer<typeof resolveSkillLinksArgsValidator>
+
+export const composerSkillContextArgsValidator = v.object({
+  subject: v.string(),
+  sessionId: v.optional(v.id('sessions')),
+  agentId: v.optional(v.id('agents')),
+  folderId: v.optional(v.id('sessionFolders')),
+})
+export type ComposerSkillContextArgs = Infer<typeof composerSkillContextArgsValidator>
+
+export const composerSkillReadArgsValidator = v.object({
+  subject: v.string(),
+  sessionId: v.id('sessions'),
+  name: v.string(),
+  offset: v.number(),
+  length: v.number(),
+})
+export type ComposerSkillReadArgs = Infer<typeof composerSkillReadArgsValidator>
+
+export const composerProjectSkillReadArgsValidator = v.object({
+  ...composerSkillReadArgsValidator.fields,
+  sourceId: v.string(),
+})
+export type ComposerProjectSkillReadArgs = Infer<
+  typeof composerProjectSkillReadArgsValidator
+>
+
+export const composerToolkitSkillReadArgsValidator = v.object({
+  ...composerSkillReadArgsValidator.fields,
+  toolkitName: v.string(),
+})
+export type ComposerToolkitSkillReadArgs = Infer<
+  typeof composerToolkitSkillReadArgsValidator
+>
+
 export const agentSkillSchema = v.object({
   homeId: v.id('agentHomes'),
   ownerId: v.id('users'),
@@ -145,3 +173,12 @@ export const agentSkillSchema = v.object({
   name: v.string(),
   description: v.string(),
 })
+
+export type { ResolvedSkillLink } from './skillLinks'
+
+export {
+  resolvedSkillLinkValidator,
+  skillLinkSnapshotValidator,
+  skillSkippedSnapshotValidator,
+  skillTextSnapshotValidator,
+} from './skillLinks'

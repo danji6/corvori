@@ -18,13 +18,25 @@ export async function filesystemToolContext(
   return authorizedWorkspace(ctx, session, stream.agentId)
 }
 
+/** Rechecks live execution and workspace locks for runtime skill access. */
+export async function skillWorkspaceContext(
+  ctx: QueryCtx,
+  execution: StreamExecutionArgs,
+) {
+  const { stream, session } = await filesystemInvocation(ctx, execution, {
+    requireAdmin: false,
+  })
+  return authorizedWorkspace(ctx, session, stream.agentId)
+}
+
 /** Chat members without host filesystem access can only resolve session files. */
 export async function attachmentFilesystemContext(
   ctx: QueryCtx,
   execution: StreamExecutionArgs,
 ) {
-  const { stream, session, admin } = await filesystemInvocation(ctx, execution,
-    true)
+  const { stream, session, admin } = await filesystemInvocation(ctx, execution, {
+    requireAdmin: false,
+  })
   return admin
     ? authorizedWorkspace(ctx, session, stream.agentId)
     : { rootId: sharedSessionId(session) }
@@ -33,7 +45,7 @@ export async function attachmentFilesystemContext(
 async function filesystemInvocation(
   ctx: QueryCtx,
   execution: StreamExecutionArgs,
-  allowSessionOnly = false,
+  { requireAdmin = true }: { requireAdmin?: boolean } = {},
 ) {
   const stream = await ctx.db.get(execution.streamId)
   if (!ownsExecution(stream, execution)) {
@@ -43,7 +55,7 @@ async function filesystemInvocation(
   const user = await ctx.db.get(stream.invokedBy)
   if (!user) error('Forbidden', 403)
   const admin = minRole(user.role, 'admin')
-  if (!admin && !allowSessionOnly) error('Forbidden', 403)
+  if (!admin && requireAdmin) error('Forbidden', 403)
 
   const session = await getSessionWithWorkspace(ctx, stream.sessionId)
   if (!session) error('Not found', 404)

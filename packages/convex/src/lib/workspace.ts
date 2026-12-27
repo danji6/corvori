@@ -1,3 +1,5 @@
+import type { SkillTextSnapshot } from '@cv/core/skills/snapshot'
+import { skillBlock } from '@cv/core/skills/snapshot'
 import type {
   WorkspaceDirectoryLink,
   WorkspaceTextLink,
@@ -10,11 +12,13 @@ import { SUBAGENT_REPORT_PREFIX } from './subagent'
 import { USER_SHELL_BLOCK_PREFIX } from './userShell'
 
 export const FILE_BLOCK_PREFIXES = ['<file path="', '<directory path="']
+export const SKILL_BLOCK_PREFIX = '<skill path="'
 export const PLAN_BLOCK_PREFIX = '<plan status="'
 
 /** All injected context blocks (skipped by sender name prefixing). */
 export const INJECTED_BLOCK_PREFIXES = [
   ...FILE_BLOCK_PREFIXES,
+  SKILL_BLOCK_PREFIX,
   PLAN_BLOCK_PREFIX,
   SUBAGENT_REPORT_PREFIX,
   USER_SHELL_BLOCK_PREFIX,
@@ -32,6 +36,18 @@ export function toFileBlock(link: WorkspaceTextLink) {
 export function toDirectoryBlock(link: WorkspaceDirectoryLink) {
   return block('directory', link.entries.join('\n'), {
     path: blockPath(link.path),
+  })
+}
+
+export function toSkillBlock(
+  part: { name: string; skillId?: string; path: string },
+  snapshot: SkillTextSnapshot,
+) {
+  return skillBlock({
+    path: snapshot.path || part.path,
+    name: part.name,
+    skillId: part.skillId,
+    content: snapshot.content,
   })
 }
 

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { escapeUnknownTags, hasOnlyAllowedTags } from '@/lib/markdown/html-scan'
 import { findMentions } from '@cv/core/mentions/parse'
+import { findSkillMentions } from '@cv/core/mentions/skills'
 import type { Components } from 'react-markdown'
 import { SKIP, visit } from 'unist-util-visit'
 
@@ -17,8 +18,23 @@ export type MarkdownComponents = Omit<Components, 'group'> & {
     path?: string
     children?: React.ReactNode
   }>
+  'md-skill-mention'?: React.ComponentType<{
+    path?: string
+    origin?: string
+    children?: React.ReactNode
+  }>
   'md-streaming-cursor'?: React.ComponentType
 }
+
+export type SkillMentionInfo = {
+  name: string
+  skillId: string
+  path: string
+  origin?: string
+}
+
+const SKILL_DOLLAR_SENTINEL = '\uE000'
+const CODE_OR_URL_SEGMENT = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^`]*?`+|https?:\/\/\S+)/g
 
 /**
  * Splits images into separate elements rather than nesting them in a paragraph.
@@ -565,6 +581,120 @@ export function remarkMention() {
   }
 }
 
+/**
+ * Shields known `$skill` mentions outside code blocks/spans from `remark-math`
+ * single-dollar parsing so messages like `Use $a and $b` stay prose.
+ */
+export function protectSkillMentions(
+  source: string,
+  mentions: readonly SkillMentionInfo[],
+): string {
+  if (!mentions.length || !source.includes('$')) return source
+  const lookup = buildSkillLookup(mentions)
+  return source
+    .split(CODE_OR_URL_SEGMENT)
+    .map((segment, i) => {
+      if (i % 2 === 1 || !segment.includes('$')) return segment
+      const matches = findSkillMentions(segment).filter((match) =>
+        Boolean(resolveSkillInfo(match, lookup)),
+      )
+      if (!matches.length) return segment
+      let out = ''
+      let last = 0
+      for (const match of matches) {
+        out += segment.slice(last, match.start) + SKILL_DOLLAR_SENTINEL
+        last = match.start + 1
+      }
+      return out + segment.slice(last)
+    })
+    .join('')
+}
+
+/** Restores shielded skill tokens and wraps matched `$skill` mentions in `md-skill-mention`. */
+export function remarkSkillMention(mentions: readonly SkillMentionInfo[]) {
+  const lookup = buildSkillLookup(mentions)
+  return (tree: any) => {
+    if (!mentions.length) return
+    visit(tree, 'text', (node: any, index, parent: any) => {
+      if (index == null || !parent || parent.type === 'md-skill-mention') return
+      const restored = node.value.includes(SKILL_DOLLAR_SENTINEL)
+        ? node.value.replaceAll(SKILL_DOLLAR_SENTINEL, '$')
+        : node.value
+      if (!restored.includes('$')) {
+        if (restored !== node.value) node.value = restored
+        return
+      }
+      const matches = findSkillMentions(restored)
+      if (!matches.length) {
+        if (restored !== node.value) node.value = restored
+        return
+      }
+
+      const children: any[] = []
+      let last = 0
+      let matchedAny = false
+      for (const match of matches) {
+        const info = resolveSkillInfo(match, lookup)
+        if (!info) continue
+        matchedAny = true
+        if (match.start > last) {
+          children.push({
+            type: 'text',
+            value: restored.slice(last, match.start),
+          })
+        }
+        children.push({
+          type: 'md-skill-mention',
+          data: {
+            hName: 'md-skill-mention',
+            hProperties: {
+              path: info.path,
+              ...(info.origin && { origin: info.origin }),
+            },
+          },
+          children: [
+            { type: 'text', value: restored.slice(match.start, match.end) },
+          ],
+        })
+        last = match.end
+      }
+
+      if (!matchedAny) {
+        if (restored !== node.value) node.value = restored
+        return
+      }
+      if (last < restored.length) {
+        children.push({ type: 'text', value: restored.slice(last) })
+      }
+      parent.children.splice(index, 1, ...children)
+      return [SKIP, index + children.length]
+    })
+  }
+}
+
+type SkillLookup = {
+  byId: Map<string, SkillMentionInfo>
+  byName: Map<string, SkillMentionInfo>
+}
+
+function buildSkillLookup(mentions: readonly SkillMentionInfo[]): SkillLookup {
+  const byId = new Map<string, SkillMentionInfo>()
+  const byName = new Map<string, SkillMentionInfo>()
+  for (const item of mentions) {
+    byId.set(item.skillId, item)
+    if (!byName.has(item.name)) byName.set(item.name, item)
+  }
+  return { byId, byName }
+}
+
+function resolveSkillInfo(
+  match: { ref: string; name: string; qualified: boolean },
+  lookup: SkillLookup,
+): SkillMentionInfo | undefined {
+  if (match.qualified) return lookup.byId.get(match.ref)
+  return lookup.byId.get(match.ref) ?? lookup.byName.get(match.name)
+}
+
 /** Places a streaming cursor at the final rendered markdown leaf. */
 export function remarkStreamingCursor() {
   return (tree: any) => {
@@ -579,6 +709,7 @@ const inlineCursorContainers = new Set([
   'link',
   'linkReference',
   'md-mention',
+  'md-skill-mention',
   'md-quoted',
   'paragraph',
   'strong',

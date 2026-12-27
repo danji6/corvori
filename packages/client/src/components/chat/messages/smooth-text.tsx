@@ -5,7 +5,7 @@ import { useSmoothedText } from '@/hooks/chat/smoothed-text'
 import { useStreamingCursor } from '@/hooks/chat/streaming-cursor'
 import type { MathMode } from '@/lib/chat'
 import { autoCloseMarkdown, splitAtLastBlock } from '@/lib/markdown/helpers'
-import { type MarkdownComponents, remarkStreamingCursor } from '@/lib/markdown/remark'
+import { type MarkdownComponents, type SkillMentionInfo, remarkStreamingCursor } from '@/lib/markdown/remark'
 import { cn } from '@/lib/utils'
 import type { ReasoningUIPart, TextUIPart } from 'ai'
 import { memo, useMemo } from 'react'
@@ -14,6 +14,7 @@ import { StreamingCodeBlock } from './streaming-code-block'
 
 type SmoothTextProps = {
   part: TextUIPart | ReasoningUIPart
+  skillMentions?: readonly SkillMentionInfo[]
 }
 
 const VIEWER_MARKDOWN_CONTEXT: MarkdownContextProps = { isViewer: true }
@@ -89,22 +90,25 @@ const SMOOTH_TEXT_COMPONENTS: MarkdownComponents = {
 const CommittedMarkdown = memo(function CommittedMarkdown({
   text,
   mathMode,
+  skillMentions,
 }: {
   text: string
   mathMode: MathMode
+  skillMentions?: readonly SkillMentionInfo[]
 }) {
   return (
     <MarkdownRenderer
       components={SMOOTH_TEXT_COMPONENTS}
       enableBreaks
       mathMode={mathMode}
+      skillMentions={skillMentions}
     >
       {text}
     </MarkdownRenderer>
   )
 })
 
-function SmoothTextComponent({ part }: SmoothTextProps) {
+function SmoothTextComponent({ part, skillMentions }: SmoothTextProps) {
   const text = part.text
   const isStreaming = part.state === 'streaming'
   const streamingCursor = useStreamingCursor(text, isStreaming)
@@ -126,12 +130,19 @@ function SmoothTextComponent({ part }: SmoothTextProps) {
   return (
     <MarkdownContext.Provider value={VIEWER_MARKDOWN_CONTEXT}>
       <div className={cn('chat-markdown', streamingCursor)}>
-        {committed && <CommittedMarkdown text={committed} mathMode={mathMode} />}
+        {committed && (
+          <CommittedMarkdown
+            text={committed}
+            mathMode={mathMode}
+            skillMentions={skillMentions}
+          />
+        )}
         {tailMd && (
           <MarkdownRenderer
             components={SMOOTH_TEXT_COMPONENTS}
             enableBreaks
             mathMode={mathMode}
+            skillMentions={skillMentions}
             remarkPlugins={STREAMING_TAIL_REMARK_PLUGINS}
           >
             {tailMd}

@@ -3,7 +3,7 @@ import { attachmentUrlTransform } from '@/lib/markdown/attachment-link'
 import { rehypeBlockSpacing } from '@/lib/markdown/block-spacing'
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
-import { type MarkdownComponents, remarkCodeMeta, remarkGroup, remarkHighlightQuotes, remarkLiteralHtml, remarkMention, remarkMeta, remarkPreserveIndent, remarkPromoteDisplayMath, remarkSplitImages } from '@/lib/markdown/remark'
+import { type MarkdownComponents, type SkillMentionInfo, protectSkillMentions, remarkCodeMeta, remarkGroup, remarkHighlightQuotes, remarkLiteralHtml, remarkMention, remarkMeta, remarkPreserveIndent, remarkPromoteDisplayMath, remarkSkillMention, remarkSplitImages } from '@/lib/markdown/remark'
 import { sanitizeSchema } from '@/lib/markdown/sanitize'
 import { cn } from '@/lib/utils'
 import { dedent } from '@cv/core/utils/strings'
@@ -52,6 +52,7 @@ export type MarkdownRendererProps = MarkdownProps & {
   enableGroups?: boolean // enable code/media grouping
   enableMeta?: boolean // enable metadata parsing like theme color extraction
   mathMode?: MathMode
+  skillMentions?: readonly SkillMentionInfo[]
   enableAnchorHashes?: boolean
   remarkPlugins?: MarkdownProps['remarkPlugins']
   rehypePlugins?: MarkdownProps['rehypePlugins']
@@ -70,6 +71,7 @@ export function MarkdownRenderer({
   enableGroups,
   enableMeta,
   mathMode,
+  skillMentions,
   enableAnchorHashes,
   remarkPlugins: extraRemarkPlugins,
   rehypePlugins: extraRehypePlugins,
@@ -78,12 +80,17 @@ export function MarkdownRenderer({
   ...props
 }: MarkdownRendererProps) {
   const mathEnabled = !!mathMode && mathMode !== 'off'
+
   const content = useMemo(() => {
     const markdown = mathEnabled && children
       ? normalizeMathDelimiters(children)
       : children
-    return markdown ? separateQuoteLines(markdown) : markdown
-  }, [children, mathEnabled])
+    const shielded =
+      markdown && skillMentions?.length && mathEnabled && mathMode !== 'double'
+        ? protectSkillMentions(markdown, skillMentions)
+        : markdown
+    return shielded ? separateQuoteLines(shielded) : shielded
+  }, [children, mathEnabled, mathMode, skillMentions])
 
   const remarkPlugins = useMemo(() => {
     const mathPlugin: RemarkPlugin = mathMode === 'double'
@@ -96,6 +103,9 @@ export function MarkdownRenderer({
       remarkSplitImages,
       remarkCodeMeta,
       remarkMention, // order matters
+      ...(skillMentions?.length
+        ? ([[remarkSkillMention, skillMentions]] as RemarkPlugin[])
+        : []),
       remarkHighlightQuotes,
       ...(mathEnabled ? [mathPlugin, remarkPromoteDisplayMath] : []),
       ...(enableBreaks ? [remarkBreaks] : []),
@@ -114,6 +124,7 @@ export function MarkdownRenderer({
     enableMeta,
     mathEnabled,
     mathMode,
+    skillMentions,
     extraRemarkPlugins,
   ])
 

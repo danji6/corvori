@@ -35,15 +35,15 @@ type CatalogToolkit = {
 /** Merges all skill origins before applying a bounded catalog window. */
 export async function combinedSkillCatalog(
   ctx: ActionCtx,
-  agent: AgentWithHome,
+  agent: AgentWithHome | null,
   workspace?: FolderWorkspace,
   input: CatalogRequest = {},
   toolkits: CatalogToolkit[] = [],
 ): Promise<SkillCatalogPage> {
-  const window = new CatalogWindow(String(agent._id), input)
+  const window = new CatalogWindow(agent ? String(agent._id) : 'workspace', input)
 
   const assigned = []
-  if (workspace?.agentHome) {
+  if (agent && workspace?.agentHome) {
     for await (const entry of assignedEntries(
       ctx,
       agent,

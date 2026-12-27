@@ -1,4 +1,5 @@
 import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useActiveSessionId, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
+import { useSessionSkillIndex } from '@/hooks/chat/composer-skills'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import type { SubmitChatMessage } from '@/hooks/chat/send'
 import { useNavPadding } from '@/hooks/nav-padding'
@@ -74,6 +75,7 @@ function ChatSessionContent({
   const currentSessionId = activeSessionId ?? (sessionId as Id<'sessions'>)
   const session = useActiveSession() // dprint-ignore
   const fileIndex = useWorkspaceFileIndex(session?._id ?? currentSessionId, true)
+  const skillIndex = useSessionSkillIndex(session?._id ?? currentSessionId, true)
   const status = useChatStatus()
   const sendMessage = useSendMessage()
   const abort = useAbortStream()
@@ -322,6 +324,7 @@ function ChatSessionContent({
         onDeleteError={handleDeleteError}
         onDismissError={handleDismissError}
         fileIndex={fileIndex}
+        skillIndex={skillIndex}
       />
       <ShortcutsDialog open={showShortcuts} onOpenChange={setShowShortcuts} />
       {session

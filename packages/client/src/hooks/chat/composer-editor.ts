@@ -6,6 +6,10 @@ import { registerFocusReturn } from '@/lib/focus-return'
 import { readMarkdownDocument } from '@/lib/tiptap/serialize'
 import { collapseSourceDocument } from '@/lib/tiptap/source-normalize'
 import { type ActiveMention, getActiveMention } from '@cv/core/mentions/parse'
+import {
+  type ActiveSkillMention,
+  getActiveSkillMention,
+} from '@cv/core/mentions/skills'
 import { SHELL_PREFIX } from '@cv/core/shell/command'
 import type { JSONContent } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
@@ -80,6 +84,25 @@ function sameActiveMention(
   )
 }
 
+/** Checks only the active textblock prefix for an in-progress `$skill` mention. */
+function readActiveSkillMention(
+  doc: Node,
+  pos: number,
+): ActiveSkillMention | null {
+  const $pos = doc.resolve(pos)
+  if (!$pos.parent.isTextblock) return null
+  const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', '\n')
+  if (!before.includes('$')) return null
+  const match = getActiveSkillMention(before, before.length)
+  if (!match) return null
+  const offset = $pos.start()
+  return {
+    query: match.query,
+    start: offset + match.start,
+    end: offset + match.end,
+  }
+}
+
 // Only one composer is mounted, so it shares a fixed fullscreen view id.
 export const COMPOSER_FULLSCREEN_ID = 'composer'
 
@@ -139,6 +162,8 @@ export function useComposerEditor({
   const [editorReady, setEditorReady] = useState(false)
   const [restoredKey, setRestoredKey] = useState<string | undefined>(undefined)
   const [activeMention, setActiveMention] = useState<ActiveMention | null>(null)
+  const [activeSkillMention, setActiveSkillMention] =
+    useState<ActiveSkillMention | null>(null)
   const [isShellMode, setIsShellMode] = useState(false)
   const suppressTypingRef = useRef(false)
   const syncedRef = useRef({
@@ -146,6 +171,7 @@ export function useComposerEditor({
     commandText: null as string | null,
     isShellMode: false,
     activeMention: null as ActiveMention | null,
+    activeSkillMention: null as ActiveSkillMention | null,
   })
 
   const draftRef = useRef(draft)
@@ -211,9 +237,15 @@ export function useComposerEditor({
   const syncMention = useCallback((editor: Editor) => {
     const { doc, selection } = editor.state
     const next = readActiveMention(doc, selection.from)
-    if (sameActiveMention(syncedRef.current.activeMention, next)) return
-    syncedRef.current.activeMention = next
-    setActiveMention(next)
+    if (!sameActiveMention(syncedRef.current.activeMention, next)) {
+      syncedRef.current.activeMention = next
+      setActiveMention(next)
+    }
+    const nextSkill = readActiveSkillMention(doc, selection.from)
+    if (!sameActiveMention(syncedRef.current.activeSkillMention, nextSkill)) {
+      syncedRef.current.activeSkillMention = nextSkill
+      setActiveSkillMention(nextSkill)
+    }
   }, [])
 
   const syncFromEditor = useCallback(
@@ -339,6 +371,10 @@ export function useComposerEditor({
       syncedRef.current.activeMention = null
       setActiveMention(null)
     }
+    if (syncedRef.current.activeSkillMention !== null) {
+      syncedRef.current.activeSkillMention = null
+      setActiveSkillMention(null)
+    }
     if (syncedRef.current.isShellMode) {
       syncedRef.current.isShellMode = false
       setIsShellMode(false)
@@ -357,6 +393,7 @@ export function useComposerEditor({
 
   return {
     activeMention,
+    activeSkillMention,
     clearEditor,
     commandText,
     handleEditorReady,

@@ -1,7 +1,7 @@
 'use node'
 
 import type { ActionCtx } from '../../_generated/server'
-import { minRole } from '../../lib/roles'
+import type { Session } from '../session/types'
 import type { PreparedSkillCatalog } from '../skills/runtime'
 import type { StreamContext } from '../stream/types'
 import { skillCatalogSource } from './capabilitySource'
@@ -16,6 +16,7 @@ export type PreparedAvailability = ToolAvailability & {
 export async function prepareToolAvailability(
   ctx: ActionCtx,
   data: StreamContext,
+  skillWorkspace: Session['workspace'] = data.session.workspace,
 ): Promise<PreparedAvailability> {
   const source = skillCatalogSource(data)
 
@@ -26,8 +27,8 @@ export async function prepareToolAvailability(
     storedMcpOutput: data.hasStoredMcpOutput,
   }
 
-  const readsSkills = data.agent.tools?.includes('skills')
-    && minRole(data.invoker.role, 'admin')
+  const readsSkills = Boolean(data.agent.tools?.includes('skills'))
+    && data.hasSkillAccess !== false
   if (!readsSkills) return availability
 
   if (
@@ -42,7 +43,7 @@ export async function prepareToolAvailability(
   const catalog = await compactSkillCatalog(
     ctx,
     data.agent,
-    data.session.workspace,
+    skillWorkspace,
     data.session._id,
     data.toolkits,
   )

@@ -201,6 +201,25 @@ test('context preparation persists the exact catalog configuration and survives 
   expect((await f.current(target.streamId)).skillContextPrepared).toBe(false)
   await f.db.patch(target.streamId, { skillToolkitFingerprint: undefined })
   expect((await f.current(target.streamId)).skillContextPrepared).toBe(false)
+
+  // Non-admin session members can record skill context, while non-members are rejected.
+  await f.db.patch('owner', { role: 'user' })
+  expect(
+    await prepareSkillContext(f.ctx, {
+      ...args,
+      fingerprint: 'non-admin-catalog',
+    }),
+  ).toBe(true)
+  const membership = f
+    .rows('userSessions')
+    .find((row) => row.sessionId === target.sessionId)!
+  await f.db.delete(membership._id as never)
+  expect(
+    await prepareSkillContext(f.ctx, {
+      ...args,
+      fingerprint: 'revoked-member-catalog',
+    }),
+  ).toBe(false)
 })
 
 test('provider preparation refreshes toolkit notes within a turn and preserves stored context', async () => {

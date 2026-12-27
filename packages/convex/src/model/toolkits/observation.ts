@@ -1,15 +1,12 @@
 import type { MutationCtx } from '../../_generated/server'
-import { requireRole } from '../../functions'
 import type { ToolkitObservationArgs } from '../../validators/toolkits'
-import { requireExecution } from '../mcp/operations/access'
 import { availableToolkits } from './access'
 import { reconcileToolkit } from './components'
+import { requireToolkitExecutionAccess } from './execution'
 
 /** Revokes changed linked files at a provider boundary until an explicit refresh applies the updated snapshot. */
 export async function observe(ctx: MutationCtx, args: ToolkitObservationArgs) {
-  const stream = await requireExecution(ctx, args)
-  const invoker = await ctx.db.get(stream.invokedBy)
-  requireRole(invoker?.role, 'admin')
+  const stream = await requireToolkitExecutionAccess(ctx, args)
 
   const rows = await availableToolkits(ctx, stream.agentId, stream.sessionId)
   const row = rows.find((row) => row._id === args.toolkitId)

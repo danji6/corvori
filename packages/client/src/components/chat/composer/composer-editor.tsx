@@ -5,6 +5,10 @@ import { isCovered } from '@/lib/focus-return'
 import { InterpreterHighlight } from '@/lib/tiptap/decorations/interpreter'
 import { MentionDecoration } from '@/lib/tiptap/decorations/mention'
 import { ShellHighlight } from '@/lib/tiptap/decorations/shell'
+import {
+  SkillMentionDecoration,
+  setEditorSkillRefs,
+} from '@/lib/tiptap/decorations/skill-mention'
 import { handleInterpreterEnter, InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
@@ -23,6 +27,7 @@ export type ComposerEditorProps = {
   autoFocus?: boolean
   interpreter?: boolean
   editorClassName?: string
+  skillRefs?: ReadonlySet<string>
   onReady?: (editor: Editor) => void
   /** ProseMirror keydown hook. Return true to stop default handling. */
   handleKeyDown?: (
@@ -43,6 +48,7 @@ export function ComposerEditor({
   autoFocus = true,
   interpreter = false,
   editorClassName,
+  skillRefs,
   onReady,
   handleKeyDown,
   handlePaste,
@@ -55,6 +61,7 @@ export function ComposerEditor({
       debounce: 60,
       extraExtensions: [
         MentionDecoration,
+        SkillMentionDecoration,
         ShellHighlight,
         placeholderExtension,
         ...(interpreter ? [SnippetStops, InterpreterInput, InterpreterHighlight] : []),
@@ -108,6 +115,11 @@ export function ComposerEditor({
     setPlaceholderEditor(editor)
     return () => setPlaceholderEditor(null)
   }, [editor, setPlaceholderEditor])
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !skillRefs) return
+    setEditorSkillRefs(editor, skillRefs)
+  }, [editor, skillRefs])
 
   useEffect(() => {
     if (!editor) return

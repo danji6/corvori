@@ -206,11 +206,15 @@ async function loadStreamContext(
     ? (preloadedBoundary ?? (await resolveHistoryBoundary(ctx, stream)))
     : undefined
 
+  const skillsEnabled = Boolean(agent.tools?.includes('skills'))
+  const checksInvocationAccess = skillsEnabled
+    || (toolkits.length > 0 && minRole(invoker.role, 'admin'))
+
   const [
     toolkitContext,
     toolkitSkillRevision,
     promptEvaluationItems,
-    hasToolkitAccess,
+    invocationAccess,
     contextNoteFingerprints,
     recallQuery,
   ] = await Promise.all([
@@ -219,7 +223,7 @@ async function loadStreamContext(
     sessionCache?.promptEvaluationId
       ? readPromptEvaluationItems(ctx, sessionCache.promptEvaluationId)
       : undefined,
-    toolkits.length > 0 && minRole(invoker.role, 'admin')
+    checksInvocationAccess
       ? hasInvocationAccess(ctx, stream.sessionId, invoker._id)
       : false,
     contextId
@@ -229,6 +233,12 @@ async function loadStreamContext(
       ? readLatestRecallQuery(ctx, stream.sessionId, boundary)
       : undefined,
   ])
+
+  const hasToolkitAccess = toolkits.length > 0 && invocationAccess
+  const hasSkillAccess = skillsEnabled
+    && invocationAccess
+    && !session.settings?.disabled
+    && !session.contextLock
 
   return {
     sessionCache,
@@ -259,6 +269,7 @@ async function loadStreamContext(
     prompts,
     toolkits,
     hasToolkitAccess,
+    hasSkillAccess,
     toolkitContext,
     toolkitSkillRevision,
     toolkitCount: toolkits.length,

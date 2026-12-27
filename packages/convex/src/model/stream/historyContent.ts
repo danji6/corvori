@@ -1,6 +1,10 @@
 'use node'
 
-import { toDirectoryBlock, toFileBlock, toPlanBlock } from '@cv/convex/lib/workspace'
+import { toDirectoryBlock, toFileBlock, toPlanBlock, toSkillBlock } from '@cv/convex/lib/workspace'
+import {
+  type SkillTextSnapshot,
+  isCompleteSkillSnapshot,
+} from '@cv/core/skills/snapshot'
 import { decodeMcpOutput } from '@cv/core/types/mcp-result'
 import type { MessageRole } from '@cv/core/types/roles'
 import type { WorkspaceDirectoryLink, WorkspaceSkippedLink, WorkspaceTextLink } from '@cv/core/types/workspace'
@@ -90,6 +94,9 @@ export async function resolvePart(
   if (isFileLinkPart(part)) {
     return resolveFileLink(part)
   }
+  if (isSkillLinkPart(part)) {
+    return resolveSkillLink(part)
+  }
   return part
 }
 
@@ -159,6 +166,85 @@ export function unavailableFileLink(path: string) {
       status: 'unavailable',
     }),
   }
+}
+
+type StoredSkillLinkPart = {
+  type: 'skill-link'
+  name: string
+  skillId?: string
+  path: string
+  snapshot?: unknown
+}
+
+function resolveSkillLink(part: StoredSkillLinkPart) {
+  // Skills snapshotted at send time never touch disk again.
+  const snapshot = part.snapshot
+  if (isSkippedLink(snapshot)) {
+    return skippedSkillLink(part, snapshot.reason, snapshot.path)
+  }
+  if (isSkillTextSnapshot(snapshot)) {
+    if (isCompleteSkillSnapshot(snapshot)) {
+      return { type: 'text' as const, text: toSkillBlock(part, snapshot) }
+    }
+    return skippedSkillLink(part, WORKSPACE_TEXT_LIMIT_REASON, snapshot.path)
+  }
+  return unavailableSkillLink(part)
+}
+
+export function skippedSkillLink(
+  part: Pick<StoredSkillLinkPart, 'name' | 'skillId' | 'path'>,
+  reason: string,
+  path = part.path,
+) {
+  return {
+    type: 'text' as const,
+    text: block('skill', `Not included: ${reason}.`, {
+      path: blockPath(path),
+      name: part.name,
+      ...(part.skillId && { skill_id: part.skillId }),
+      status: 'skipped',
+    }),
+  }
+}
+
+export function unavailableSkillLink(
+  part: Pick<StoredSkillLinkPart, 'name' | 'skillId' | 'path'>,
+) {
+  return {
+    type: 'text' as const,
+    text: block('skill', 'This skill is no longer available.', {
+      path: blockPath(part.path),
+      name: part.name,
+      ...(part.skillId && { skill_id: part.skillId }),
+      status: 'unavailable',
+    }),
+  }
+}
+
+export function isSkillLinkPart(part: unknown): part is StoredSkillLinkPart {
+  return (
+    typeof part === 'object'
+    && part !== null
+    && 'type' in part
+    && part.type === 'skill-link'
+    && 'name' in part
+    && typeof (part as { name: unknown }).name === 'string'
+    && 'path' in part
+    && typeof (part as { path: unknown }).path === 'string'
+  )
+}
+
+function isSkillTextSnapshot(value: unknown): value is SkillTextSnapshot {
+  if (typeof value !== 'object' || value === null || !('kind' in value)) {
+    return false
+  }
+  const link = value as Record<string, unknown>
+  return (
+    link.kind === 'text'
+    && typeof link.path === 'string'
+    && typeof link.content === 'string'
+    && typeof link.truncated === 'boolean'
+  )
 }
 
 export function isPlanLinkPart(part: unknown): part is PlanLinkPart {

@@ -31,6 +31,7 @@ test('linked toolkits need only agent selection, which applies to every session'
 
 test('unlinking revokes selected agents and queues teardown of live connections', async () => {
   const f = await fixture()
+  await f.db.patch(f.agentId, { tools: ['skills'] })
   await select(f.ctx, {
     toolkitId: f.toolkitId,
     agentId: f.agentId,
@@ -254,8 +255,9 @@ test('changed manifests apply on refresh and revoke previous execution generatio
   expect(f.rows('toolkits')[0]).toEqual(applied)
 })
 
-test('read_skill rechecks role, selection and component controls without granting a workspace', async () => {
+test('read_skill rechecks membership, selection and component controls without requiring admin or granting a workspace', async () => {
   const f = await fixture()
+  await f.db.patch(f.agentId, { tools: ['skills'] })
   await select(f.ctx, {
     toolkitId: f.toolkitId,
     agentId: f.agentId,
@@ -281,7 +283,15 @@ test('read_skill rechecks role, selection and component controls without grantin
   await expect(skillAccess(f.ctx, input)).rejects.toThrow('unavailable')
   await settings(f.ctx, { toolkitId: f.toolkitId, disabledSkills: [] })
   await f.db.patch('owner', { role: 'user' })
-  await expect(skillAccess(f.ctx, input)).rejects.toThrow('Forbidden')
+  expect(await skillAccess(f.ctx, input)).toMatchObject({
+    root: '/toolkit',
+    name: 'review',
+  })
+  await f.db.patch(f.agentId, { tools: [] })
+  await expect(skillAccess(f.ctx, input)).rejects.toThrow('Skill access revoked')
+  await f.db.patch(f.agentId, { tools: ['skills'] })
+  await f.db.delete(f.rows('userSessions')[0]!._id as never)
+  await expect(skillAccess(f.ctx, input)).rejects.toThrow('Skill access revoked')
 })
 
 test('stale refreshes cannot replace newer snapshots or resurrect a removed installation', async () => {

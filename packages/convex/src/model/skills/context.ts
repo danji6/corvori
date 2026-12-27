@@ -2,12 +2,12 @@ import { isSkillName } from '@cv/core/skills/names'
 
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import { minRole } from '../../lib/roles'
 import type {
   ProjectSkillReadArgs,
   SkillReadArgs,
 } from '../../validators/skills'
 import type { PrepareContextNoteArgs } from '../../validators/streams'
+import { hasInvocationAccess } from '../mcp/runtime'
 import { prepareContextNote } from '../stream/contextNotes'
 import { ownsExecution } from '../stream/execution'
 import { skillContext } from '../toolkits/skills'
@@ -76,7 +76,7 @@ export async function assignedSkillAccess(ctx: QueryCtx, args: SkillReadArgs) {
   }
 }
 
-/** Records the catalog only for a currently authorized filesystem invocation. */
+/** Records the catalog only for a currently authorized session invocation. */
 export async function prepareSkillContext(
   ctx: MutationCtx,
   args: PrepareContextNoteArgs,
@@ -84,6 +84,9 @@ export async function prepareSkillContext(
   const stream = await ctx.db.get(args.streamId)
   if (!ownsExecution(stream, args)) return false
   const user = await ctx.db.get(stream.invokedBy)
-  if (!user || !minRole(user.role, 'admin')) return false
+  if (!user) return false
+  if (!(await hasInvocationAccess(ctx, stream.sessionId, stream.invokedBy))) {
+    return false
+  }
   return prepareContextNote(ctx, args, 'skills')
 }

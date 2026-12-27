@@ -59,9 +59,9 @@ export async function readStepContext(
   const selectedTools = selectedBuiltinTools(data.agent.tools)
   const observesToolkits = (invokesTools || !data.sessionCache)
     && !!data.toolkitCount
-    && (contextEnabled('mcp', selectedTools)
+    && ((contextEnabled('mcp', selectedTools)
+      && minRole(data.invoker.role, 'admin'))
       || selectedTools.includes(ToolNames.LIST_SKILLS_TOOL_NAME))
-    && minRole(data.invoker.role, 'admin')
   if (observesToolkits) {
     const { observeLinkedToolkits } = await import('../toolkits/actions') // prettier-ignore
     const invalidated = await observeLinkedToolkits(
@@ -166,14 +166,20 @@ function capturesFileChanges(
 
 async function readLiveTools(step: StepContext) {
   const { ctx, data } = step
-  const { defaultShell, personalWorkspaceResolved } = await prepareWorkspaceAndShell(step)
-  const availability = await prepareToolAvailability(ctx, data)
+  const {
+    defaultShell,
+    personalWorkspaceResolved,
+    skillWorkspace,
+  } = await prepareWorkspaceAndShell(step)
+
+  const availability = await prepareToolAvailability(ctx, data, skillWorkspace)
   const current = resolveToolManifest({
     ...data,
     resources: { settings: data.settings, mcpServers: data.mcpServers },
     defaultShell,
     availability,
   })
+
   return { current, availability, personalWorkspaceResolved }
 }
 
@@ -182,12 +188,6 @@ function liveToolRefresh(step: StepContext, initial: SessionTools) {
   let runtime = initial
   let source = capabilitySource(step.data)
   let refreshing: Promise<SessionTools | undefined> | undefined
-  return () => {
-    refreshing ??= refresh().finally(() => {
-      refreshing = undefined
-    })
-    return refreshing
-  }
 
   async function refresh() {
     const { ctx, execution, windowDeadline } = step
@@ -219,6 +219,13 @@ function liveToolRefresh(step: StepContext, initial: SessionTools) {
     }
     return runtime
   }
+
+  return () => {
+    refreshing ??= refresh().finally(() => {
+      refreshing = undefined
+    })
+    return refreshing
+  }
 }
 
 export type PreparedStepTools = NonNullable<Awaited<ReturnType<typeof prepareStepTools>>>
@@ -228,22 +235,33 @@ async function prepareWorkspaceAndShell({
   selectedTools,
   invokesTools,
 }: StepContext) {
-  const needsPersonalWorkspace = hasFilesystemTools(selectedTools)
+  const admin = minRole(data.invoker.role, 'admin')
+  const needsAdminPersonalWorkspace = admin && (
+    hasFilesystemTools(selectedTools)
     || selectedTools.includes('process_attachments')
     || selectedTools.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
-  const personalWorkspaceResolved = needsPersonalWorkspace
-    && minRole(data.invoker.role, 'admin')
+  )
+  const needsSkillWorkspace = !admin
+    && selectedTools.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
+    && data.hasSkillAccess !== false
   const needsShell = (invokesTools || !data.sessionCache)
     && data.agent.tools?.includes(ToolNames.SHELL_TOOL_NAME)
-    && minRole(data.invoker.role, 'admin')
+    && admin
   const [workspace, defaultShell] = await Promise.all([
-    personalWorkspaceResolved
+    needsAdminPersonalWorkspace || needsSkillWorkspace
       ? resolvePersonalWorkspace(data.agent, data.session.workspace)
       : undefined,
     needsShell ? sidecarDefaultShell() : undefined,
   ])
-  if (personalWorkspaceResolved) data.session.workspace = workspace
-  return { defaultShell, personalWorkspaceResolved }
+  if (needsAdminPersonalWorkspace) {
+    data.session.workspace = workspace
+  }
+
+  return {
+    defaultShell,
+    personalWorkspaceResolved: needsAdminPersonalWorkspace,
+    skillWorkspace: needsSkillWorkspace ? workspace : data.session.workspace,
+  }
 }
 
 /** Coalesces lazy checkpoint startup across parallel mutating calls in one action. */

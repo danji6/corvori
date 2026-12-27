@@ -6,6 +6,7 @@ import { linkPreviewRecord } from './linkPreviews'
 import { memoryExcerpt } from './memories'
 import { tokenUsageValidator } from './providers'
 import { sessionModeValidator } from './sessionModes'
+import { resolvedSkillLinkValidator } from './skillLinks'
 
 export const senderValidator = v.union(
   v.object({ type: v.literal('user'), id: v.id('users') }),
@@ -251,6 +252,7 @@ export const sendMessageArgsValidator = v.object({
       }),
     ),
   ),
+  skillLinks: v.optional(v.array(resolvedSkillLinkValidator)),
 })
 
 export type SendMessageArgs = Infer<typeof sendMessageArgsValidator>

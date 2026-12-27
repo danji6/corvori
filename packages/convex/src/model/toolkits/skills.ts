@@ -2,35 +2,38 @@ import { normalizeToolkitName } from '@cv/core/types/toolkit'
 
 import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import { requireRole } from '../../functions'
 import type { ToolkitSkillReadArgs } from '../../validators/skills'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { requireExecution } from '../mcp/operations/access'
 import { hasInvocationAccess } from '../mcp/runtime'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { requireEnabled } from '../session/memberships'
-import { filesystemToolContext } from '../tool/filesystemContext'
+import { skillWorkspaceContext } from '../tool/filesystemContext'
 import { availableToolkits } from './access'
 
-/** Resolves a toolkit skill through current session, role and component policy. */
+/** Resolves a toolkit skill through current session, membership, and component policy. */
 export async function skillAccess(ctx: QueryCtx, args: ToolkitSkillReadArgs) {
   const stream = await requireExecution(ctx, args)
-  const invoker = await ctx.db.get(stream.invokedBy)
+  const [invoker, agent] = await Promise.all([
+    ctx.db.get(stream.invokedBy),
+    ctx.db.get(stream.agentId),
+  ])
 
-  requireRole(invoker?.role, 'admin')
-  if (!(await hasInvocationAccess(ctx, stream.sessionId, stream.invokedBy)))
-    error('Skill access revoked', 403)
+  if (!invoker) error('Forbidden', 403)
+  if (
+    !(await hasInvocationAccess(ctx, stream.sessionId, stream.invokedBy))
+    || !agent?.tools?.includes('skills')
+  ) error('Skill access revoked', 403)
 
   const session = await getSessionWithWorkspace(ctx, stream.sessionId)
   if (!session) error('Skill session unavailable', 404)
   requireEnabled(session)
+  if (session.contextLock) error('Folder sources are being updated', 409)
 
   const { name, resource, offset, length } = args
   const toolkitName = normalizeToolkitName(args.toolkitName)
   const rows = await availableToolkits(ctx, stream.agentId, stream.sessionId)
-  const matches = rows.filter((row) =>
-    normalizeToolkitName(row.name) === toolkitName,
-  )
+  const matches = rows.filter((row) => normalizeToolkitName(row.name) === toolkitName)
   const row = matches[0]
   if (matches.length > 1) {
     error('Toolkit name is ambiguous; rename one toolkit', 409)
@@ -52,10 +55,15 @@ export async function skillAccess(ctx: QueryCtx, args: ToolkitSkillReadArgs) {
 
 export async function skillContext(ctx: QueryCtx, args: StreamExecutionArgs) {
   const stream = await requireExecution(ctx, args)
-  if (!(await hasInvocationAccess(ctx, stream.sessionId, stream.invokedBy)))
+  if (!(await hasInvocationAccess(ctx, stream.sessionId, stream.invokedBy))) {
     error('Skill access revoked', 403)
+  }
+  const context = await skillWorkspaceContext(ctx, args)
+  if (!context.agent.tools?.includes('skills')) {
+    error('Skill access revoked', 403)
+  }
   return {
-    ...(await filesystemToolContext(ctx, args)),
+    ...context,
     sessionId: stream.sessionId,
   }
 }

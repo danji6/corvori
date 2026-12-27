@@ -150,7 +150,6 @@ export const TOOL_CAPABILITIES = [
     description: 'Make use of available skills.',
     category: 'mcp-skills',
     tools: [ToolNames.LIST_SKILLS_TOOL_NAME, ToolNames.READ_SKILL_TOOL_NAME],
-    requiresAdmin: true,
   },
 ] as const
 

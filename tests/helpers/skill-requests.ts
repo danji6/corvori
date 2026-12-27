@@ -249,7 +249,7 @@ export function skillRequests(root: string) {
     },
   } as unknown as ActionCtx
 
-  async function nextTurn(text = 'Continue') {
+  async function nextTurn(text = 'Continue', invokedBy = 'owner') {
     const previous = await db.get(execution.streamId)
     if (previous) {
       const outputId = (previous.state as { processingMessageId: string })
@@ -266,7 +266,7 @@ export function skillRequests(root: string) {
       status: 'done',
       contextEligible: true,
       selectedVersion: 1,
-      sender: { type: 'user', id: 'owner' },
+      sender: { type: 'user', id: invokedBy },
       senderName: 'User',
       role: 'user',
     })
@@ -284,7 +284,7 @@ export function skillRequests(root: string) {
     const streamId = await reserveStream(fixture.ctx, {
       sessionId: session._id as never,
       agentId: agent._id as never,
-      invokedBy: 'owner' as never,
+      invokedBy: invokedBy as never,
       boundaryId: messageId as never,
       command: { kind: 'invoke' },
     })

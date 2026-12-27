@@ -3,6 +3,7 @@ import { PlusIcon } from '@/components/ui/icons'
 import { useKeyboardInset } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
 import { useIsAdmin, useSettings, useWorkspaceFileIndexByFolder } from '@/hooks/chat'
+import { useDraftSkillIndex } from '@/hooks/chat/composer-skills'
 import { useOwnedAgent, useSelectAgent } from '@/hooks/chat/agent'
 import { useModelProviders } from '@/hooks/chat/connections'
 import { NO_SESSION_DRAFT_KEY, type PendingMessage } from '@/lib/chat'
@@ -80,6 +81,11 @@ export function EmptyChat({
   const isAdmin = useIsAdmin()
   const keyboardInset = useKeyboardInset()
   const fileIndex = useWorkspaceFileIndexByFolder(folder ?? undefined)
+  const skillIndex = useDraftSkillIndex(
+    settings?.recentAgentId ?? undefined,
+    folderId,
+    folder?.workspace?.revision,
+  )
 
   const canReadProject = Boolean(
     workspaceRoot
@@ -294,6 +300,7 @@ export function EmptyChat({
               set: setMode,
             }}
             fileIndex={fileIndex}
+            skillIndex={skillIndex}
             className='w-full'
           />
         </ChatDock>

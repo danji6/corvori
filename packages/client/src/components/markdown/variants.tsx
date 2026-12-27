@@ -16,6 +16,7 @@ const defaultVariant: MarkdownComponents = {
   em: T.em,
   'md-quoted': T.quoted,
   'md-mention': MarkdownMention,
+  'md-skill-mention': MarkdownSkillMention,
   p: T.p,
   blockquote: T.blockquote,
   ul: T.ul,
@@ -67,6 +68,26 @@ function MarkdownMention({
 }) {
   return (
     <span className="mention text-m3-primary font-medium" title={path}>
+      {children}
+    </span>
+  )
+}
+
+function MarkdownSkillMention({
+  path,
+  origin,
+  children,
+}: {
+  path?: string
+  origin?: string
+  children?: React.ReactNode
+}) {
+  const title = origin && path ? `${path} (${origin})` : (path ?? origin)
+  return (
+    <span
+      className="mention skill-mention text-m3-primary font-medium"
+      title={title}
+    >
       {children}
     </span>
   )

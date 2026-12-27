@@ -45,6 +45,15 @@ export type SkillCatalogEntry = SkillMetadata & {
   error?: string
 }
 
+/** Lightweight skill row returned for composer `$skill` autocomplete. */
+export type ComposerSkillEntry = {
+  skillId: string
+  name: string
+  description: string
+  origin: string
+  path: string
+}
+
 export type SkillCatalogPage = {
   availability?: SkillAvailability
   entries: SkillCatalogEntry[]

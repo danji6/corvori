@@ -15,7 +15,9 @@ import { generateId } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MessageSender, ReplyQuote } from '@cv/convex/validators/messages'
+import type { ResolvedSkillLink } from '@cv/convex/validators/skills'
 import { parseFileMentions } from '@cv/core/mentions/parse'
+import { parseSkillMentions } from '@cv/core/mentions/skills'
 import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
@@ -47,6 +49,11 @@ type ResolveFileLinks = (args: {
   paths: string[]
 }) => Promise<ResolvedFileLink[]>
 
+type ResolveSkillLinks = (args: {
+  sessionId: Id<'sessions'>
+  refs: string[]
+}) => Promise<ResolvedSkillLink[]>
+
 export type SubmitChatMessage = (
   message: PendingMessage,
   onOptimisticSend?: (id: string) => void,
@@ -61,6 +68,7 @@ export function useSendMessage() {
   const generateUploadUrl = useMutation(api.attachments.generateUploadUrl)
   const confirmAttachment = useAction(api.actions.attachments.confirm)
   const resolveFileLinks = useAction(api.actions.workspaces.resolveFileLinks) // dprint-ignore
+  const resolveSkillLinks = useAction(api.actions.skills.resolveSkillLinks) // dprint-ignore
   const canResolveFileLinks = useIsAdmin() && !!profile && session?.ownerId === profile._id
   const sendMutation = useMutation(api.chat.sendMessage)
   const begin = useMutation(api.chat.beginAttachmentSend)
@@ -79,25 +87,39 @@ export function useSendMessage() {
         user,
         assistant,
       })
-      const links = captureFileLinks(() =>
+      const isShell = Boolean(parseShellCommand(prepared.args.content))
+      const links = captureLinks(() =>
         resolveMentionedFileLinks(
           prepared.args.content,
           session._id,
-          canResolveFileLinks
-            && !parseShellCommand(prepared.args.content),
+          canResolveFileLinks && !isShell,
           resolveFileLinks,
+        )
+      )
+      const skillLinks = captureLinks(() =>
+        resolveMentionedSkillLinks(
+          prepared.args.content,
+          session._id,
+          !isShell,
+          resolveSkillLinks,
         )
       )
       const { files, args } = prepared
       const deliver = async (
         attachments: StagedAttachment[],
         attachmentSendId?: Id<'attachmentSends'>,
-      ) =>
-        deliverMessage(sendMutation, prepared, {
+      ) => {
+        const [resolvedFiles, resolvedSkills] = await Promise.all([
+          links.read(),
+          skillLinks.read(),
+        ])
+        return deliverMessage(sendMutation, prepared, {
           attachments,
           attachmentSendId,
-          fileLinks: await links.read(),
+          fileLinks: resolvedFiles,
+          skillLinks: resolvedSkills,
         })
+      }
 
       if (!files.length) {
         onOptimisticSend?.(createOptimisticMessageId(args.clientSendId))
@@ -113,7 +135,10 @@ export function useSendMessage() {
             clientSendId: args.clientSendId,
             occurrenceIds: files.map((file) => file.occurrenceId),
           })
-          if ('pendingId' in registration) links.start()
+          if ('pendingId' in registration) {
+            links.start()
+            skillLinks.start()
+          }
           return registration
         },
         renew: (id) => renew({ id }),
@@ -134,6 +159,7 @@ export function useSendMessage() {
       generateUploadUrl,
       confirmAttachment,
       resolveFileLinks,
+      resolveSkillLinks,
       canResolveFileLinks,
       profile,
       agent,
@@ -210,12 +236,13 @@ type Delivery = {
   attachments: StagedAttachment[]
   attachmentSendId?: Id<'attachmentSends'>
   fileLinks?: ResolvedFileLink[]
+  skillLinks?: ResolvedSkillLink[]
 }
 
 function deliverMessage(
   mutation: ReactMutation<typeof api.chat.sendMessage>,
   prepared: PreparedSend,
-  { attachments, attachmentSendId, fileLinks }: Delivery,
+  { attachments, attachmentSendId, fileLinks, skillLinks }: Delivery,
 ) {
   const { args, files, parts, embeddedIds } = prepared
   const confirmed = new Map(
@@ -241,11 +268,12 @@ function deliverMessage(
     ...(attachmentSendId && { attachmentSendId }),
     ...(references.length && { attachments: references }),
     ...(fileLinks !== undefined && { fileLinks }),
+    ...(skillLinks?.length ? { skillLinks } : {}),
   })
 }
 
-/** Snapshots workspace links at send time and reuses them on delivery retry. */
-function captureFileLinks(load: () => Promise<ResolvedFileLink[] | undefined>) {
+/** Snapshots mention links at send time and reuses them on delivery retry. */
+function captureLinks<T>(load: () => Promise<T>) {
   let snapshot: ReturnType<typeof load> | undefined
   function start() {
     if (!snapshot) {
@@ -322,6 +350,18 @@ async function resolveMentionedFileLinks(
   const paths = parseFileMentions(content)
   if (paths.length === 0) return []
   return resolveFileLinks({ sessionId, paths })
+}
+
+async function resolveMentionedSkillLinks(
+  content: string,
+  sessionId: Id<'sessions'>,
+  canResolve: boolean,
+  resolveSkillLinks: ResolveSkillLinks,
+): Promise<ResolvedSkillLink[] | undefined> {
+  if (!canResolve) return undefined
+  const refs = parseSkillMentions(content)
+  if (refs.length === 0) return []
+  return resolveSkillLinks({ sessionId, refs })
 }
 
 function buildOptimisticMessage(

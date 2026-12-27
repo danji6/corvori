@@ -1,6 +1,12 @@
+import { _getExecution } from '@cv/convex/model/mcp/servers'
 import { rename } from '@cv/convex/model/session/folders'
+import { prepareSkillContext } from '@cv/convex/model/skills/context'
 import { consumeInterjections } from '@cv/convex/model/stream/lifecycleProgress'
 import { dispatchLanguageModel } from '@cv/convex/model/tool/dispatchTransport'
+import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
+import { assertToolAccess } from '@cv/convex/model/tool/liveAccess'
+import { publish } from '@cv/convex/model/toolkits/publication'
+import { inspectToolkit } from '@cv/sidecar/toolkits/manifest'
 import { generateText } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { expect, test } from 'bun:test'
@@ -253,8 +259,11 @@ test('skill notes do not interrupt tool execution, and listing rechecks live dis
     })
     fixture.folder.sources[0]!.discoverSkills = false
     expect(await list({}, {} as never)).toMatchObject({ entries: [] })
+    fixture.folder.sources[0]!.discoverSkills = true
     fixture.rows('users')[0]!.role = 'user'
-    await expect(list({}, {} as never)).rejects.toThrow('Forbidden')
+    expect(await list({}, {} as never)).toMatchObject({
+      entries: [{ name: 'review' }],
+    })
     await expect(
       request.tools.read_file.execute!({ path: 'file' }, {} as never),
     ).rejects.toThrow('Forbidden')
@@ -263,6 +272,8 @@ test('skill notes do not interrupt tool execution, and listing rechecks live dis
       {} as never,
     ) as AsyncGenerator<unknown>
     await expect(shell.next()).rejects.toThrow('Forbidden')
+    fixture.rows('userSessions').splice(0)
+    await expect(list({}, {} as never)).rejects.toThrow('Skill access revoked')
   } finally {
     fixture.restore()
     await rm(root, { recursive: true, force: true })
@@ -452,6 +463,196 @@ test('agent presentation changes do not reformat previously introduced history',
     expect(JSON.stringify(second.messages)).not.toContain('User:')
   } finally {
     fixture.restore()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('non-admin members in a shared session can list and read all skill origins without gaining filesystem or toolkit MCP access', async () => {
+  const root = await createTempDirectory('shared-non-admin-skills-')
+  const projectRoot = path.join(root, 'project')
+  const homeRoot = path.join(root, 'home')
+  const toolkitRoot = path.join(root, 'toolkit')
+  const previousData = process.env.CHAT_SIDECAR_DATA_DIR
+  process.env.CHAT_SIDECAR_DATA_DIR = path.join(root, 'data')
+  const fixture = skillRequests(projectRoot)
+  try {
+    await writeSkill(projectRoot, 'Project review skill', 'Project body')
+    await mkdir(path.join(homeRoot, 'skills', 'rewrite'), { recursive: true })
+    await writeFile(
+      path.join(homeRoot, 'skills', 'rewrite', 'SKILL.md'),
+      '---\nname: rewrite\ndescription: Personal rewrite skill\n---\nPersonal body',
+    )
+    await mkdir(path.join(toolkitRoot, '.agents', 'skills', 'audit'), {
+      recursive: true,
+    })
+    await writeFile(
+      path.join(toolkitRoot, '.agents', 'toolkit.json'),
+      JSON.stringify({
+        name: 'Kit',
+        mcpServers: { main: { command: 'fixture-mcp' } },
+      }),
+    )
+    await writeFile(
+      path.join(toolkitRoot, '.agents', 'skills', 'audit', 'SKILL.md'),
+      '---\nname: audit\ndescription: Toolkit audit skill\n---\nToolkit body',
+    )
+
+    await fixture.db.patch('owner', { subject: 'owner' })
+    const snapshot = await inspectToolkit(toolkitRoot)
+    const toolkitId = await publish(fixture.ctx, {
+      subject: 'owner',
+      root: toolkitRoot,
+      revision: snapshot.revision,
+      manifest: JSON.stringify(snapshot.manifest),
+      connections: [
+        {
+          name: 'main',
+          command: 'fixture-mcp',
+          cwd: toolkitRoot,
+          url: '',
+          transport: 'stdio',
+        },
+      ],
+    })
+    const toolkitServer = fixture.rows('mcpServers')[0]!
+
+    fixture.agent.home = { path: homeRoot, revision: 1 }
+    fixture.agent.tools = [
+      'read_file',
+      'edit_files',
+      'shell',
+      'plan',
+      'skills',
+      'mcp_access',
+    ]
+    Object.assign(fixture.agent, { toolkitIds: [toolkitId] })
+    await fixture.db.insert('agentSkills', {
+      homeId: 'fixture-home',
+      ownerId: 'owner',
+      skillId: 'skill-1',
+      name: 'rewrite',
+      description: 'Personal rewrite skill',
+    })
+    await fixture.db.insert('users', { _id: 'member', role: 'user' })
+    await fixture.db.insert('userSessions', {
+      sessionId: 'session',
+      userId: 'member',
+      role: 'member',
+    })
+
+    // An earlier admin turn must not leak workspace notes or filesystem authority into the member's turn.
+    const adminTurn = (await fixture.nextTurn('Admin turn', 'owner'))!
+    expect(adminTurn.toolRuntime!.current.names).toContain('read_file')
+    expect(adminTurn.toolRuntime!.current.names).toContain('shell')
+
+    const memberTurn = (await fixture.nextTurn('Member turn', 'member'))!
+    expect(memberTurn.toolRuntime!.current.names).toEqual([
+      'list_skills',
+      'read_skill',
+    ])
+    expect(memberTurn.workspace?.agentHome).toBeUndefined()
+
+    const memberText = JSON.stringify(memberTurn.messages)
+    expect(memberText).toContain('rewrite@agent')
+    expect(memberText).toContain('review@project:root')
+    expect(memberText).toContain('audit@toolkit:kit')
+    expect(memberText).not.toContain('Linked source directories')
+    expect(memberText).not.toContain('Use `agent://`')
+
+    const listed = await memberTurn.tools.list_skills.execute!({}, {} as never)
+    expect(listed.entries.map((entry: { skill_id?: string }) => entry.skill_id).sort()).toEqual([
+      'audit@toolkit:kit',
+      'review@project:root',
+      'rewrite@agent',
+    ])
+
+    const read = (skill_id: string) =>
+      memberTurn.tools.read_skill.execute!(
+        { skill_id, offset: 0, length: 500 },
+        {} as never,
+      )
+    expect(await read('rewrite')).toMatchObject({
+      content: expect.stringContaining('Personal body'),
+    })
+    expect(await read('review@project:root')).toMatchObject({
+      content: expect.stringContaining('Project body'),
+      origin: 'project',
+    })
+    expect(await read('audit@toolkit:kit')).toMatchObject({
+      content: expect.stringContaining('Toolkit body'),
+      origin: 'toolkit',
+    })
+
+    // Host filesystem, shell, plan, and toolkit stdio MCP tools remain strictly admin-gated.
+    await expect(
+      filesystemToolContext(fixture.ctx, fixture.execution),
+    ).rejects.toThrow('Forbidden')
+    for (const blocked of ['read_file', 'write_file', 'edit_file', 'shell', 'write_plan']) {
+      await expect(
+        assertToolAccess(fixture.ctx, {
+          ...fixture.execution,
+          name: blocked,
+          manifest: memberTurn.toolRuntime!.current,
+        }),
+      ).rejects.toThrow('Forbidden')
+    }
+    await expect(
+      assertToolAccess(fixture.ctx, {
+        ...fixture.execution,
+        name: 'call_mcp_tool',
+        manifest: memberTurn.toolRuntime!.current,
+      }),
+    ).rejects.toThrow('Tool is no longer enabled')
+    expect(
+      await _getExecution(fixture.ctx, {
+        ...fixture.execution,
+        sessionId: 'session' as never,
+        agentId: 'agent' as never,
+        serverKey: String(toolkitServer.key),
+      }),
+    ).toBeNull()
+
+    // A toolkit change on disk is observed and invalidated on a non-admin turn.
+    await writeFile(
+      path.join(toolkitRoot, '.agents', 'toolkit.json'),
+      JSON.stringify({
+        name: 'Kit Modified',
+        mcpServers: { main: { command: 'fixture-mcp' } },
+      }),
+    )
+    const afterChange = (await fixture.nextTurn('After change', 'member'))!
+    const afterListed = await afterChange.tools.list_skills.execute!({}, {} as never)
+    expect(afterListed.entries.map((entry: { skill_id?: string }) => entry.skill_id).sort()).toEqual([
+      'review@project:root',
+      'rewrite@agent',
+    ])
+    expect((await fixture.db.get(toolkitId))?.status).toBe('changed')
+
+    // Revoking membership revokes list_skills, read_skill, and skill context writes.
+    const membership = fixture
+      .rows('userSessions')
+      .find((row) => row.userId === 'member')!
+    await fixture.db.delete(membership._id as never)
+    await expect(
+      afterChange.tools.list_skills.execute!({}, {} as never),
+    ).rejects.toThrow('Skill access revoked')
+    await expect(
+      afterChange.tools.read_skill.execute!(
+        { skill_id: 'rewrite@agent', offset: 0, length: 500 },
+        {} as never,
+      ),
+    ).rejects.toThrow('Skill access revoked')
+    expect(
+      await prepareSkillContext(fixture.ctx, {
+        ...fixture.execution,
+        fingerprint: 'revoked',
+        content: 'Should not write',
+      }),
+    ).toBe(false)
+  } finally {
+    fixture.restore()
+    if (previousData === undefined) delete process.env.CHAT_SIDECAR_DATA_DIR
+    else process.env.CHAT_SIDECAR_DATA_DIR = previousData
     await rm(root, { recursive: true, force: true })
   }
 })

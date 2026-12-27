@@ -1,5 +1,6 @@
 import { useElementHeight, useKeyboardViewport } from '@/hooks'
 import type { useChatStatus, useWorkspaceFileIndex } from '@/hooks/chat'
+import type { ComposerSkillIndex } from '@/hooks/chat/composer-skills'
 import { useActiveSession, useActiveSessionId, useAgentPrompts, useAvatarSize, useChatWidth, useIsAdmin, useLinkedAgents, useSendCooldownUntil, useSessionApprovalMode, useSessionMode, useSettings, useStreamAwaitingAnswer, useStreamAwaitingApproval, useStreamRawStatus, useTypingIndicator, useUnseenTailActivity } from '@/hooks/chat'
 import { useAnswerReview } from '@/hooks/chat/answer-review'
 import { useApprovalReview } from '@/hooks/chat/approval-review'
@@ -70,6 +71,7 @@ type ChatSessionViewProps = {
   onDeleteError: (error: Error) => void
   onDismissError: () => void
   fileIndex: ReturnType<typeof useWorkspaceFileIndex>
+  skillIndex?: ComposerSkillIndex
 }
 
 export function ChatSessionView({
@@ -90,6 +92,7 @@ export function ChatSessionView({
   onDeleteError,
   onDismissError,
   fileIndex,
+  skillIndex,
 }: ChatSessionViewProps) {
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const session = useActiveSession()
@@ -576,6 +579,7 @@ export function ChatSessionView({
                   inputRef={composerRef}
                   focusOnMount={focusComposerOnMount ?? false}
                   fileIndex={fileIndex}
+                  skillIndex={skillIndex}
                   passiveSend={passiveSend}
                   sendDisabled={sendDisabled}
                   fileDropDisabled={isEditing || showInteractionPicker}

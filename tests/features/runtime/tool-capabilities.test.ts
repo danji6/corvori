@@ -144,7 +144,7 @@ test('skill tools require a readable catalog entry', () => {
     resolveToolManifest(
       input(['skills'], { invoker: { role: 'user' } as never }),
     ).names,
-  ).toEqual([])
+  ).toEqual(['list_skills', 'read_skill'])
 })
 
 test('explicit direct tools remain independent and cannot shadow capability keys or disabled built-ins', () => {
@@ -197,14 +197,18 @@ test('subagent and filesystem requirements narrow selected groups', () => {
   for (const name of [
     'read_file',
     'write_file',
+    'edit_file',
     'shell',
-    'list_skills',
-    'read_skill',
     'write_plan',
+    'edit_plan',
     'mcp_protocol',
+    'search_mcp_tools',
+    'call_mcp_tool',
   ]) {
     expect(user.names).not.toContain(name)
   }
+  expect(user.names).toContain('list_skills')
+  expect(user.names).toContain('read_skill')
 })
 
 test('snapshot capture reuses the frozen manifest until reset', () => {
