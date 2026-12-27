@@ -43,7 +43,7 @@ export function userShellEnvironment(roots?: ShellEnvironment): NodeJS.ProcessEn
     env.PATHEXT ??= '.COM;.EXE;.BAT;.CMD'
     if (env.SystemRoot) env.ComSpec ??= join(env.SystemRoot, 'System32/cmd.exe')
   }
-  return {
+  const environment = {
     ...env,
     HOME: homedir(),
     ...roots,
@@ -51,4 +51,8 @@ export function userShellEnvironment(roots?: ShellEnvironment): NodeJS.ProcessEn
     GIT_PAGER: 'cat',
     GIT_TERMINAL_PROMPT: '0',
   }
+  // node-pty serializes unset entries as the literal string "undefined".
+  return Object.fromEntries(
+    Object.entries(environment).filter(([, value]) => value !== undefined),
+  )
 }

@@ -1,10 +1,18 @@
 import { safeValidateTypes } from '@ai-sdk/provider-utils'
+import type { Id } from '@cv/convex/_generated/dataModel'
+import type { ActionCtx } from '@cv/convex/_generated/server'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { exactShellKey, hostSessionGrant, type ShellHostReview } from '@cv/convex/lib/tool/shellHostApproval'
+import type { AgentWithHome } from '@cv/convex/model/skills/homes'
+import { resolvePersonalWorkspace } from '@cv/convex/model/skills/runtime'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
+import { guardFilesystemTool } from '@cv/convex/model/tool/filesystemGuard'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { rankShellDenials, type ShellDenial } from '@cv/core/shell/diagnostics'
+import { managedHomePath } from '@cv/core/skills/home-path'
+import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
+import type { ToolSet } from 'ai'
 import { expect, spyOn, test } from 'bun:test'
 
 const shell = '/bin/bash'
@@ -127,6 +135,9 @@ function mockSidecar(selectedShell: string, launches: Launch[]) {
       return Response.json({ ready: true, cwd: '/fixture', sensitivePaths: [] })
     }
     const body = JSON.parse(String(init?.body))
+    if (path === '/agent-files/status') {
+      return Response.json({ exists: true, path: `/data/${body.path}` })
+    }
     launches.push({ path, body })
     if (path === '/shell/host/review') {
       return Response.json({ cwd: '/fixture', shell: selectedShell, key: 'host-review' })
@@ -202,6 +213,66 @@ const execution = {
   messages: [],
   context: undefined as never,
 }
+
+async function managedHomeShell(agent: AgentWithHome) {
+  const reviews = new Map<string, ShellHostReview>()
+  const ctx = { runQuery: async () => ({ agent }) } as unknown as ActionCtx
+  const context = {
+    ...workspace,
+    workspace: await resolvePersonalWorkspace(agent, workspace.workspace),
+    shellHostReviews: reviews,
+    pathPolicy: async () => ({
+      manuallyApproved: true,
+      shellHostReview: reviews.get(execution.toolCallId),
+    }),
+    claimHostShell: async () => true,
+  }
+  return guardFilesystemTool(
+    SHELL_TOOL_NAME,
+    await createShellTool(context) as ToolSet[string],
+    context,
+    { ctx, execution: { streamId: 'stream' as Id<'streams'>, generation: 1 } },
+  )
+}
+
+test('host review accepts a managed home and rechecks it before launch', async () => {
+  const launches: Launch[] = []
+  const fetch = mockSidecar(shell, launches)
+  const agent = {
+    _id: 'agent',
+    ownerId: 'owner',
+    homeId: 'home',
+    home: {
+      originAgentId: 'origin',
+      path: managedHomePath('owner', 'origin'),
+      revision: 2,
+    },
+  } as AgentWithHome
+  try {
+    const tool = await managedHomeShell(agent)
+    const input = { ...request('pwd'), wait: 0 }
+    if (typeof tool.needsApproval !== 'function') throw new Error('Missing approval gate')
+    expect(await tool.needsApproval(input, execution)).toBe(true)
+    const execute = () =>
+      Array.fromAsync(tool.execute!(input, execution) as AsyncIterable<unknown>)
+
+    const home = agent.home!
+    agent.home = { ...home, revision: home.revision + 1 }
+    await expect(execute()).rejects.toThrow('personal folder')
+    agent.home = { ...home, path: 'moved' }
+    await expect(execute()).rejects.toThrow('personal folder')
+    agent.home = null
+    await expect(execute()).rejects.toThrow('personal folder')
+    agent.home = home
+    await execute()
+    expect(launches.map(({ path }) => path)).toEqual([
+      '/shell/host/review',
+      '/shell/start',
+    ])
+  } finally {
+    fetch.mockRestore()
+  }
+})
 
 test('a new host request needs explicit approval even with full access or saved grants', async () => {
   const launches: Launch[] = []

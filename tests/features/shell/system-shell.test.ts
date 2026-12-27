@@ -1,4 +1,5 @@
 /// <reference types="bun-types" />
+import { userShellEnvironment } from '@cv/sidecar/shell/environment'
 import { shellInvocation } from '@cv/sidecar/shell/system-shell'
 import { describe, expect, test } from 'bun:test'
 
@@ -6,6 +7,23 @@ import { describe, expect, test } from 'bun:test'
 const POSIX = '/usr/bin/bash'
 const POWERSHELL = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
 const CMD = 'C:\\Windows\\System32\\cmd.exe'
+
+test('shell jobs omit unset variables before PTY serialization', () => {
+  const cache = process.env.XDG_CACHE_HOME
+  try {
+    delete process.env.XDG_CACHE_HOME
+    const env = userShellEnvironment({ AGENT_DIR: undefined, SESSION_DIR: '/session' })
+    expect(Object.keys(env)).not.toContain('XDG_CACHE_HOME')
+    expect(Object.keys(env)).not.toContain('AGENT_DIR')
+    expect(env.SESSION_DIR).toBe('/session')
+
+    process.env.XDG_CACHE_HOME = '/cache'
+    expect(userShellEnvironment().XDG_CACHE_HOME).toBe('/cache')
+  } finally {
+    if (cache === undefined) delete process.env.XDG_CACHE_HOME
+    else process.env.XDG_CACHE_HOME = cache
+  }
+})
 
 describe('shellInvocation', () => {
   test('picks the invocation style from the program name', () => {

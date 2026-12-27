@@ -1,4 +1,5 @@
 import { requestsHostShell } from '@cv/core/shell/access-request'
+import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
@@ -7,6 +8,7 @@ import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { WorkspaceToolContext } from './context'
+import type { filesystemToolContext } from './filesystemContext'
 
 type FilesystemExecution = {
   ctx?: ActionCtx
@@ -21,6 +23,27 @@ const FILESYSTEM_TOOLS = new Set([
   ToolNames.SHELL_OUTPUT_TOOL_NAME,
   ToolNames.KILL_SHELL_TOOL_NAME,
 ])
+
+async function assertWorkspaceUnchanged(
+  bound: WorkspaceToolContext['workspace'],
+  live: Awaited<ReturnType<typeof filesystemToolContext>>,
+  hostRequest: boolean,
+) {
+  const checkRevision = hostRequest || bound?.folderId
+  const projectChanged = live.workspace?.folderId !== bound?.folderId
+    || (checkRevision && live.workspace?.revision !== bound?.revision)
+  if (projectChanged) {
+    throw new ToolError('The workspace changed. Retry with the current workspace.')
+  }
+  if (!bound?.agentHome) return
+
+  // Managed homes are stored relative to sidecar data, but tools bind absolute paths.
+  const { resolvePersonalWorkspace } = await import('../skills/runtime')
+  const current = await resolvePersonalWorkspace(live.agent)
+  if (stableStringify(bound.agentHome) !== stableStringify(current?.agentHome)) {
+    throw new ToolError('The personal folder changed or is no longer available.')
+  }
+}
 
 /** Keeps tools on the wire while rejecting calls without current filesystem access. */
 export function guardFilesystemTool(
@@ -39,23 +62,8 @@ export function guardFilesystemTool(
       )
       const pathApproved = toolCallId && workspace?.pathApprovedCalls?.has(toolCallId)
       const hostRequest = name === ToolNames.SHELL_TOOL_NAME && requestsHostShell(input)
-      const bound = workspace?.workspace
-
-      if ((pathApproved || hostRequest) && bound?.agentHome) {
-        const home = bound.agentHome
-        const homeChanged = home.path !== live.agent.home?.path
-          || home.revision !== live.agent.home?.revision
-        if (homeChanged) {
-          throw new ToolError('The personal folder changed after path approval')
-        }
-      }
       if (pathApproved || hostRequest) {
-        const projectChanged = live.workspace?.folderId !== bound?.folderId
-          || ((hostRequest || bound?.folderId)
-            && live.workspace?.revision !== bound?.revision)
-        if (projectChanged) {
-          throw new ToolError('The workspace changed after approval')
-        }
+        await assertWorkspaceUnchanged(workspace?.workspace, live, hostRequest)
       }
     }
     if (!workspace?.workspace) {
