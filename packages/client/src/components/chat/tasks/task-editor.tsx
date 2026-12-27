@@ -1,18 +1,13 @@
 import { PromptContentEditor } from '@/components/chat/prompts/prompt-content-editor'
-import {
-  AgentCombobox,
-  AgentItemLabel,
-} from '@/components/chat/sessions/agent-combobox'
+import { AgentCombobox, AgentItemLabel } from '@/components/chat/sessions/agent-combobox'
 import { FolderPicker } from '@/components/chat/sessions/folder-picker'
 import { Combobox } from '@/components/ui/combobox'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { RippleButton } from '@/components/ui/ripple-button'
+import { SettingsAlert } from '@/components/ui/settings-alert'
 import { usePromptDraft } from '@/hooks/chat/prompt-draft'
-import {
-  type TaskModelSettings,
-  useTaskModelSelection,
-} from '@/hooks/chat/tasks'
+import { type TaskModelSettings, useTaskModelSelection } from '@/hooks/chat/tasks'
 import { useIsAdmin } from '@/hooks/chat/tools'
 import { taskDraftKey } from '@/lib/chat/editor-draft-store'
 import { extractErrorMessage } from '@/lib/errors'
@@ -31,7 +26,7 @@ import { useLocation } from 'wouter'
 
 import { TaskApprovalFields } from './task-approval-fields'
 import { TaskModelFields } from './task-model-fields'
-import { RecurrenceEditor, defaultSchedule } from './task-recurrence'
+import { defaultSchedule, RecurrenceEditor } from './task-recurrence'
 import { fieldStyle } from './task-schedule-fields'
 
 const emptyApprovals: TaskApprovals = { shell: [], paths: [] }
@@ -133,14 +128,13 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
   const approvalsReady = !needsApprovalReview && (!hasGrants || isAdmin)
   const promptLength = content.trim().length
   const promptTooLong = promptLength > MAX_TASK_PROMPT_CHARS
-  const canSave =
-    !busy &&
-    promptLength > 0 &&
-    !promptTooLong &&
-    selectedAgent !== undefined &&
-    modelSelection.isComplete &&
-    workspaceReady &&
-    approvalsReady
+  const canSave = !busy
+    && promptLength > 0
+    && !promptTooLong
+    && selectedAgent !== undefined
+    && modelSelection.isComplete
+    && workspaceReady
+    && approvalsReady
 
   function resetGrants(patch?: Partial<TaskFormValues['target']>) {
     setValue(
@@ -187,15 +181,15 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
   async function submit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSave) return
-    const prompt =
-      content === storedPromptBaseline.current ? initial.content : content
+    const prompt = content === storedPromptBaseline.current ? initial.content : content
     setBusy(true)
     setFailure('')
     try {
       const id = await save({
         taskId: task?._id,
-        reviewedWorkspaceKey:
-          hasGrants && folderId ? (reviewedKey ?? undefined) : undefined,
+        reviewedWorkspaceKey: hasGrants && folderId
+          ? (reviewedKey ?? undefined)
+          : undefined,
         definition: {
           folderId: folderId ?? undefined,
           approvals: hasGrants ? grants : undefined,
@@ -219,19 +213,19 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
   }
 
   return (
-    <form onSubmit={submit} className="mx-auto grid w-full max-w-xl gap-5">
-      <h1 className="text-2xl font-semibold">
+    <form onSubmit={submit} className='mx-auto grid w-full max-w-xl gap-5'>
+      <h1 className='text-2xl font-semibold'>
         {task ? 'Edit task' : 'New task'}
       </h1>
-      <div className="grid gap-5" inert={busy}>
+      <div className='grid gap-5' inert={busy}>
         <label className={fieldStyle}>
           <span>
-            Title <span className="text-muted-foreground">(optional)</span>
+            Title <span className='text-muted-foreground'>(optional)</span>
           </span>
           <Input
             {...register('title')}
             maxLength={200}
-            placeholder="e.g. Check mails"
+            placeholder='e.g. Check mails'
           />
         </label>
         <div className={fieldStyle}>
@@ -244,8 +238,8 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
             trigger={
               <Combobox.Trigger
                 id={agentFieldId}
-                aria-required="true"
-                className="h-11 max-w-xs"
+                aria-required='true'
+                className='h-11 max-w-xs'
               >
                 <Combobox.DisplayValue>
                   <AgentItemLabel agent={selectedAgent} />
@@ -264,8 +258,8 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
           <div className={fieldStyle}>
             <p>Administrator access is required to keep automatic approvals.</p>
             <RippleButton
-              type="button"
-              variant="surface"
+              type='button'
+              variant='surface'
               onClick={() => resetGrants()}
             >
               Remove automatic approvals
@@ -283,14 +277,14 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
               storedPromptBaseline.current = markdown
               draft.onBaseline(markdown)
             }}
-            fullscreenId="task-prompt"
+            fullscreenId='task-prompt'
             labelledBy={promptLabelId}
             required
-            placeholder="What should the agent do?"
-            className="h-48"
+            placeholder='What should the agent do?'
+            className='h-48'
           />
           {promptTooLong && (
-            <p role="status" className="text-destructive">
+            <p role='status' className='text-destructive'>
               Enter a prompt of up to 16,000 characters.
             </p>
           )}
@@ -300,12 +294,12 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
           <FolderPicker
             value={folderId ?? undefined}
             onChange={changeWorkspace}
-            label="Workspace"
-            rootLabel="No workspace"
+            label='Workspace'
+            rootLabel='No workspace'
             workspaceOnly
           />
           {folderId && folder !== undefined && !folder?.workspace && (
-            <p role="status">Choose an available project workspace.</p>
+            <p role='status'>Choose an available project workspace.</p>
           )}
         </div>
         {isAdmin && workspaceReady && (
@@ -323,22 +317,22 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
         />
       </div>
       {failure && (
-        <p role="alert" className="text-destructive">
+        <SettingsAlert inline role='alert'>
           {failure}
-        </p>
+        </SettingsAlert>
       )}
-      <div className="flex justify-end gap-2">
+      <div className='flex justify-end gap-2'>
         <ConfirmDialog
           disabled={!isDirty}
-          variant="destructive"
-          title="Discard changes?"
-          description="You have unsaved changes that will be lost."
-          confirmText="Discard"
-          cancelText="Keep editing"
+          variant='destructive'
+          title='Discard changes?'
+          description='You have unsaved changes that will be lost.'
+          confirmText='Discard'
+          cancelText='Keep editing'
           onConfirm={close}
         >
           <RippleButton
-            variant="surface"
+            variant='surface'
             disabled={busy}
             onClick={(event) => {
               if (isDirty) event.preventDefault()
@@ -348,7 +342,7 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
             Cancel
           </RippleButton>
         </ConfirmDialog>
-        <RippleButton type="submit" disabled={!canSave}>
+        <RippleButton type='submit' disabled={!canSave}>
           {busy ? 'Saving…' : 'Save task'}
         </RippleButton>
       </div>

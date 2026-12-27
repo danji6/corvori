@@ -1,22 +1,17 @@
-import {
-  ConfirmDialog,
-  DropdownMenu,
-  RippleButton,
-  SearchInput,
-} from '@/components/ui'
+import { ConfirmDialog, DropdownMenu, RippleButton, SearchInput, SettingsAlert } from '@/components/ui'
+import { ListFilterIcon } from '@/components/ui/icons'
 import { useHomeOperation, useSkillToggle } from '@/hooks/chat/skills'
 import { useIsAdmin } from '@/hooks/chat/tools'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { usePaginatedQuery } from 'convex/react'
-import { ListFilterIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { LibraryDeletionDialog } from './library-deletion-dialog'
 import { FileOperationStatus } from './operation-status'
 import { SkillImport } from './skill-import'
-import { SkillList } from './skill-list'
 import type { SkillListItem } from './skill-list'
+import { SkillList } from './skill-list'
 import { SkillVerification } from './skill-verification'
 
 type AssignmentFilter = 'all' | 'added' | 'not-added'
@@ -33,17 +28,17 @@ export function SkillLibrary({ agentId }: { agentId?: Id<'agents'> }) {
     api.skills.list,
     admin
       ? {
-          search,
-          agentId,
-          assignment: assignment === 'all' ? undefined : assignment,
-        }
+        search,
+        agentId,
+        assignment: assignment === 'all' ? undefined : assignment,
+      }
       : 'skip',
     { initialNumItems: 20 },
   )
 
   if (!admin) {
     return (
-      <p className="text-muted-foreground p-4 text-sm">
+      <p className='text-muted-foreground p-4 text-sm'>
         Personal files and skills are available to administrators.
       </p>
     )
@@ -69,42 +64,39 @@ export function SkillLibrary({ agentId }: { agentId?: Id<'agents'> }) {
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden p-4">
-      <div className="shrink-0 space-y-4">
+    <div className='flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden p-4'>
+      <div className='shrink-0 space-y-4'>
         {!agentId && <SkillImport operation={operation} />}
         {agentId && home && home.members.length > 1 && (
-          <p className="text-muted-foreground text-sm">
-            This folder and its skills are shared with{' '}
-            {home.members
+          <p className='text-muted-foreground text-sm'>
+            This folder and its skills are shared with {home.members
               .filter((member) => member.id !== agentId)
               .map((member) => member.name)
               .join(', ')}
             . Changes affect every agent using it.
           </p>
         )}
-        <div className="flex items-center gap-2">
+        <div className='flex items-center gap-2'>
           <SearchInput
-            className="min-w-0 flex-1"
-            aria-label="Search skills"
-            placeholder="Search skills…"
+            className='min-w-0 flex-1'
+            aria-label='Search skills'
+            placeholder='Search skills…'
             value={search}
             onValueChange={setSearch}
           />
-          {agentId && (
-            <SkillFilter value={assignment} onValueChange={setAssignment} />
-          )}
+          {agentId && <SkillFilter value={assignment} onValueChange={setAssignment} />}
         </div>
         {!agentId && <SkillVerification disabled={operation.busy} />}
         <FileOperationStatus operation={operation} />
         {toggle.error && (
-          <p role="alert" className="text-destructive text-sm">
+          <SettingsAlert inline role='alert'>
             {toggle.error}
-          </p>
+          </SettingsAlert>
         )}
       </div>
       <SkillList
         key={JSON.stringify([search, assignment])}
-        className="max-h-none min-h-0 flex-1"
+        className='max-h-none min-h-0 flex-1'
         items={page.results}
         status={page.status}
         loadMore={page.loadMore}
@@ -112,14 +104,13 @@ export function SkillLibrary({ agentId }: { agentId?: Id<'agents'> }) {
         busy={operation.busy || toggle.saving}
         onAction={choose}
         onRemove={agentId ? setDeleting : undefined}
-        onToggle={
-          agentId
-            ? (item, enabled) => {
-                if (item.assignmentId)
-                  void toggle.setEnabled(item.assignmentId, enabled)
-              }
-            : undefined
-        }
+        onToggle={agentId
+          ? (item, enabled) => {
+            if (item.assignmentId) {
+              void toggle.setEnabled(item.assignmentId, enabled)
+            }
+          }
+          : undefined}
       />
       {!agentId && deleting && (
         <LibraryDeletionDialog
@@ -140,13 +131,11 @@ export function SkillLibrary({ agentId }: { agentId?: Id<'agents'> }) {
         open={!!agentId && !!deleting}
         onOpenChange={(open) => !open && setDeleting(undefined)}
         title={agentId ? 'Delete this agent’s skill?' : 'Delete library skill?'}
-        description={
-          agentId
-            ? 'Any edits the agent has done to this skill will be permanently lost.'
-            : 'This action cannot be undone.'
-        }
-        confirmText="Delete"
-        variant="destructive"
+        description={agentId
+          ? 'Any edits the agent has done to this skill will be permanently lost.'
+          : 'This action cannot be undone.'}
+        confirmText='Delete'
+        variant='destructive'
         onConfirm={confirmDelete}
       />
     </div>
@@ -165,25 +154,25 @@ function SkillFilter({ value, onValueChange }: SkillFilterProps) {
         render={
           <RippleButton
             variant={value === 'all' ? 'input' : 'secondary'}
-            className="shrink-0"
+            className='shrink-0'
           />
         }
       >
         <ListFilterIcon />
         Filter
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end">
+      <DropdownMenu.Content align='end'>
         <DropdownMenu.RadioGroup
           value={value}
           onValueChange={(next) => onValueChange(next as AssignmentFilter)}
         >
-          <DropdownMenu.RadioItem value="all" closeOnClick>
+          <DropdownMenu.RadioItem value='all' closeOnClick>
             All skills
           </DropdownMenu.RadioItem>
-          <DropdownMenu.RadioItem value="added" closeOnClick>
+          <DropdownMenu.RadioItem value='added' closeOnClick>
             Added
           </DropdownMenu.RadioItem>
-          <DropdownMenu.RadioItem value="not-added" closeOnClick>
+          <DropdownMenu.RadioItem value='not-added' closeOnClick>
             Not added
           </DropdownMenu.RadioItem>
         </DropdownMenu.RadioGroup>

@@ -1,4 +1,4 @@
-import { RippleButton, SearchInput } from '@/components/ui'
+import { RippleButton, SearchInput, SettingsAlert } from '@/components/ui'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { useDebouncedCallback } from '@/hooks/debounce'
 import { api } from '@cv/convex/_generated/api'
@@ -196,7 +196,11 @@ function SemanticMemoryResults({
   return (
     <MemoryResults draft={draft} items={items}>
       {run.status === 'error'
-        ? <p role='alert' className='text-destructive py-3 text-sm'>{run.message}</p>
+        ? (
+          <SettingsAlert inline role='alert' className='my-2'>
+            {run.message}
+          </SettingsAlert>
+        )
         : !items.length && (
           <MemoryStatus>
             {records ? 'No semantically similar memories.' : 'Searching by meaning…'}

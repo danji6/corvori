@@ -317,7 +317,11 @@ function ModelDialog(props: DialogProps) {
             {notice && <p className='text-muted-foreground text-sm'>{notice}</p>}
           </>
         )}
-        {problem && <p role='alert' className='text-destructive text-sm'>{problem}</p>}
+        {problem && (
+          <SettingsAlert inline role='alert'>
+            {problem}
+          </SettingsAlert>
+        )}
         <Dialog.Footer>
           <RippleButton type='button' variant='stealth' onClick={close}>
             {progress ? 'Close' : 'Cancel'}

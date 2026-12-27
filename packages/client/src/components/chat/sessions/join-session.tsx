@@ -1,5 +1,6 @@
-import { Dialog, Input, QuickTooltip, RippleButton } from '@/components/ui'
 import type { RippleButtonProps } from '@/components/ui'
+import { Dialog, Input, QuickTooltip, RippleButton, SettingsAlert } from '@/components/ui'
+import { LoaderCircleIcon as Loader2Icon, LogInIcon } from '@/components/ui/icons'
 import { useRedeemToken } from '@/hooks/chat/sharing'
 import { useHttpAction } from '@/hooks/http'
 import { joinAvatarUploadForm } from '@/lib/chat/avatar'
@@ -10,15 +11,10 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
-import { LoaderCircleIcon as Loader2Icon, LogInIcon } from '@/components/ui/icons'
 import { useRef, useState } from 'react'
 import { useLocation } from 'wouter'
 
-import {
-  type EditableSessionProfile,
-  type SessionProfileDraft,
-  SessionProfileFields,
-} from './session-profile-fields'
+import { type EditableSessionProfile, type SessionProfileDraft, SessionProfileFields } from './session-profile-fields'
 
 type JoinSessionButtonProps = RippleButtonProps & {
   collapsed?: boolean
@@ -36,8 +32,8 @@ export function JoinSessionButton({
     <RippleButton
       {...props}
       variant={collapsed ? 'stealth' : 'outline'}
-      size="icon"
-      aria-label="Join session"
+      size='icon'
+      aria-label='Join session'
       onClick={(e) => {
         onClick?.(e)
         setOpen(true)
@@ -53,11 +49,7 @@ export function JoinSessionButton({
 
   return (
     <>
-      {collapsed ? (
-        button
-      ) : (
-        <QuickTooltip text="Join Session">{button}</QuickTooltip>
-      )}
+      {collapsed ? button : <QuickTooltip text='Join Session'>{button}</QuickTooltip>}
       {open && <JoinSession onClose={() => setOpen(false)} />}
     </>
   )
@@ -86,10 +78,9 @@ function JoinSession({ onClose }: { onClose: () => void }) {
     ? undefined
     : (invite?.profile ?? submittedProfile)
 
-  const { call: uploadAndJoin } = useHttpAction<
-    FormData,
-    { sessionId: Id<'sessions'> }
-  >('/io/avatar/upload')
+  const { call: uploadAndJoin } = useHttpAction<FormData, { sessionId: Id<'sessions'> }>(
+    '/io/avatar/upload',
+  )
 
   async function submitJoin() {
     if (!invite || joining.current) return
@@ -143,12 +134,12 @@ function JoinSession({ onClose }: { onClose: () => void }) {
       <Dialog.Content showCloseButton={false}>
         <Dialog.Header>
           <Dialog.Title>Join a session</Dialog.Title>
-          <Dialog.Description className="text-muted-foreground">
+          <Dialog.Description className='text-muted-foreground'>
             Paste an invite token to join another user's session.
           </Dialog.Description>
         </Dialog.Header>
         <form
-          className="flex flex-col gap-4"
+          className='flex flex-col gap-4'
           onSubmit={(event) => {
             event.preventDefault()
             void submitJoin()
@@ -166,15 +157,15 @@ function JoinSession({ onClose }: { onClose: () => void }) {
               }
               setToken(value)
             }}
-            aria-label="Invite token"
-            placeholder="Invite token"
+            aria-label='Invite token'
+            placeholder='Invite token'
             disabled={isJoining}
-            size="sm"
-            className="font-mono text-xs"
+            size='sm'
+            className='font-mono text-xs'
           />
           {profile && (
-            <section aria-labelledby="join-as" className="flex flex-col gap-2">
-              <h3 id="join-as" className="text-sm font-medium">
+            <section aria-labelledby='join-as' className='flex flex-col gap-2'>
+              <h3 id='join-as' className='text-sm font-medium'>
                 Join as
               </h3>
               <SessionProfileFields
@@ -187,32 +178,34 @@ function JoinSession({ onClose }: { onClose: () => void }) {
             </section>
           )}
           {(problem || invite === null) && (
-            <p role="alert" className="text-destructive text-sm">
+            <SettingsAlert inline role='alert'>
               {problem ?? INVALID_INVITE}
-            </p>
+            </SettingsAlert>
           )}
           <Dialog.Footer>
             <RippleButton
-              type="button"
-              variant="surface"
+              type='button'
+              variant='surface'
               onClick={onClose}
               disabled={isJoining}
             >
               Cancel
             </RippleButton>
             <RippleButton
-              type="submit"
-              variant="primary"
+              type='submit'
+              variant='primary'
               aria-label={isJoining ? 'Joining session' : undefined}
               disabled={isJoining || !invite}
             >
-              {isJoining ? (
-                <Loader2Icon className="size-4 animate-spin" />
-              ) : invite?.isMember ? (
-                'Open session'
-              ) : (
-                'Join'
-              )}
+              {isJoining
+                ? <Loader2Icon className='size-4 animate-spin' />
+                : invite?.isMember
+                ? (
+                  'Open session'
+                )
+                : (
+                  'Join'
+                )}
             </RippleButton>
           </Dialog.Footer>
         </form>

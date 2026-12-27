@@ -1,14 +1,5 @@
-import {
-  RippleButton,
-  SettingsCollapsible,
-  SettingsSwitch,
-  TrashButton,
-} from '@/components/ui'
-import type {
-  ToolkitCardFeedback,
-  ToolkitCommand,
-  ToolkitView,
-} from '@/lib/chat/toolkits'
+import { RippleButton, SettingsCollapsible, SettingsSwitch, TrashButton } from '@/components/ui'
+import type { ToolkitCardFeedback, ToolkitCommand, ToolkitView } from '@/lib/chat/toolkits'
 
 import { ToolkitBindings } from './toolkit-bindings'
 import { ToolkitFeedback } from './toolkit-feedback'
@@ -41,45 +32,41 @@ export function ToolkitCard({
     <article aria-label={`${row.name} toolkit`}>
       <SettingsCollapsible
         label={row.name}
-        contentClassName="gap-3 pb-3"
+        contentClassName='gap-3 pb-3'
         actions={
           <>
-            <span className="text-muted-foreground rounded-full bg-black/10 px-4 py-2 text-xs whitespace-nowrap">
+            <span className='text-muted-foreground rounded-full bg-black/10 px-4 py-2 text-xs whitespace-nowrap'>
               {toolkitStatus(row)}
             </span>
             <TrashButton
               aria-label={`Remove ${row.name} link`}
-              title="Remove link"
+              title='Remove link'
               disabled={busy}
               onClick={() => onCommand('remove')}
             />
           </>
         }
       >
-        <p className="text-muted-foreground text-xs break-all">{row.root}</p>
-        {feedback?.remove && (
-          <ToolkitFeedback className="h-auto" feedback={feedback.remove} />
-        )}
-        <div className="flex flex-col items-start gap-1">
+        <p className='text-muted-foreground text-xs break-all'>{row.root}</p>
+        {feedback?.remove && <ToolkitFeedback feedback={feedback.remove} />}
+        <div className='flex flex-col items-start gap-2'>
           <RippleButton
-            variant="input"
-            size="sm"
+            variant='input'
+            size='sm'
             disabled={busy}
             onClick={() => onCommand('refresh')}
           >
             Refresh manifest
           </RippleButton>
           <ToolkitFeedback
-            feedback={
-              row.diagnostic
-                ? { message: row.diagnostic, error: row.status === 'missing' }
-                : feedback?.refresh
-            }
+            feedback={row.diagnostic
+              ? { message: row.diagnostic, error: row.status === 'missing' }
+              : feedback?.refresh}
           />
         </div>
         <ToolkitBindings toolkitId={row._id} ready={row.status === 'ready'} />
         <SettingsSwitch
-          label="Include skills"
+          label='Include skills'
           reserveActionSpace={false}
           checked={row.skillsEnabled}
           disabled={busy}
@@ -94,7 +81,7 @@ export function ToolkitCard({
           onChange={onSkills}
         />
         {row.cleanupPending > 0 && (
-          <p role="status" className="text-muted-foreground text-xs">
+          <p role='status' className='text-muted-foreground text-xs'>
             Cleaning up connections…
           </p>
         )}

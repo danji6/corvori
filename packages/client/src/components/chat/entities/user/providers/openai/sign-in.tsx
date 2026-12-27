@@ -1,4 +1,4 @@
-import { RippleButton, Spoiler } from '@/components/ui'
+import { RippleButton, SettingsAlert, Spoiler } from '@/components/ui'
 import { isDesktop } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -42,8 +42,9 @@ export function ChatGPTConnection({
         const next = await getStatus({ providerId: connectionId! })
         if (disposed) return
         setStatus(next)
-        if (next.status === 'connected' && pending.current)
+        if (next.status === 'connected' && pending.current) {
           await latest.current()
+        }
         pending.current = next.status === 'pending'
         timer = setTimeout(() => void poll(), pending.current ? 1500 : 5000)
       } catch {
@@ -103,44 +104,53 @@ export function ChatGPTConnection({
   }
 
   return (
-    <div className="flex flex-col gap-2 text-sm">
+    <div className='flex flex-col gap-2 text-sm'>
       <p>
-        {status?.status === 'connected' ? (
-          <>
-            Connected as{' '}
-            {status.email ? (
-              <Spoiler key={`${providerId}:${status.email}`} label="email">
-                {status.email}
-              </Spoiler>
-            ) : (
-              'ChatGPT account'
-            )}
-            <a
-              href="https://chatgpt.com/settings/usage"
-              target="_blank"
-              rel="noreferrer"
-              className="ml-2 font-semibold underline"
-            >
-              View usage
-            </a>
-          </>
-        ) : status?.status === 'pending' ? (
-          'Complete sign-in in your browser.'
-        ) : (
-          'Sign in to use your eligible ChatGPT subscription.'
-        )}
+        {status?.status === 'connected'
+          ? (
+            <>
+              Connected as {status.email
+                ? (
+                  <Spoiler key={`${providerId}:${status.email}`} label='email'>
+                    {status.email}
+                  </Spoiler>
+                )
+                : (
+                  'ChatGPT account'
+                )}
+              <a
+                href='https://chatgpt.com/settings/usage'
+                target='_blank'
+                rel='noreferrer'
+                className='ml-2 font-semibold underline'
+              >
+                View usage
+              </a>
+            </>
+          )
+          : status?.status === 'pending'
+          ? (
+            'Complete sign-in in your browser.'
+          )
+          : (
+            'Sign in to use your eligible ChatGPT subscription.'
+          )}
       </p>
       {status?.status === 'connected' && !status.planEnabled && (
-        <p role="alert">
+        <SettingsAlert inline variant='warning' role='alert'>
           Plan access was not granted. Reconnect and authorize plan usage.
-        </p>
+        </SettingsAlert>
       )}
-      {status?.message && <p role="alert">{status.message}</p>}
-      <div className="flex flex-wrap gap-2">
+      {status?.message && (
+        <SettingsAlert inline role='alert'>
+          {status.message}
+        </SettingsAlert>
+      )}
+      <div className='flex flex-wrap gap-2'>
         {status?.status !== 'connected' && (
           <RippleButton
-            size="sm"
-            variant="input"
+            size='sm'
+            variant='input'
             disabled={busy}
             onClick={() => void signIn()}
           >
@@ -149,23 +159,20 @@ export function ChatGPTConnection({
         )}
         {status?.status === 'pending' && (
           <RippleButton
-            size="sm"
-            variant="stealth"
+            size='sm'
+            variant='stealth'
             onClick={() =>
               void (
                 providerId ? cancel({ providerId }) : Promise.resolve()
-              ).then(() =>
-                setStatus({ status: 'disconnected', planEnabled: false }),
-              )
-            }
+              ).then(() => setStatus({ status: 'disconnected', planEnabled: false }))}
           >
             Cancel sign-in
           </RippleButton>
         )}
         {status?.status === 'connected' && (
           <RippleButton
-            size="sm"
-            variant="input"
+            size='sm'
+            variant='input'
             disabled={busy}
             onClick={() => void signOut()}
           >

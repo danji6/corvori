@@ -1,9 +1,7 @@
-import { RippleButton, SettingsCollapsible } from '@/components/ui'
+import { RippleButton, SettingsAlert, SettingsCollapsible } from '@/components/ui'
 import type { useToolkitBindings } from '@/hooks/chat/toolkit-bindings'
 
-type Server = NonNullable<
-  ReturnType<typeof useToolkitBindings>['servers']
->[number]
+type Server = NonNullable<ReturnType<typeof useToolkitBindings>['servers']>[number]
 type Props = { server: Server; disabled: boolean; onTest: () => void }
 
 function catalogStatus(server: Server) {
@@ -47,12 +45,9 @@ export function ToolkitConnection({ server, disabled, onTest }: Props) {
         </RippleButton>
       </div>
       {server.catalogError && (
-        <p
-          role='alert'
-          className='text-destructive ml-1.5 text-xs wrap-break-word'
-        >
+        <SettingsAlert inline role='alert'>
           Connection check failed. {server.catalogError}
-        </p>
+        </SettingsAlert>
       )}
       {server.catalogStartupStderr && (
         <SettingsCollapsible

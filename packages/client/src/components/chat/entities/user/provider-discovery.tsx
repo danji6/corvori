@@ -1,4 +1,4 @@
-import { Input, QuickTooltip, RippleButton } from '@/components/ui'
+import { Input, QuickTooltip, RippleButton, SettingsAlert } from '@/components/ui'
 import { RefreshCwIcon } from '@/components/ui/icons'
 import { networkChanged, providerInput } from '@/lib/provider-settings'
 import { generateId } from '@/lib/utils'
@@ -243,9 +243,9 @@ export function ProviderDiscovery({ provider, onChange }: Props) {
             </p>
           )}
           {failure && (
-            <p role='alert' className='text-destructive text-sm'>
+            <SettingsAlert inline role='alert'>
               {failure} Cached models are preserved.
-            </p>
+            </SettingsAlert>
           )}
           {hasChoices && filtered.length === 0 && (
             <p className='text-muted-foreground text-xs'>No matching models.</p>

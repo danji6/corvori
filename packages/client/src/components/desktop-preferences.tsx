@@ -1,5 +1,6 @@
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { RippleButton } from '@/components/ui/ripple-button'
+import { SettingsAlert } from '@/components/ui/settings-alert'
 import { SettingsCollapsible } from '@/components/ui/settings-collapsible'
 import { SettingsList } from '@/components/ui/settings-list'
 import { extractErrorMessage } from '@/lib/errors'
@@ -32,7 +33,8 @@ export function DesktopPreferences({
 }: DesktopPreferencesProps) {
   const actions = useDesktopPreferences(onUpdateCheck)
   const { info, errors, change } = actions
-  const loadError = actionError(errors.info)
+  const inline = variant !== 'default'
+  const loadError = blockError(errors.info, inline)
   if (!info) {
     return loadError ?? (
       <div className='flex justify-center py-6'>
@@ -78,8 +80,17 @@ export function DesktopPreferences({
         onOpen={actions.openFolder}
         className={variant === 'default' ? 'mx-auto mt-1 w-[calc(100%-2rem)]' : undefined}
       />
-      {actionError(errors.folder)}
+      {blockError(errors.folder, inline)}
     </div>
+  )
+}
+
+function blockError(message: string | undefined, inline: boolean) {
+  if (!message) return null
+  return (
+    <SettingsAlert inline={inline} role='alert' className='mt-1'>
+      {message}
+    </SettingsAlert>
   )
 }
 

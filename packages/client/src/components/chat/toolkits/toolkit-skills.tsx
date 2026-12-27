@@ -1,7 +1,7 @@
-import { RippleButton, SettingsSwitch } from '@/components/ui'
+import { RippleButton, SettingsAlert, SettingsSwitch } from '@/components/ui'
 import { useToolkitSkills } from '@/hooks/chat/toolkit-skills'
-import { toolkitDisabledSkills } from '@/lib/chat/toolkits'
 import type { ToolkitCardFeedback, ToolkitView } from '@/lib/chat/toolkits'
+import { toolkitDisabledSkills } from '@/lib/chat/toolkits'
 
 import { ToolkitFeedback } from './toolkit-feedback'
 
@@ -22,25 +22,25 @@ export function ToolkitSkills({ row, busy, feedback, onChange }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className='flex flex-col gap-2'>
       <RippleButton
-        variant="input"
-        size="sm"
-        className="my-1"
+        variant='input'
+        size='sm'
+        className='my-1'
         disabled={loading || busy}
         onClick={() => void load()}
       >
         Preview skills
       </RippleButton>
       {error && (
-        <p role="alert" className="text-destructive text-sm">
+        <SettingsAlert inline role='alert'>
           {error}
-        </p>
+        </SettingsAlert>
       )}
       {page && (
         <>
           {page.entries.map((skill) => (
-            <div key={skill.path} className="flex flex-col gap-1">
+            <div key={skill.path} className='flex flex-col gap-1'>
               <SettingsSwitch
                 label={skill.name}
                 reserveActionSpace={false}
@@ -51,16 +51,16 @@ export function ToolkitSkills({ row, busy, feedback, onChange }: Props) {
               />
               <ToolkitFeedback feedback={feedback?.[`skill:${skill.name}`]} />
               {skill.error && (
-                <p role="alert" className="text-destructive text-xs">
+                <SettingsAlert inline role='alert'>
                   {skill.error}
-                </p>
+                </SettingsAlert>
               )}
             </div>
           ))}
           {page.nextOffset !== null && (
             <RippleButton
-              type="button"
-              size="sm"
+              type='button'
+              size='sm'
               disabled={loading || busy}
               onClick={() => void load(page.nextOffset!)}
             >

@@ -1,9 +1,6 @@
 import { McpResultContent } from '@/components/chat/messages/tools/mcp-result-content'
-import { Combobox, Input, RippleButton } from '@/components/ui'
-import type {
-  McpProtocolMethod,
-  McpProtocolRequest,
-} from '@cv/core/types/mcp-protocol'
+import { Combobox, Input, RippleButton, SettingsAlert } from '@/components/ui'
+import type { McpProtocolMethod, McpProtocolRequest } from '@cv/core/types/mcp-protocol'
 import type { McpResult } from '@cv/core/types/mcp-result'
 import { useState } from 'react'
 
@@ -54,10 +51,10 @@ export function McpProtocolBrowser({
   }
 
   return (
-    <div className="flex flex-col gap-2 p-2 text-xs">
-      <p className="text-muted-foreground">
-        Prompts and resources. Checks start an isolated temporary connection.
-        Save configuration changes first.
+    <div className='flex flex-col gap-2 p-2 text-xs'>
+      <p className='text-muted-foreground'>
+        Prompts and resources. Checks start an isolated temporary connection. Save
+        configuration changes first.
       </p>
       <MethodPicker method={method} onChange={setMethod} />
       {method === 'get_prompt' && (
@@ -78,23 +75,23 @@ export function McpProtocolBrowser({
           <Input
             value={uri}
             onValueChange={setUri}
-            placeholder="Enter a URI or expand a listed template"
+            placeholder='Enter a URI or expand a listed template'
           />
         </label>
       )}
       <RippleButton
-        type="button"
-        size="sm"
-        variant="input"
+        type='button'
+        size='sm'
+        variant='input'
         disabled={busy}
         onClick={request}
       >
         {busy ? 'Checking…' : 'Check server'}
       </RippleButton>
       {(error || parseError) && (
-        <p role="alert" className="text-destructive">
+        <SettingsAlert inline role='alert'>
           {parseError || error}
-        </p>
+        </SettingsAlert>
       )}
       {output && (
         <>
@@ -102,9 +99,9 @@ export function McpProtocolBrowser({
           <McpResultContent output={output} />
           {Array.isArray(output.result.messages) && onInsert && (
             <RippleButton
-              type="button"
-              size="sm"
-              variant="input"
+              type='button'
+              size='sm'
+              variant='input'
               onClick={() => onInsert(output)}
             >
               Insert prompt into message
@@ -117,7 +114,7 @@ export function McpProtocolBrowser({
           <summary>
             Initialization instructions and capabilities (server data)
           </summary>
-          <pre className="max-h-64 overflow-auto wrap-break-word whitespace-pre-wrap">
+          <pre className='max-h-64 overflow-auto wrap-break-word whitespace-pre-wrap'>
             {initialization}
           </pre>
         </details>
@@ -136,54 +133,53 @@ function Inventory({
   const [page, setPage] = useState(0)
   const result = output.result
 
-  const rows = (result.prompts ??
-    result.resources ??
-    result.resourceTemplates) as Record<string, unknown>[] | undefined
+  const rows = (result.prompts
+    ?? result.resources
+    ?? result.resourceTemplates) as Record<string, unknown>[] | undefined
   if (!Array.isArray(rows)) return null
 
   const current = Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1))
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className='flex flex-col gap-1'>
       <p>
         {rows.length} entries. Page {current + 1}.
       </p>
       {rows.slice(current * 25, (current + 1) * 25).map((row, index) => (
-        <div key={index} className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 wrap-break-word">
+        <div key={index} className='flex items-center gap-2'>
+          <span className='min-w-0 flex-1 wrap-break-word'>
             {String(row.name ?? row.uri ?? row.uriTemplate)}
           </span>
           <RippleButton
-            type="button"
-            size="sm"
-            variant="stealth"
+            type='button'
+            size='sm'
+            variant='stealth'
             onClick={() =>
               onSelect(
                 result.prompts
                   ? { method: 'get_prompt', name: String(row.name) }
                   : {
-                      method: 'read_resource',
-                      uri: String(row.uri ?? row.uriTemplate),
-                    },
-              )
-            }
+                    method: 'read_resource',
+                    uri: String(row.uri ?? row.uriTemplate),
+                  },
+              )}
           >
             Select
           </RippleButton>
         </div>
       ))}
-      <div className="flex gap-2">
+      <div className='flex gap-2'>
         <RippleButton
-          type="button"
-          size="sm"
+          type='button'
+          size='sm'
           disabled={current === 0}
           onClick={() => setPage(current - 1)}
         >
           Previous
         </RippleButton>
         <RippleButton
-          type="button"
-          size="sm"
+          type='button'
+          size='sm'
           disabled={(current + 1) * 25 >= rows.length}
           onClick={() => setPage(current + 1)}
         >
@@ -211,7 +207,7 @@ function MethodPicker({
   onChange: (method: McpProtocolMethod) => void
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className='flex flex-col gap-1'>
       <span>Operation</span>
       <Combobox
         value={method}
@@ -219,14 +215,12 @@ function MethodPicker({
         noDeselect
       >
         <Combobox.Trigger
-          aria-label="MCP protocol operation"
-          variant="input"
-          size="sm"
+          aria-label='MCP protocol operation'
+          variant='input'
+          size='sm'
         >
           <Combobox.DisplayValue>
-            {() =>
-              OPERATIONS.find((operation) => operation.value === method)?.label
-            }
+            {() => OPERATIONS.find((operation) => operation.value === method)?.label}
           </Combobox.DisplayValue>
         </Combobox.Trigger>
         <Combobox.Content>

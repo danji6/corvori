@@ -18,37 +18,35 @@ export function ToolkitLink({ busy, feedback, onLink }: Props) {
 
   return (
     <>
-      <div className="flex flex-wrap items-start gap-2">
+      <div className='flex flex-wrap items-center gap-2'>
         <Input
-          className="min-w-48 flex-1"
-          aria-label="Toolkit directory"
-          placeholder="Toolkit directory"
+          className='min-w-48 flex-1'
+          aria-label='Toolkit directory'
+          placeholder='Toolkit directory'
           value={root}
           onValueChange={setRoot}
         />
         <RippleButton
-          type="button"
-          variant="input"
+          type='button'
+          variant='input'
           disabled={busy}
           onClick={() => setBrowsing(true)}
         >
           Browse
         </RippleButton>
-        <div className="flex max-w-sm flex-col items-start gap-1">
-          <RippleButton
-            type="button"
-            disabled={busy || !root.trim()}
-            onClick={() => onLink(root.trim())}
-          >
-            Link
-          </RippleButton>
-          <ToolkitFeedback feedback={feedback} />
-        </div>
+        <RippleButton
+          type='button'
+          disabled={busy || !root.trim()}
+          onClick={() => onLink(root.trim())}
+        >
+          Link
+        </RippleButton>
+        <ToolkitFeedback className='basis-full' feedback={feedback} />
       </div>
       <WorkspacePickerDialog
         open={browsing}
         onOpenChange={setBrowsing}
-        title="Select a toolkit directory"
+        title='Select a toolkit directory'
         initialPath={root.trim()}
         onSelect={setRoot}
       />

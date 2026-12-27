@@ -129,9 +129,9 @@ export function ToolkitSelection({
           )}
         </div>
         {error && (
-          <p role='alert' className='text-destructive text-sm'>
+          <SettingsAlert inline role='alert'>
             {error}
-          </p>
+          </SettingsAlert>
         )}
       </div>
     </section>
