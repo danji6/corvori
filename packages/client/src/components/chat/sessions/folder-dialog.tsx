@@ -1,5 +1,6 @@
 import { DEFAULT_FOLDER_ICON, IconPicker } from '@/components/icon-picker'
 import { Dialog, Input, RippleButton } from '@/components/ui'
+import { ArrowUpIcon, PlusIcon, XIcon } from '@/components/ui/icons'
 import { LabeledCheckbox } from '@/components/ui/labeled-checkbox'
 import { useIsAdmin, useRecentWorkspaces } from '@/hooks/chat'
 import { toastError } from '@/lib/notifications'
@@ -8,7 +9,6 @@ import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { useAction, useMutation, useQuery } from 'convex/react'
-import { ArrowUpIcon, PlusIcon, XIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { FolderPicker } from './folder-picker'
@@ -26,7 +26,9 @@ export function FolderDialog({
   onClose: () => void
 }) {
   const [name, setName] = useState(folder?.name ?? '')
-  const [parentId, setParentId] = useState<string | null>(folder?.parentId ?? parent?._id ?? null) // prettier-ignore
+  const [parentId, setParentId] = useState<string | null>(
+    folder?.parentId ?? parent?._id ?? null,
+  ) // prettier-ignore
   const [icon, setIcon] = useState(folder?.icon)
   const [sources, setSources] = useState<Source[]>(folder?.sources ?? [])
   const [busy, setBusy] = useState(false)
@@ -56,8 +58,8 @@ export function FolderDialog({
         })
       } else {
         if (
-          !folder.parentId &&
-          JSON.stringify(sources) !== JSON.stringify(folder.sources)
+          !folder.parentId
+          && JSON.stringify(sources) !== JSON.stringify(folder.sources)
         ) {
           await change({
             command: { kind: 'update-sources', folderId: folder._id, sources },
@@ -74,7 +76,7 @@ export function FolderDialog({
   }
 
   function addSource(path: string) {
-    if (!sources.some((source) => source.path === path))
+    if (!sources.some((source) => source.path === path)) {
       setSources((current) => [
         ...current,
         {
@@ -84,6 +86,7 @@ export function FolderDialog({
           label: path.split('/').filter(Boolean).at(-1) ?? path,
         },
       ])
+    }
     remember(path)
     setBrowsing(false)
   }
@@ -95,14 +98,14 @@ export function FolderDialog({
           <Dialog.Header>
             <Dialog.Title>{folder ? 'Edit folder' : 'New folder'}</Dialog.Title>
           </Dialog.Header>
-          <div className="flex flex-col gap-5 py-4">
-            <div className="flex items-center gap-2">
+          <div className='flex flex-col gap-5 py-4'>
+            <div className='flex items-center gap-2'>
               <IconPicker value={icon ?? DEFAULT_FOLDER_ICON} onValueChange={setIcon} />
               <Input
                 disabled={busy}
                 autoFocus
-                aria-label="Folder name"
-                placeholder="Folder name"
+                aria-label='Folder name'
+                placeholder='Folder name'
                 value={name}
                 maxLength={80}
                 onValueChange={setName}
@@ -112,123 +115,111 @@ export function FolderDialog({
               />
             </div>
             {!folder && (
-              <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium">Parent folder</span>
+              <div className='flex flex-col gap-2'>
+                <span className='text-sm font-medium'>Parent folder</span>
                 <FolderPicker
                   value={parentId}
                   onChange={setParentId}
                   disabled={busy}
-                  rootLabel="Top level"
-                  label="Parent folder"
+                  rootLabel='Top level'
+                  label='Parent folder'
                 />
               </div>
             )}
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium">
+            <div className='flex flex-col gap-2'>
+              <span className='text-sm font-medium'>
                 Filesystem access{' '}
-                <span className="text-muted-foreground font-normal">
+                <span className='text-muted-foreground font-normal'>
                   (optional)
                 </span>
               </span>
               {parentId && (
-                <p className="text-muted-foreground text-xs">
+                <p className='text-muted-foreground text-xs'>
                   Inherited from{' '}
-                  {inherited?.workspace?.label ?? 'the parent folder'}. Edit
-                  sources on the top-level folder.
+                  {inherited?.workspace?.label ?? 'the parent folder'}. Edit sources on
+                  the top-level folder.
                 </p>
               )}
-              <div className="flex flex-col gap-2 rounded-xl border p-3">
+              <div className='flex flex-col gap-2 rounded-xl border px-4 py-3'>
                 {displayedSources.map((source, index) => (
                   <div
                     key={source.id}
-                    className="flex items-center gap-4 text-sm"
+                    className='flex flex-wrap items-center gap-x-2 gap-y-3 text-sm'
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate">{source.label}</span>
-                        {index === 0 && (
-                          <span className="bg-muted shrink-0 rounded px-1.5 text-xs">
-                            Primary
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        className="text-muted-foreground truncate text-xs"
-                        title={source.path}
-                      >
-                        {source.path}
-                      </div>
-                    </div>
-                    <LabeledCheckbox
-                      checked={source.discoverToolkits === true}
-                      disabled={!canEditSources || busy}
-                      size="xs"
-                      className="shrink-0 gap-1.5 text-[0.625rem]"
-                      labelClassName="min-w-max whitespace-nowrap"
-                      onCheckedChange={(discoverToolkits) =>
-                        setSources((current) =>
-                          current.map((item) =>
-                            item.id === source.id
-                              ? { ...item, discoverToolkits }
-                              : item,
-                          ),
-                        )
-                      }
-                    >
-                      Discover tools
-                    </LabeledCheckbox>
-                    <LabeledCheckbox
-                      size="xs"
-                      className="ml-auto shrink-0 gap-1.5 text-[0.625rem]"
-                      labelClassName="min-w-max whitespace-nowrap"
-                      disabled={!canEditSources || busy}
-                      checked={source.discoverSkills !== false}
-                      onCheckedChange={(discoverSkills) =>
-                        setSources((current) =>
-                          current.map((item) =>
-                            item.id === source.id
-                              ? { ...item, discoverSkills }
-                              : item,
-                          ),
-                        )
-                      }
-                    >
-                      Allow <code>.agents/skills</code>
-                    </LabeledCheckbox>
+                    <SourcePath path={source.path} />
+                    {index === 0 && (
+                      <span className='bg-muted rounded text-muted-foreground mr-4 shrink-0 px-1.5 text-xs font-semibold'>
+                        Primary
+                      </span>
+                    )}
                     {canEditSources && index > 0 && (
                       <RippleButton
-                        size="icon"
-                        variant="stealth"
+                        size='icon'
+                        variant='stealth'
                         aria-label={`Make ${source.label} primary`}
                         disabled={busy}
                         onClick={() =>
                           setSources([
                             source,
                             ...sources.filter((s) => s.id !== source.id),
-                          ])
-                        }
+                          ])}
                       >
                         <ArrowUpIcon />
                       </RippleButton>
                     )}
                     {canEditSources && (
                       <RippleButton
-                        size="icon"
-                        variant="stealth"
+                        size='icon'
+                        variant='stealth'
                         aria-label={`Remove ${source.label}`}
                         disabled={busy}
                         onClick={() =>
-                          setSources(sources.filter((s) => s.id !== source.id))
-                        }
+                          setSources(sources.filter((s) => s.id !== source.id))}
                       >
                         <XIcon />
                       </RippleButton>
                     )}
+                    <div className='mb-2 flex basis-full flex-wrap gap-x-6 gap-y-2'>
+                      <LabeledCheckbox
+                        checked={source.discoverToolkits === true}
+                        disabled={!canEditSources || busy}
+                        size='xs'
+                        className='gap-1.5 text-[0.625rem]'
+                        labelClassName='min-w-max whitespace-nowrap'
+                        onCheckedChange={(discoverToolkits) =>
+                          setSources((current) =>
+                            current.map((item) =>
+                              item.id === source.id
+                                ? { ...item, discoverToolkits }
+                                : item
+                            )
+                          )}
+                      >
+                        Discover tools
+                      </LabeledCheckbox>
+                      <LabeledCheckbox
+                        size='xs'
+                        className='gap-1.5 text-[0.625rem]'
+                        labelClassName='min-w-max whitespace-nowrap'
+                        disabled={!canEditSources || busy}
+                        checked={source.discoverSkills !== false}
+                        onCheckedChange={(discoverSkills) =>
+                          setSources((current) =>
+                            current.map((item) =>
+                              item.id === source.id
+                                ? { ...item, discoverSkills }
+                                : item
+                            )
+                          )}
+                      >
+                        Allow <code>.agents/skills</code>
+                      </LabeledCheckbox>
+                    </div>
                   </div>
                 ))}
                 {canEditSources && (
                   <RippleButton
-                    variant="surface"
+                    variant='surface'
                     disabled={busy || sources.length >= 20}
                     onClick={() => setBrowsing(true)}
                   >
@@ -237,7 +228,7 @@ export function FolderDialog({
                   </RippleButton>
                 )}
                 {!displayedSources.length && (
-                  <p className="text-muted-foreground py-2 text-center text-xs">
+                  <p className='text-muted-foreground py-2 text-center text-xs'>
                     {parentId
                       ? 'The parent folder has no filesystem sources.'
                       : 'Allow access to directories listed here'}
@@ -247,11 +238,11 @@ export function FolderDialog({
             </div>
           </div>
           <Dialog.Footer>
-            <RippleButton variant="surface" disabled={busy} onClick={onClose}>
+            <RippleButton variant='surface' disabled={busy} onClick={onClose}>
               Cancel
             </RippleButton>
             <RippleButton
-              variant="primary"
+              variant='primary'
               disabled={busy || !name.trim()}
               onClick={() => void save()}
             >
@@ -267,5 +258,22 @@ export function FolderDialog({
         onSelect={addSource}
       />
     </>
+  )
+}
+
+function SourcePath({ path }: { path: string }) {
+  const trimmed = path.replace(/[\\/]+$/, '')
+  const separator = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  const split = Math.max(0, separator)
+
+  return (
+    <div className='flex min-w-0 flex-1' title={path}>
+      <span className='truncate'>
+        {path.slice(0, split)}
+      </span>
+      <span className='max-w-full shrink-0 wrap-anywhere'>
+        {path.slice(split)}
+      </span>
+    </div>
   )
 }
