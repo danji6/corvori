@@ -8,7 +8,6 @@ import { createSessionStore, type SessionStore } from '@/lib/chat/session-store'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
-import { parseSessionSearch } from '@cv/core/session-search/parse'
 import { usePaginatedQuery } from 'convex-helpers/react/cache/hooks'
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -301,8 +300,7 @@ function SessionGroupLoader({
   showHidden,
 }: SessionGroupLoaderProps) {
   const candidates = useFolderPage({ groupKey, search, showHidden })
-  const hasFilters = parseSessionSearch(search).clauses.length > 0
-  const matches = useSessionSearchPage(candidates, hasFilters)
+  const matches = useSessionSearchPage(candidates, search.length > 0)
   const initialSize = groupKey === 'search'
     ? PAGE_STEP
     : groupKey === 'recents'

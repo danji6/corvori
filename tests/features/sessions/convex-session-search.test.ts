@@ -133,7 +133,37 @@ test('Recents paginates across folders and pins in activity order for the viewer
   expect(String((await recents(null)).page[0]!._id)).toBe('unfiled')
 })
 
-test('combines title relevance with AND clauses and OR alternatives', async () => {
+test('title matches follow last activity across page boundaries', async () => {
+  const f = fixture()
+  f.add('resumed', [])
+  f.add('oldest', [])
+  f.add('unrelated', [])
+  f.tables.userSessions!.at(-1)!.title = 'Elsewhere'
+  f.add('newest', [])
+  f.tables.userSessions![0]!.lastMessageAt = 5
+
+  const page = (cursor: string | null) =>
+    list(f.ctx, { search: 'Fi', paginationOpts: { cursor, numItems: 2 } })
+  const first = await page(null)
+  const next = await page(first.continueCursor)
+  expect(first.page.map((item) => String(item._id))).toEqual(['resumed', 'newest'])
+  expect(next.page.map((item) => String(item._id))).toEqual(['oldest'])
+  expect(next.isDone).toBe(true)
+})
+
+test('title search supports case-insensitive final word prefixes', async () => {
+  const f = fixture()
+  f.add('match', [])
+  f.add('wrong-word', [])
+  f.tables.userSessions!.at(-1)!.title = 'Debug fix'
+  f.add('wrong-prefix', [])
+  f.tables.userSessions!.at(-1)!.title = 'Bug suffix'
+
+  const result = await f.search('BUG fi')
+  expect(result.page.map((item) => String(item._id))).toEqual(['match'])
+})
+
+test('combines title matching with AND clauses and OR alternatives', async () => {
   const f = fixture()
   f.add('match', ['alice', 'code'], 'design')
   f.add('missing-agent', ['alice'], 'project')
@@ -147,7 +177,6 @@ test('combines title relevance with AND clauses and OR alternatives', async () =
     'Bug agent:Missing,Alice agent:Explorer user:Jane folder:Project',
   )
   expect(result.page.map((item) => String(item._id))).toEqual(['match'])
-  expect(f.queries).toContain('userSessions:search_title')
   expect(result.page[0]!.folderPath).toBe('MyProject / Design')
 })
 

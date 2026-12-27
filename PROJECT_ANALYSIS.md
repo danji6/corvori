@@ -2274,7 +2274,8 @@ and reminder rows, which are no longer part of the agent document.
 
 There are two distinct search systems:
 
-- Session-list search over `userSessions.search_title`
+- Session-list search filters activity-ordered `userSessions` pages by title
+  before loading participants and folder details for matching rows.
 - In-session message search over `messageContents.search_contents`
 
 Message search indexes per-segment `searchText` generated from text parts and

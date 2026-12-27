@@ -10,7 +10,7 @@ import type { SessionMode } from '../../validators/sessionModes'
 import type { ListSessionsArgs } from '../../validators/sessions'
 import { type LiveProfile, type LiveSender, mergeAuthorProfile, readLiveProfile } from './authorProfiles'
 import { getAccess, getMember } from './memberships'
-import { type FolderTrailReader, sessionListQuery, sessionSearchMatcher } from './sessionSearch'
+import { type FolderTrailReader, sessionListQuery, sessionSearchMatcher, sessionTitleMatcher } from './sessionSearch'
 import { getApprovals, getApprovalState, getState } from './state'
 import type { SessionListItem, SessionParticipant, SidebarSessionItem } from './types'
 
@@ -84,14 +84,13 @@ export async function list(
   continueCursor: string
 }> {
   const { text, clauses } = parseSessionSearch(args.search ?? '')
-  const result = await sessionListQuery(ctx, args, text).paginate(
-    args.paginationOpts,
-  )
+  const result = await sessionListQuery(ctx, args).paginate(args.paginationOpts)
   const cache = createListPageCache(ctx)
+  const matchesTitle = sessionTitleMatcher(text)
   const matches = await sessionSearchMatcher(ctx, clauses, cache.folderTrail)
 
   const page = await Promise.all(
-    result.page.map(async (row) => {
+    result.page.filter(matchesTitle).map(async (row) => {
       const session = await ctx.db.get(row.sessionId)
       if (!session || session.parent) return null
       const item = await toListItem(

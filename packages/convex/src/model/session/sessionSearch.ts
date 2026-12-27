@@ -10,22 +10,12 @@ export type FolderTrailReader = (
   id: Id<'sessionFolders'>,
 ) => Promise<Doc<'sessionFolders'>[] | null>
 
-/** Selects title relevance, global activity, or the normal folder listing. */
+/** Pages searches and Recents by activity before applying search filters. */
 export function sessionListQuery(
   ctx: AuthQueryCtx,
   args: ListSessionsArgs,
-  text: string,
 ) {
   const rows = ctx.db.query('userSessions')
-  if (text) {
-    return rows.withSearchIndex('search_title', (q) => {
-      const base = q
-        .search('title', text)
-        .eq('userId', ctx.userId)
-        .eq('hidden', undefined)
-      return args.showHidden ? base : base.eq('userHidden', undefined)
-    })
-  }
   if (args.groupKey === 'recents' || args.search?.trim()) {
     if (args.showHidden) {
       return rows
@@ -59,6 +49,24 @@ export function sessionListQuery(
         .eq('groupKey', groupKey)
         .eq('userHidden', undefined))
     .order('desc')
+}
+
+function titleWords(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+}
+
+/** Match complete words and allow a prefix on the final word as users type. */
+export function sessionTitleMatcher(text: string) {
+  const terms = titleWords(text)
+  const prefix = terms.pop()
+
+  return (row: Doc<'userSessions'>) => {
+    if (!text) return true
+    if (!prefix || !row.title) return false
+    const words = titleWords(row.title)
+    return words.some((word) => word.startsWith(prefix))
+      && terms.every((term) => words.includes(term))
+  }
 }
 
 /** Resolves personal folder ancestry once per query, without storing search data. */
