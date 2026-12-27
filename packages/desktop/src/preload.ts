@@ -34,7 +34,7 @@ const api: DesktopBridge = {
       ipcRenderer.off('prompt', handler)
     }
   },
-  respondPrompt: (id, confirmed) =>
-    ipcRenderer.invoke('desktop', 'prompt:respond', id, confirmed),
+  respondPrompt: (id, response) =>
+    ipcRenderer.invoke('desktop', 'prompt:respond', id, response),
 }
 if (process.isMainFrame) contextBridge.exposeInMainWorld('corvori', api)

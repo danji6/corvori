@@ -15,10 +15,7 @@ export type ConfirmDialogAction = {
   disabled?: boolean
 }
 
-export type ConfirmDialogProps = Omit<
-  AlertDialogPrimitive.Popup.Props,
-  'children'
-> & {
+export type ConfirmDialogProps = Omit<AlertDialogPrimitive.Popup.Props, 'children'> & {
   variant?: ButtonProps['variant']
   title?: React.ReactNode
   description?: React.ReactNode
@@ -87,7 +84,8 @@ export function ConfirmDialog({
       {children && <AlertDialog.Trigger render={children} />}
       <AlertDialog.Content
         className={cn(
-          extraAction && 'data-[size=default]:sm:max-w-md',
+          extraAction
+            && '@container w-[calc(100%-2rem)] data-[size=default]:max-w-md data-[size=default]:sm:max-w-md',
           className,
         )}
         {...props}
@@ -101,9 +99,9 @@ export function ConfirmDialog({
           </AlertDialog.Header>
         )}
         <AlertDialog.Footer
-          className={
-            extraAction ? 'grid grid-cols-2 sm:grid-cols-3' : 'grid grid-cols-2'
-          }
+          className={extraAction
+            ? 'grid grid-cols-1 @xs:grid-cols-3'
+            : 'grid grid-cols-2'}
         >
           <AlertDialog.Cancel
             className={actionClassName}
@@ -126,11 +124,7 @@ export function ConfirmDialog({
           )}
           <AlertDialog.Action
             variant={variant}
-            className={cn(
-              actionClassName,
-              extraAction &&
-                'col-span-2 w-[calc(50%-0.25rem)] justify-self-center sm:col-span-1 sm:w-auto sm:justify-self-stretch',
-            )}
+            className={actionClassName}
             disabled={confirmDisabled}
             onClick={handleConfirm}
           >

@@ -1,6 +1,7 @@
 import type { DesktopPrompt, DesktopPromptRequest } from '@cv/core/desktop'
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
+import { openExternalLink } from '~/packages/desktop/src/external-links'
 import { createPromptManager, type PromptContents, type PromptWindow } from '~/packages/desktop/src/prompts'
 
 function fakeWindow() {
@@ -59,12 +60,57 @@ test('routes prompt to target window and verifies sender and id on response', as
   // Wrong sender and stale IDs must be ignored.
   manager.respond(other.win.webContents, 1, true)
   manager.respond(target.win.webContents, 99, true)
+  manager.respond(target.win.webContents, 1, 'copyLink')
   expect(manager.current(target.win.webContents)).toEqual(active)
 
   manager.respond(target.win.webContents, 1, true)
   expect(await pending).toBe(true)
   expect(manager.current(target.win.webContents)).toBeNull()
   expect(target.sent).toEqual([active, null])
+})
+
+test('only the active link prompt can copy the full URL without opening it', async () => {
+  const copy = mock(async (_url: string) => {})
+  const open = mock(async () => {})
+  const manager = createPromptManager(async () => false, copy)
+  const { win } = fakeWindow()
+  const url = 'https://auth.example.test/authorize?state=fixture&nonce=test#fragment'
+  const pending = openExternalLink(url, request => manager.ask(win, request), open)
+  const prompt = manager.current(win.webContents)!
+  expect(prompt.canCopyLink).toBe(true)
+  expect(JSON.stringify(prompt)).not.toContain('state=fixture')
+
+  manager.respond(fakeWindow().win.webContents, prompt.id, 'copyLink')
+  manager.respond(win.webContents, prompt.id + 1, 'copyLink')
+  expect(copy).not.toHaveBeenCalled()
+
+  manager.respond(win.webContents, prompt.id, 'copyLink')
+  manager.respond(win.webContents, prompt.id, true)
+  await pending
+  expect(copy.mock.calls).toEqual([[url]])
+  expect(open).not.toHaveBeenCalled()
+  expect(manager.current(win.webContents)).toBeNull()
+})
+
+test('clipboard failure allows retry and a late copy cannot close a new prompt', async () => {
+  const retry = Promise.withResolvers<void>()
+  const copy = mock(() => retry.promise).mockRejectedValueOnce(new Error('busy'))
+  const manager = createPromptManager(async () => false, copy)
+  const { win } = fakeWindow()
+  const first = manager.ask(win, { ...sample, copyLink: 'https://example.test/' })
+  const id = manager.current(win.webContents)!.id
+  await manager.respond(win.webContents, id, 'copyLink')
+  expect(manager.current(win.webContents)?.copyFailed).toBe(true)
+
+  const writing = manager.respond(win.webContents, id, 'copyLink')
+  const next = manager.ask(win, sample)
+  retry.resolve()
+  await writing
+  expect(await first).toBe(false)
+  expect(copy).toHaveBeenCalledTimes(2)
+  const active = manager.current(win.webContents)!
+  manager.respond(win.webContents, active.id, true)
+  expect(await next).toBe(true)
 })
 
 test('cancels pending prompt when window hides, navigates, or closes', async () => {

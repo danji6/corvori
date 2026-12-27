@@ -1,3 +1,4 @@
+import { DesktopPromptHost } from '@/components/desktop-prompt-host'
 import { NavigationRouter } from '@/components/navigation-router'
 import { AccountScope } from '@/hooks/account-scope'
 import { usePromptPreviews } from '@/hooks/chat/prompt-previews'
@@ -174,6 +175,8 @@ const fixture =
     <Suspense fallback={null}>
       <AccountStorageFixture />
     </Suspense>
+  ) : fixtureName === 'desktop-prompt' ? (
+    <DesktopPromptHost />
   ) : fixtureName === 'code' ? (
     <CodeFixture />
   ) : fixtureName === 'attachment-download' ? (

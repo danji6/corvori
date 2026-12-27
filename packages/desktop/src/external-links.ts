@@ -12,6 +12,7 @@ export async function openExternalLink(
   const confirmed = await ask({
     title: 'Open in your browser?',
     description: url.origin + url.pathname,
+    copyLink: url.href,
     confirmText: 'Open',
   })
   if (confirmed) await open(url.href)

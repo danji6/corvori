@@ -58,7 +58,11 @@ export type DesktopPromptRequest = {
 
 export type DesktopPrompt = DesktopPromptRequest & {
   id: number
+  canCopyLink?: boolean
+  copyFailed?: boolean
 }
+
+export type DesktopPromptResponse = boolean | 'copyLink'
 
 export type BrowserShortcut =
   | { token: string; action: 'address' }
@@ -75,7 +79,7 @@ export type DesktopBridge = {
   check(): Promise<UpdateStatus>
   update(): Promise<void>
   onPrompt(listener: (prompt: DesktopPrompt | null) => void): () => void
-  respondPrompt(id: number, confirmed: boolean): Promise<void>
+  respondPrompt(id: number, response: DesktopPromptResponse): Promise<void>
 }
 
 declare global {

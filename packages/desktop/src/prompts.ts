@@ -1,7 +1,8 @@
 import { APP_NAME } from '@cv/core/const'
 import type { DesktopPrompt, DesktopPromptRequest } from '@cv/core/desktop'
 
-export type PromptFn = (request: DesktopPromptRequest) => Promise<boolean>
+export type PromptRequest = DesktopPromptRequest & { copyLink?: string }
+export type PromptFn = (request: PromptRequest) => Promise<boolean>
 
 export type PromptContents = {
   isDestroyed(): boolean
@@ -25,13 +26,18 @@ export type PromptWindow = {
 
 type PendingPrompt = {
   prompt: DesktopPrompt
+  copyLink?: string
+  copying?: boolean
   target: PromptWindow
   settle: (confirmed: boolean) => void
   cleanup: () => void
 }
 
 /** Coordinates in-app confirmation prompts between Electron main and trusted windows. */
-export function createPromptManager(fallback: PromptFn) {
+export function createPromptManager(
+  fallback: PromptFn,
+  copy?: (url: string) => Promise<void>,
+) {
   let nextId = 1
   let pending: PendingPrompt | undefined
 
@@ -49,12 +55,15 @@ export function createPromptManager(fallback: PromptFn) {
     active.settle(confirmed)
   }
 
-  function ask(target: PromptWindow | undefined, request: DesktopPromptRequest) {
+  function ask(target: PromptWindow | undefined, request: PromptRequest) {
     if (!target || target.isDestroyed() || target.webContents.isDestroyed()) {
       return fallback(request)
     }
     clear(false)
-    const prompt: DesktopPrompt = { ...request, id: nextId++ }
+    // Keep the full authorization URL in the main process.
+    const { copyLink, ...details } = request
+    const prompt: DesktopPrompt = { ...details, id: nextId++ }
+    if (copyLink && copy) prompt.canCopyLink = true
     return new Promise<boolean>(resolve => {
       const cancel = () => clear(false)
       target.once('hide', cancel)
@@ -63,6 +72,7 @@ export function createPromptManager(fallback: PromptFn) {
       target.webContents.once('did-start-navigation', cancel)
       pending = {
         prompt,
+        copyLink,
         target,
         settle: resolve,
         cleanup() {
@@ -84,14 +94,32 @@ export function createPromptManager(fallback: PromptFn) {
     return pending && pending.target.webContents === sender ? pending.prompt : null
   }
 
-  function respond(sender: unknown, id: number, confirmed: boolean) {
-    if (typeof id !== 'number' || typeof confirmed !== 'boolean') {
+  async function copyLink(active: PendingPrompt) {
+    if (!active.copyLink || !copy) return
+    active.copying = true
+    try {
+      await copy(active.copyLink)
+    } catch {
+      if (pending !== active) return
+      active.copying = false
+      active.prompt = { ...active.prompt, copyFailed: true }
+      active.target.webContents.send('prompt', active.prompt)
+      return
+    }
+    if (pending === active) clear(false)
+  }
+
+  function respond(sender: unknown, id: unknown, response: unknown) {
+    const valid = typeof response === 'boolean' || response === 'copyLink'
+    if (typeof id !== 'number' || !valid) {
       throw new Error('Invalid prompt response')
     }
     if (!pending || pending.prompt.id !== id || pending.target.webContents !== sender) {
       return
     }
-    clear(confirmed)
+    if (pending.copying) return
+    if (response === 'copyLink') return copyLink(pending)
+    clear(response)
   }
 
   return {

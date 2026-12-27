@@ -1,13 +1,13 @@
 import { APP_NAME } from '@cv/core/const'
 import { type DesktopPromptRequest, type Preferences, preferences } from '@cv/core/desktop'
-import { app, type BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
+import { app, type BrowserWindow, clipboard, dialog, ipcMain, shell, type Tray } from 'electron'
 import { connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
 import type { LauncherState } from './launcher'
 import { launcherWindow, page, trustedSender } from './launcher-window'
 import { installMenu, trayHostAvailable } from './menu'
 import { loopback, remoteOrigin } from './policy'
 import { chooseProfileMove, cleanup, scheduleMove } from './profile-actions'
-import { allowStopPrompt, createPromptManager, httpServerPrompt, switchServerPrompt, terminalRunningPrompt } from './prompts'
+import { allowStopPrompt, createPromptManager, httpServerPrompt, type PromptRequest, switchServerPrompt, terminalRunningPrompt } from './prompts'
 import { type Ready, startRunner, StartupError } from './runner'
 import { info, profile, save, saved, setLogin } from './settings'
 import { check, update } from './updates'
@@ -138,7 +138,7 @@ async function changeDirectory(sender: PromptSurface) {
   }
 }
 
-const prompts = createPromptManager(async request => {
+async function fallbackPrompt(request: DesktopPromptRequest) {
   const { response } = await dialog.showMessageBox({
     message: request.title,
     detail: request.description,
@@ -147,7 +147,9 @@ const prompts = createPromptManager(async request => {
     defaultId: 0,
   })
   return response === 1
-})
+}
+
+const prompts = createPromptManager(fallbackPrompt, url => clipboard.writeText(url))
 
 type PromptSurface = 'launcher' | 'workspace'
 
@@ -176,7 +178,7 @@ function ask(preferred: PromptSurface, request: DesktopPromptRequest) {
 }
 
 /** Use the trusted launcher for remote workspaces and hide it after the prompt. */
-async function askWorkspace(request: DesktopPromptRequest) {
+async function askWorkspace(request: PromptRequest) {
   const hidden = view && canPrompt(control) && !control.isVisible()
   const target = promptTarget('workspace')
   const confirmed = await prompts.ask(target, request)
@@ -279,7 +281,7 @@ function createWorkspace(
   bounds?: Electron.Rectangle,
   key?: string,
 ) {
-  async function askLink(request: DesktopPromptRequest) {
+  async function askLink(request: PromptRequest) {
     if (win !== view || !win.isVisible()) return false
     // A popup must never replace a pending desktop confirmation.
     if (quitting || prompts.hasPending()) return false
@@ -513,11 +515,7 @@ async function handle(
     case 'prompt':
       return prompts.current(event.sender)
     case 'prompt:respond':
-      return prompts.respond(
-        event.sender,
-        args[0] as number,
-        args[1] as boolean,
-      )
+      return prompts.respond(event.sender, args[0], args[1])
     case 'update':
       return transition(() =>
         update(
