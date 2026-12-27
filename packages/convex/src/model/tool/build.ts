@@ -21,6 +21,7 @@ import { createReadAttachmentTool } from './attachments'
 import { createAttachmentTransferTool } from './attachmentTransfers'
 import { createBrowserTool } from './browser'
 import type { PlanToolContext, WorkspaceToolContext } from './context'
+import { documentTool } from './documents'
 import type { FilesystemCall } from './executionApprovals'
 import { createEditFileTool, createReadFileTool, createWriteFileTool } from './files'
 import { guardFilesystemTool } from './filesystemGuard'
@@ -367,6 +368,13 @@ async function createManifestTool(
   build: BuildContext,
 ): Promise<AnyTool | undefined> {
   const { workspace, planContext } = build
+  if (
+    name === ToolNames.SEARCH_DOCUMENTS_TOOL_NAME
+    || ToolNames.DOCUMENT_TOOLS.some(tool => tool === name)
+  ) {
+    if (!planContext || !build.execution) return undefined
+    return documentTool(name, planContext.ctx, build.execution) as Promise<AnyTool>
+  }
 
   switch (name) {
     case ToolNames.MCP_PROTOCOL_TOOL_NAME:
@@ -456,7 +464,8 @@ async function createManifestTool(
     case ToolNames.SEND_MESSAGE_TOOL_NAME:
       return createSendMessageTool()
     case ToolNames.TASK_TOOL_NAME:
-      return createTaskTool(build.manifest.taskRoster ?? '')
+      return createTaskTool(build.manifest.taskRoster ?? '',
+        build.manifest.documentDelegation)
   }
 
   const entry = build.mcpByName.get(name)

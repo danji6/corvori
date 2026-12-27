@@ -19,6 +19,7 @@ import { buildPrompts } from '../prompt/prompts'
 import { browserHistoryTools } from '../tool/browser'
 import { execHistory, execHistoryTools } from '../workspaceExec/history'
 import { activeAttachmentMessages, type ClipEmbedding } from './attachmentHistory'
+import { attachDocumentPreview } from './documentContext'
 import { collectApprovalNotes } from './historyApprovals'
 import { insertApprovalNoteMessages } from './historyApprovals'
 import { resolveParts } from './historyContent'
@@ -163,6 +164,7 @@ export async function buildProviderHistory(
       parts: insertReplyQuote({ ...message, parts }, stored),
     }
   })
+  if (data.activeDocument) attachDocumentPreview(attributed, data.activeDocument)
   const approvalNotes = collectApprovalNotes(attributed)
 
   // Maps shell outputs so replayed history never contains terminal scrollback.
