@@ -1,5 +1,6 @@
 import { type FileItem, type FilePreview, isTextFileItem } from '@/hooks/file-previews'
 import { ACCEPTED_IMAGE_TYPES, ACCEPTED_VIDEO_TYPES, isDisplayableUrl } from '@/lib/io'
+import { mediaLink } from '@/lib/media-actions'
 import { cn } from '@/lib/utils'
 import { VideoIcon } from '@/components/ui/icons'
 import { useState } from 'react'
@@ -53,7 +54,12 @@ function galleryEntry(
   if (!isDisplayableUrl(preview.url) || isTextFileItem(item)) return null
 
   const { url: src, thumbnailUrl } = preview
-  const entry = { id: item.id, src, alt: item.file.name }
+  const source = {
+    original: item.originalFile ?? item.originalUrl ?? item.localPreview?.url,
+    filename: item.file.name,
+    link: mediaLink(item.shareUrl ?? item.originalUrl),
+  }
+  const entry = { id: item.id, src, alt: item.file.name, source }
 
   if (video) {
     const poster = thumbnailUrl !== item.url

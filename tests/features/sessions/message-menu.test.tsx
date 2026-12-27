@@ -520,6 +520,30 @@ test('closing Copy submenu does not clear Edit Message preview for a non-text bl
   expect(highlight.current).toEqual(blockTarget)
 })
 
+test('keeps image actions disabled while only a thumbnail is available', () => {
+  const tile = document.createElement('div')
+  tile.dataset.attachmentName = 'photo.gif'
+  tile.dataset.attachmentKind = 'image'
+  const thumbnail = tile.appendChild(document.createElement('img'))
+  thumbnail.src = 'https://example.com/preview.png'
+
+  const target = resolveMessageTarget(thumbnail)!
+  const { menu, topLevelItems } = openContextMenu(<TargetActions target={target} />)
+  expect(topLevelItems).toEqual(['Copy image', 'Download', 'Save as…', 'Anchor'])
+  expect(menu.querySelectorAll('button:disabled')).toHaveLength(3)
+})
+
+test('does not offer Copy image on a video poster', () => {
+  const tile = document.createElement('div')
+  tile.dataset.attachmentName = 'clip.webm'
+  tile.dataset.attachmentKind = 'video'
+  tile.dataset.attachmentUrl = 'blob:clip'
+  const poster = tile.appendChild(document.createElement('img'))
+  const target = resolveMessageTarget(poster)!
+  const { topLevelItems } = openContextMenu(<TargetActions target={target} />)
+  expect(topLevelItems).toEqual(['Download', 'Save as…', 'Anchor'])
+})
+
 test('resolveMessageTarget captures the anchor element and TargetActions previews it on Copy Link', () => {
   const anchor = document.createElement('a')
   anchor.href = 'https://example.test/docs'

@@ -220,7 +220,7 @@ function MessageMenuActions({
   )
 
   const messageTarget = selection.target
-  const hasTargetActions = messageTarget?.download || messageTarget?.link
+  const hasTargetActions = messageTarget?.source || messageTarget?.link
   const targetPreview = useMemo<HighlightSelection | null>(() => {
     if (messageTarget?.anchor) return { link: messageTarget.anchor }
     if (messageTarget?.attachment) {

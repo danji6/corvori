@@ -226,7 +226,9 @@ test('a guest can reply to an attachment-only message from every menu surface', 
 
   await first.click({ button: 'right' })
   await expect(menu.getByRole('menuitem')).toHaveText([
+    'Copy image',
     'Download',
+    'Save as…',
     'Copy Link',
     'Reply',
   ])
@@ -306,7 +308,8 @@ test('the gap between a caption and its attachments opens the whole message menu
     menu.getByRole('menuitem', { name: 'Copy Message' }),
   ).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Copy Link' })).toHaveCount(0)
-  await expect(menu.getByRole('menuitem', { name: 'Download' })).toHaveCount(0)
+  await expect(menu.getByRole('menuitem', { name: /Download|Save as/ }))
+    .toHaveCount(0)
   const highlight = page.locator('[data-slot="message-highlight"]')
   await expect(highlight).toBeVisible()
   const bounds = (await highlight.boundingBox())!

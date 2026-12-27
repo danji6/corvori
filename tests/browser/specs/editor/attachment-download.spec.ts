@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { buffer } from 'node:stream/consumers'
 import sharp from 'sharp'
 
@@ -32,7 +32,12 @@ test('copies and pastes public links, opens previews, and downloads originals by
   const sourceImage = page.getByRole('img', { name: 'image.png' })
   await sourceImage.click({ button: 'right' })
   const menu = page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText(['Download', 'Copy Link'])
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Copy image',
+    'Download',
+    'Save as…',
+    'Copy Link',
+  ])
   await menu.getByRole('menuitem', { name: 'Copy Link' }).click()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   expect(copied).toBe(fileUrl + '#attachment=image')
@@ -79,7 +84,9 @@ test('copies and pastes public links, opens previews, and downloads originals by
     ).toHaveCount(0)
     await preview.click({ button: 'right' })
     await expect(menu.getByRole('menuitem')).toHaveText([
+      ...(name === 'image.png' ? ['Copy image'] : []),
       'Download',
+      'Save as…',
       'Copy Link',
     ])
     const event = page.waitForEvent('download')
@@ -161,8 +168,94 @@ async function expectHighlightAround(highlight: Locator, target: Locator) {
         surface.y + surface.height - (bounds.y + bounds.height),
       ].map(Math.round)
     })
-    .toEqual([8, 12, 8, 12])
+    .toEqual([12, 12, 12, 12])
 }
+
+async function captureImages(page: Page) {
+  await page.addInitScript(() => {
+    const images: ClipboardItem[] = []
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        write: async ([item]: ClipboardItem[]) => images.push(item),
+        read: async () => images,
+      },
+    })
+  })
+  return () => page.evaluate(async () => {
+    const items = await navigator.clipboard.read()
+    return Promise.all(items.map(async (item) => {
+      const image = await createImageBitmap(await item.getType('image/png'))
+      const ctx = new OffscreenCanvas(1, 1).getContext('2d')!
+      ctx.drawImage(image, 0, 0)
+      const red = ctx.getImageData(0, 0, 1, 1).data[0]
+      const width = image.width
+      image.close()
+      return { width, red }
+    }))
+  })
+}
+
+test('copies only the first frame and saves the animated original', async ({ page }) => {
+  const gif = await sharp(Buffer.from([255, 0, 0, 0, 0, 255]), {
+    raw: { width: 1, height: 2, channels: 3, pageHeight: 1 },
+  }).gif({ delay: [100, 100] }).toBuffer()
+  const copied = await captureImages(page)
+  await page.goto('/?fixture=empty-chat')
+  await page.locator('input[type="file"][name="attachment"]').setInputFiles({
+    name: 'animated.gif',
+    mimeType: 'image/gif',
+    buffer: gif,
+  })
+  await page.getByRole('button', { name: 'Open animated.gif' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Media viewer' })
+  const image = dialog.getByRole('img', { name: 'animated.gif' })
+  await image.click({ button: 'right' })
+  await expect(dialog.getByRole('menuitem', { name: 'Copy Link' })).toHaveCount(0)
+  await dialog.getByRole('menuitem', { name: 'Copy image' }).click()
+  await expect.poll(copied).toEqual([{ width: 1, red: 255 }])
+  await image.click({ button: 'right' })
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'showSaveFilePicker', { value: undefined })
+  })
+  page.once('dialog', (prompt) => prompt.accept('renamed.gif'))
+  const saving = page.waitForEvent('download')
+  await dialog.getByRole('menuitem', { name: 'Save as…' }).click()
+  const saved = await saving
+  expect(saved.suggestedFilename()).toBe('renamed.gif')
+  expect(await buffer(await saved.createReadStream())).toEqual(gif)
+})
+
+test('copies the original image from the thumbnail and lightbox', async ({ page }) => {
+  const original = await solidPng(320, 400)
+  const preview = await solidPng(80, 100)
+  await page.route('https://storage.example.test/*.png', (route) =>
+    route.fulfill({
+      headers: cors,
+      contentType: 'image/png',
+      body: route.request().url().endsWith('-preview.png') ? preview : original,
+    }))
+  const copied = await captureImages(page)
+  await page.goto('/?fixture=attachment-download&gallery')
+  const first = page.getByRole('button', { name: 'Open first.png' })
+  await expect(first.getByRole('img')).toHaveJSProperty('naturalWidth', 80)
+  const copy = page.getByRole('menuitem', { name: 'Copy image' })
+  await first.click({ button: 'right' })
+  await copy.click()
+  await expect.poll(copied).toEqual([{ width: 320, red: 0 }])
+  await first.click()
+  const dialog = page.getByRole('dialog', { name: 'Media viewer' })
+  const image = dialog.getByRole('img', { name: 'first.png' })
+  await image.click({ button: 'right' })
+  await copy.click()
+  await expect.poll(copied).toEqual([{ width: 320, red: 0 }, { width: 320, red: 0 }])
+  await image.click({ button: 'right' })
+  const saving = page.waitForEvent('download')
+  await dialog.getByRole('menuitem', { name: 'Download' }).click()
+  const saved = await saving
+  expect(saved.suggestedFilename()).toBe('first.png')
+  expect(await buffer(await saved.createReadStream())).toEqual(original)
+  await expect(dialog).toBeVisible()
+})
 
 test('opens visible thumbnails and displays the selected preview while originals load', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 })
@@ -250,3 +343,32 @@ async function paste(editor: Locator, value: string) {
     )
   }, value)
 }
+
+test('Save as streams the original thumbnail file to the chosen destination', async ({ page }) => {
+  await page.route('https://storage.example.test/api/storage/image', (route) =>
+    route.fulfill({ headers: cors, contentType: 'image/png', body: png }))
+  await page.goto('/?fixture=attachment-download')
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      value: async ({ suggestedName }: { suggestedName: string }) => ({
+        createWritable: () => {
+          const bytes: number[] = []
+          return new WritableStream<Uint8Array>({
+            write(chunk) {
+              bytes.push(...chunk)
+            },
+            close() {
+              document.body.dataset.saved = JSON.stringify({ suggestedName, bytes })
+            },
+          })
+        },
+      }),
+    })
+  })
+  await page.getByRole('img', { name: 'image.png' }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Save as…' }).click()
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-saved',
+    JSON.stringify({ suggestedName: 'image.png', bytes: [...png] }),
+  )
+})

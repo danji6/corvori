@@ -75,7 +75,7 @@ function createSubCoordinator(): SubCoordinator {
   }
 }
 
-function useContextMenu() {
+export function useContextMenu() {
   const ctx = useContext(ContextMenuContext)
   if (!ctx) {
     throw new Error('ContextMenu.* must be used within <ContextMenu>')
@@ -303,21 +303,23 @@ function ContextMenuTrigger({
 }
 
 function ContextMenuContent({
+  inline,
   children,
   className,
 }: {
+  inline?: boolean
   children: React.ReactNode
   className?: string
 }) {
   const { point } = useContextMenu()
   if (!point || typeof document === 'undefined') return null
 
-  return createPortal(
+  const popup = (
     <ContextMenuPopup key={point.key} point={point} className={className}>
       {children}
-    </ContextMenuPopup>,
-    document.body,
+    </ContextMenuPopup>
   )
+  return inline ? popup : createPortal(popup, document.body)
 }
 
 type Placement = ContextMenuPoint & {

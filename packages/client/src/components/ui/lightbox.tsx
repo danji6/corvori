@@ -1,17 +1,21 @@
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '@/components/ui/icons'
 import { createOptionalContext } from '@/hooks'
 import { getFocusReturnTarget } from '@/lib/focus-return'
+import { type MediaSource, standaloneImage } from '@/lib/media-actions'
 import { cn } from '@/lib/utils'
 import type { AttachmentImageDimensions } from '@cv/convex/validators/attachments'
 import type { KeyboardEvent } from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { Fragment, useCallback, useRef, useState } from 'react'
 
+import { ContextMenu, useContextMenu } from './context-menu'
 import { Dialog } from './dialog'
 import { LoadingIndicator } from './loading-indicator'
+import { MediaActions } from './media-actions'
 import { RippleButton } from './ripple-button'
 
 export type LightboxEntry = {
   id: string
+  source: MediaSource
   src: string
   alt?: string
   kind: 'image' | 'video'
@@ -52,7 +56,8 @@ export function LightboxProvider({ children }: { children: React.ReactNode }) {
 
   const open = useCallback(
     (src: string, alt?: string) => {
-      openGallery([{ id: src, src, alt, kind: 'image' }], src)
+      const source = standaloneImage(src)
+      openGallery([{ id: src, src, alt, kind: 'image', source }], src)
     },
     [openGallery],
   )
@@ -60,17 +65,19 @@ export function LightboxProvider({ children }: { children: React.ReactNode }) {
   return (
     <LightboxContext.Provider value={{ open, openGallery }}>
       {children}
-      <LightboxDialog
-        gallery={gallery}
-        onChange={setGallery}
-        returnFocus={() => {
-          const trigger = triggerRef.current
-          if (trigger?.isConnected && !trigger.closest('[inert]')) {
-            return trigger
-          }
-          return getFocusReturnTarget()
-        }}
-      />
+      <ContextMenu>
+        <LightboxDialog
+          gallery={gallery}
+          onChange={setGallery}
+          returnFocus={() => {
+            const trigger = triggerRef.current
+            if (trigger?.isConnected && !trigger.closest('[inert]')) {
+              return trigger
+            }
+            return getFocusReturnTarget()
+          }}
+        />
+      </ContextMenu>
     </LightboxContext.Provider>
   )
 }
@@ -86,6 +93,7 @@ function LightboxDialog({
   onChange,
   returnFocus,
 }: LightboxDialogProps) {
+  const menu = useContextMenu()
   const closeRef = useRef<HTMLButtonElement>(null)
   const entry = gallery?.entries[gallery.index]
   const hasNeighbors = (gallery?.entries.length ?? 0) > 1
@@ -99,15 +107,17 @@ function LightboxDialog({
   }
 
   function handleKey(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      onChange(null)
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      event.preventDefault()
-      event.stopPropagation()
-      move(event.key === 'ArrowLeft' ? -1 : 1)
+    const { key } = event
+    if (key !== 'Escape' && key !== 'ArrowLeft' && key !== 'ArrowRight') return
+
+    event.preventDefault()
+    event.stopPropagation()
+    if (menu.point) {
+      if (key === 'Escape') menu.close()
+      return
     }
+    if (key === 'Escape') onChange(null)
+    else move(key === 'ArrowLeft' ? -1 : 1)
   }
 
   return (
@@ -124,8 +134,18 @@ function LightboxDialog({
           if (event.target === event.currentTarget) onChange(null)
         }}
       >
-        {entry?.kind === 'image' && <LightboxImage key={entry.id} entry={entry} />}
-        {entry?.kind === 'video' && <LightboxVideo key={entry.id} entry={entry} />}
+        {entry && (
+          <Fragment key={entry.id}>
+            <ContextMenu.Trigger>
+              {entry.kind === 'image'
+                ? <LightboxImage entry={entry} />
+                : <LightboxVideo entry={entry} />}
+            </ContextMenu.Trigger>
+            <ContextMenu.Content inline>
+              <MediaActions source={entry.source} kind={entry.kind} />
+            </ContextMenu.Content>
+          </Fragment>
+        )}
         {gallery && hasNeighbors && (
           <>
             <GalleryArrow

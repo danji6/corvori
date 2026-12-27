@@ -169,6 +169,7 @@ type FileStripItemProps = {
 function FileStripItem(props: FileStripItemProps) {
   const { item, index, size, media, awaitingMedia, actionsInContextMenu } =
     props
+  const originalUrl = item.originalUrl ?? item.localPreview?.url
   const square = !!media || awaitingMedia
 
   return (
@@ -182,7 +183,8 @@ function FileStripItem(props: FileStripItemProps) {
       style={square ? { width: size } : undefined}
       data-attachment-index={actionsInContextMenu ? index : undefined}
       data-attachment-name={actionsInContextMenu ? item.file.name : undefined}
-      data-attachment-url={actionsInContextMenu ? item.originalUrl : undefined}
+      data-attachment-kind={actionsInContextMenu ? media?.kind : undefined}
+      data-attachment-url={actionsInContextMenu ? originalUrl : undefined}
       data-attachment-share-url={actionsInContextMenu ? item.shareUrl : undefined} // prettier-ignore
     >
       {square ? <SquarePreview {...props} /> : <FileCardPreview item={item} />}

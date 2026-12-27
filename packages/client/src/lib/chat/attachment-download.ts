@@ -24,7 +24,7 @@ export async function downloadAttachment(url: string, filename: string) {
   }
 }
 
-function nativeDownloadUrl(source: URL, filename: string) {
+export function nativeDownloadUrl(source: URL, filename: string) {
   if (source.protocol === 'blob:' || source.protocol === 'data:')
     return source.href
 
