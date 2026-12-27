@@ -306,6 +306,7 @@ function getMessageText(parts: UIMessage['parts']) {
   let count = 0
   for (const part of parts) {
     if (!isTextUIPart(part)) continue
+    if (text && part.text) text += '\n\n'
     text += part.text
     count++
   }

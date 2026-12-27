@@ -110,6 +110,16 @@ test('flattens Edit Message when a structured message menu targets a non-text sc
   expect(document.querySelector('[aria-haspopup="menu"]')).toBeNull()
 })
 
+test('separates copied message text across tool calls and preserves block text', () => {
+  const msg = message([text('First'), tool('read', 't1'), text('**Second**')], 'm2')
+  const slices = segmentGroupsFor(msg, undefined)
+  const scope = { segmentIndex: 0, groupIndex: 2 }
+  const { copy } = getMessageContextMenuState(msg, slices, undefined, scope, true)
+
+  expect(copy.messageText).toBe('First\n\n**Second**')
+  expect(copy.blockText).toBe('**Second**')
+})
+
 test('flattens Edit Block when a multi-text message targets a text block', () => {
   const msg = message([text('First'), tool('read', 't1'), text('Second')], 'm2')
   const { topLevelItems } = renderEditMenu(msg, { segmentIndex: 0, groupIndex: 2 })
