@@ -119,7 +119,11 @@ export const MessageRowView = memo(function MessageRowView({
         : row.kind === 'changes'
         ? <ChangesRow message={message} messageMeta={messageMeta} />
         : row.kind === 'footer' && row.summary && row.reasoning
-        ? <SummaryWithReasoning row={row} message={message} />
+        ? (
+          <div className='chat-transcript-full-width min-w-0'>
+            <SummaryWithReasoning row={row} message={message} />
+          </div>
+        )
         : row.kind === 'footer' && !row.summary
         ? <MessageFooter row={row} message={message} messageMeta={messageMeta} />
         : null}
@@ -427,7 +431,7 @@ function GroupRow({
           ? 'chat-transcript-full-width min-w-0'
           : 'w-full min-w-0'}
       >
-        {row.summary && row.reasoning
+        {isFullWidth
           ? <SummaryWithReasoning row={row} message={message} />
           : (
             <RenderGroup

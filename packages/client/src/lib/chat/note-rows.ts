@@ -48,40 +48,31 @@ export function groupNoteRows(
     }
     index = end
   }
-  return attachNoteRows(result, keepIndividual)
+  return attachNoteRows(result)
 }
 
-/** Keeps transcript order, folding trailing notes into their message footer. */
-function attachNoteRows(
-  rows: MessageRow[],
-  keepIndividual: (messageId: string) => boolean,
-): MessageRow[] {
+/** Keeps transcript order, folding trailing notes into their preceding footer or summary. */
+function attachNoteRows(rows: MessageRow[]): MessageRow[] {
   for (let start = 0; start < rows.length; start++) {
     if (!isNoteBoundaryRow(rows[start])) continue
 
     let end = start + 1
     while (isNoteBoundaryRow(rows[end])) end++
 
-    const previousSurface = noteSurface(rows[start - 1])
-    const nextSurface = noteSurface(rows[end])
-    const trailingFooter = rows[start - 1]
-    if (
-      previousSurface
-      && nextSurface !== previousSurface
-      && trailingFooter?.kind === 'footer'
-      && !trailingFooter.summary
-    ) {
-      const folded = foldTrailingFooterNotes(rows, start, keepIndividual)
+    const previousRow = rows[start - 1]
+    const nextRow = rows[end]
+    if (canFoldTrailingNotes(previousRow, nextRow)) {
+      const folded = foldTrailingNotes(rows, start)
       if (folded > 0) {
         start--
         continue
       }
-      // Leave un-foldable chips (e.g. automatic compaction) outside the surface.
+      // Leave any remaining chips outside the surface once the host has notes.
       start = end - 1
       continue
     }
 
-    const surfaceId = previousSurface ?? nextSurface
+    const surfaceId = noteSurface(previousRow) ?? noteSurface(nextRow)
     if (surfaceId) {
       for (let index = start; index < end; index++) {
         const row = rows[index]
@@ -96,15 +87,28 @@ function attachNoteRows(
   return rows
 }
 
-/** Folds a leading note or note group into the immediately preceding footer. */
-function foldTrailingFooterNotes(
-  rows: MessageRow[],
-  start: number,
-  keepIndividual: (messageId: string) => boolean,
-): number {
-  const footer = rows[start - 1]
+function canFoldTrailingNotes(
+  previousRow?: MessageRow,
+  nextRow?: MessageRow,
+) {
+  if (!previousRow) return false
+  if (previousRow.summary) {
+    return previousRow.kind === 'group'
+      || (previousRow.kind === 'footer' && Boolean(previousRow.reasoning))
+  }
+  const previousSurface = noteSurface(previousRow)
+  return Boolean(
+    previousSurface
+      && noteSurface(nextRow) !== previousSurface
+      && previousRow.kind === 'footer',
+  )
+}
+
+/** Folds a leading note or note group into the immediately preceding footer or summary. */
+function foldTrailingNotes(rows: MessageRow[], start: number): number {
+  const host = rows[start - 1]
   const first = rows[start]
-  if (footer?.kind !== 'footer' || footer.notes || !first) return 0
+  if (!host || host.notes || !first) return 0
 
   if (first.kind === 'note-group') {
     let foldEnd = start + 1
@@ -116,16 +120,16 @@ function foldTrailingFooterNotes(
       foldEnd++
     }
     rows[start - 1] = {
-      ...footer,
+      ...host,
       notes: { key: first.key, messageIds: first.messageIds },
     }
     rows.splice(start, foldEnd - start)
     return foldEnd - start
   }
 
-  if (first.kind === 'hidden' && !keepIndividual(first.messageId)) {
+  if (first.kind === 'hidden') {
     rows[start - 1] = {
-      ...footer,
+      ...host,
       notes: { key: `notes:${first.messageId}`, messageIds: [first.messageId] },
     }
     rows.splice(start, 1)

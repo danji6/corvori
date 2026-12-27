@@ -16,6 +16,13 @@ function isCollapsibleWorkDetail(row: MessageRow) {
   return row.kind === 'group' && row.workId && !row.promotedToolCallIds
 }
 
+function isSummaryRow(row: MessageRow) {
+  return Boolean(
+    row.summary
+      && (row.kind === 'group' || (row.kind === 'footer' && row.reasoning)),
+  )
+}
+
 /** Keeps the gap before a stacked summary inside the collapsing details. */
 export function getWorkDetailTrailingSpacing(
   row?: MessageRow,
@@ -27,7 +34,10 @@ export function getWorkDetailTrailingSpacing(
 
 /** Chooses gaps whose values live in styles/messages.css. */
 export function getRowSpacing(row?: MessageRow, previousRow?: MessageRow) {
-  if (!row || row.kind === 'footer') return
+  if (!row) return
+
+  const isSummary = isSummaryRow(row)
+  if (row.kind === 'footer' && !isSummary) return
 
   if (
     previousRow
@@ -42,7 +52,6 @@ export function getRowSpacing(row?: MessageRow, previousRow?: MessageRow) {
       : 'var(--work-row-gap)'
   }
 
-  const isSummary = row.kind === 'group' && row.summary
   const isBesideNote = isNoteBoundaryRow(row) || isNoteBoundaryRow(previousRow)
   if (previousRow && isBesideNote) {
     const hasAttachedNote = row.noteSurfaceId || previousRow.noteSurfaceId

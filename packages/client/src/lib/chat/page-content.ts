@@ -59,8 +59,7 @@ export function hasVisiblePageContent(
 ): boolean {
   return rows.some((row) => {
     if (
-      row.kind === 'footer'
-      && row.notes?.messageIds.some((id) => {
+      row.notes?.messageIds.some((id) => {
         const noteRecord = reader.getMessageMetadata(id)
         return Boolean(
           noteRecord && rowIsBeyondBoundary(row, noteRecord, edge, direction),

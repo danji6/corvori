@@ -1,10 +1,10 @@
 import { useElementHeight, useKeyboardViewport } from '@/hooks'
 import type { useChatStatus, useWorkspaceFileIndex } from '@/hooks/chat'
-import type { ComposerSkillIndex } from '@/hooks/chat/composer-skills'
 import { useActiveSession, useActiveSessionId, useAgentPrompts, useAvatarSize, useChatWidth, useIsAdmin, useLinkedAgents, useSendCooldownUntil, useSessionApprovalMode, useSessionMode, useSettings, useStreamAwaitingAnswer, useStreamAwaitingApproval, useStreamRawStatus, useTypingIndicator, useUnseenTailActivity } from '@/hooks/chat'
 import { useAnswerReview } from '@/hooks/chat/answer-review'
 import { useApprovalReview } from '@/hooks/chat/approval-review'
 import { useComposerReveal } from '@/hooks/chat/composer-reveal'
+import type { ComposerSkillIndex } from '@/hooks/chat/composer-skills'
 import { useComposerReply } from '@/hooks/chat/reply-target'
 import type { SubmitChatMessage } from '@/hooks/chat/send'
 import { useRestoreShellFocus } from '@/hooks/chat/shell-focus'
@@ -13,7 +13,7 @@ import { useHasElapsed } from '@/hooks/expiry'
 import { useAtBottomSticky } from '@/hooks/scroll'
 import type { PendingMessage } from '@/lib/chat'
 import { ChatWarning } from '@/lib/chat/errors'
-import { avatarVars, columnMargin, columnWidth } from '@/lib/chat/message-geometry'
+import { avatarVars, columnMargin, columnRightMargin, columnWidth } from '@/lib/chat/message-geometry'
 import { isOngoingStream } from '@/lib/chat/stream'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
@@ -163,6 +163,8 @@ export function ChatSessionView({
     () =>
       ({
         width: columnWidth(chatWidth, '%'),
+        marginLeft: 'auto',
+        marginRight: columnRightMargin(chatWidth),
         '--message-column-margin': columnMargin(chatWidth),
         ...avatarVars(avatarSize),
       }) as React.CSSProperties,

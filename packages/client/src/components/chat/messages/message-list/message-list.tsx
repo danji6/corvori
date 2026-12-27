@@ -463,6 +463,7 @@ export function MessageList({
     <ChatScrollArea
       data-slot='message-list'
       data-navigation={navigationSession ? '' : undefined}
+      data-message-backgrounds={showBackgrounds ? '' : undefined}
       mode='window'
       className={className}
       scrollRef={scrollRef as React.RefObject<HTMLDivElement>}

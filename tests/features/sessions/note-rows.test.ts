@@ -215,4 +215,84 @@ describe('note rows', () => {
       { kind: 'hidden', messageId: 'n3', placement: 'standalone' },
     ])
   })
+
+  test('folds an automatic compaction chip into the preceding message footer', () => {
+    const ids = ['user', 'compaction', 'n1']
+    const rows = buildRows(
+      ids,
+      (id) => ({
+        id,
+        role: id === 'user' ? 'user' : 'system',
+        parts: [{ type: 'text', text: id }],
+      }),
+      (id) =>
+        ({
+          hidden: id !== 'user',
+          type: id === 'user'
+            ? undefined
+            : id === 'compaction'
+            ? 'command'
+            : 'skills',
+          ...(id === 'compaction' && {
+            extra: {
+              name: 'autoCompact',
+              source: 'contextWindow',
+              status: 'ran',
+            },
+          }),
+          sender: { type: 'user', id: 'owner' },
+        }) as MessageRecord,
+      undefined,
+      { groupBySender: true },
+    )
+
+    expect(rows.find((row) => row.kind === 'footer')).toMatchObject({
+      messageId: 'user',
+      notes: { key: 'notes:compaction', messageIds: ['compaction'] },
+    })
+    expect(
+      rows
+        .filter((row) => row.kind === 'hidden' || row.kind === 'note-group')
+        .map((row) => ({
+          kind: row.kind,
+          messageId: row.messageId,
+          placement: row.kind === 'hidden' ? row.placement : undefined,
+        })),
+    ).toEqual([
+      { kind: 'hidden', messageId: 'n1', placement: 'standalone' },
+    ])
+  })
+
+  test('folds trailing notes after a summary into the summary row', () => {
+    const ids = ['summary', 'n1', 'n2', 'after']
+    const rows = buildRows(
+      ids,
+      (id) => ({
+        id,
+        role: id === 'n1' || id === 'n2' ? 'system' : 'assistant',
+        parts: [{ type: 'text', text: id }],
+      }),
+      (id) =>
+        ({
+          hidden: id === 'n1' || id === 'n2',
+          type: id === 'summary'
+            ? 'summary'
+            : id === 'after'
+            ? undefined
+            : 'skills',
+          sender: { type: 'agent', id: 'agent' },
+        }) as MessageRecord,
+      undefined,
+      { groupBySender: true },
+    )
+
+    expect(rows.find((row) => row.summary)).toMatchObject({
+      kind: 'group',
+      messageId: 'summary',
+      notes: { key: 'notes:n1', messageIds: ['n1', 'n2'] },
+    })
+    expect(
+      rows.filter((row) => row.kind === 'hidden' || row.kind === 'note-group'),
+    ).toHaveLength(0)
+  })
 })

@@ -71,6 +71,17 @@
     --chat-rail-inset: calc(var(--chat-scrollbar-inset) + var(--chat-scrollbar-width) + 8px);
     --chat-rail-width: 38px;
     --chat-rail-margin: calc(var(--chat-rail-inset) + var(--chat-rail-width) + 8px);
+    --chat-rail-clearance: var(--chat-rail-margin);
+    --chat-rail-edge-clearance: --spacing(3);
+  }
+
+  [data-slot='message-list'][data-navigation][data-message-backgrounds] {
+    --chat-rail-clearance: calc(
+      var(--chat-rail-margin) + var(--message-background-padding-inline)
+    );
+    --chat-rail-edge-clearance: calc(
+      var(--message-background-padding-inline) + var(--message-background-edge-inset)
+    );
   }
 
   .chat-transcript-column {

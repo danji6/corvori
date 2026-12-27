@@ -54,7 +54,7 @@ export type SeekTargetOptions = {
 type AlignTarget = { index: number; selector: string }
 
 function isFooterNoteForMessage(row: MessageRow, id: string): boolean {
-  return row.kind === 'footer' && Boolean(row.notes?.messageIds.includes(id))
+  return Boolean(row.notes?.messageIds.includes(id))
 }
 
 function findVisibleMessageRowIndex(rows: MessageRow[], id: string): number {
@@ -360,7 +360,7 @@ export function useSeek(
       const footerNoteRow = storedRows.find((row) =>
         isFooterNoteForMessage(row, target.id)
       )
-      if (footerNoteRow?.kind === 'footer' && footerNoteRow.notes) {
+      if (footerNoteRow?.notes) {
         noteExpansion.setOpen(footerNoteRow.notes.key, true)
         if (footerNoteRow.notes.messageIds.length > 1) {
           noteExpansion.setOpen(noteContentKey(target.id), true)

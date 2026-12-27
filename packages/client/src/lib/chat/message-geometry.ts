@@ -17,13 +17,21 @@ const gutterFor = (size: number) => clampSize(size) + AVATAR_GAP
 
 /** Width of the message column. */
 export const columnWidth = (chatWidth: number, unit: '%' | 'cqw') => `min(
-    100${unit} - 2 * var(--chat-rail-margin, 0px),
+    100${unit} - var(--chat-rail-edge-clearance, 0px) - var(--chat-rail-clearance, 0px),
     min(95${unit}, ${chatWidth}px - var(--spacing)*36) - var(--spacing)*6
   )`
 
-/** Space on either side of the centered message text. */
+/** Right margin keeping the column centered on wide panes and clear of the rail. */
+export const columnRightMargin = (chatWidth: number, unit: '%' | 'cqw' = '%') =>
+  `max((100${unit} - ${
+    columnWidth(chatWidth, unit)
+  }) / 2, var(--chat-rail-clearance, 0px))`
+
+/** Space on the left of the message text (used for gutter headroom and selection). */
 export const columnMargin = (chatWidth: number) =>
-  `calc((100cqw - ${columnWidth(chatWidth, 'cqw')}) / 2)`
+  `calc(100cqw - ${columnWidth(chatWidth, 'cqw')} - ${
+    columnRightMargin(chatWidth, 'cqw')
+  })`
 
 /** The avatar's size and offsets as ratios of the gutter. */
 export const avatarVars = (size: number) => {

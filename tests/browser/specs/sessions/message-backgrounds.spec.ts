@@ -478,16 +478,14 @@ test('lays out and highlights summaries at their full width', async ({ page }) =
     .getByRole('button', { name: 'Summary', exact: true })
     .click({ button: 'right' })
   const highlight = page.locator('[data-slot="message-highlight"]')
-  const divider = page.getByText('Compacted', { exact: true }).locator('..')
   await expect(highlight).toBeVisible()
-  const dividerBox = (await divider.boundingBox())!
   const highlightBox = (await highlight.boundingBox())!
   expect(highlightBox.x).toBeLessThanOrEqual(summaryBox.x)
   expect(highlightBox.x + highlightBox.width).toBeGreaterThanOrEqual(
     summaryBox.x + summaryBox.width,
   )
   expect(highlightBox.y + highlightBox.height).toBeGreaterThanOrEqual(
-    dividerBox.y + dividerBox.height,
+    summaryBox.y + summaryBox.height,
   )
 })
 

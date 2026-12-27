@@ -4,6 +4,7 @@ import { useActiveSession, useMessageStore, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import { canMutateMessage } from '@/lib/chat'
 import type { MessageRow } from '@/lib/chat/rows'
+import { cn } from '@/lib/utils'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 
 import { CollapsibleTrigger } from './collapsible-block'
@@ -36,7 +37,11 @@ export function NoteGroupBlock({
           )
           onOpenChange(!open, mountedRows)
         }}
-        className='chat-summary-row'
+        className={cn(
+          'chat-summary-row',
+          !row.noteSurfaceId
+            && '-mx-(--work-body-padding) w-[calc(100%+2*var(--work-body-padding))]',
+        )}
         leadingIcon={
           <NotepadTextIcon className='text-muted-foreground size-3.5 shrink-0' />
         }

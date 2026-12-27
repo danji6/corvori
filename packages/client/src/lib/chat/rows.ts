@@ -74,7 +74,6 @@ type MessageRowKind =
   | (SenderGroupFooter & {
     kind: 'footer'
     key: string
-    notes?: FooterNotes
     grouped?: boolean
   })
   | {
@@ -106,6 +105,8 @@ export type MessageRow = MessageRowKind & {
   noteSurfaceId?: string
   /** Thoughts presented by a sender header or context summary. */
   reasoning?: ReasoningAddress[]
+  /** Trailing hidden notes folded into a message footer or compaction summary. */
+  notes?: FooterNotes
   /** This row belongs to a compaction summary. */
   summary?: boolean
 }
