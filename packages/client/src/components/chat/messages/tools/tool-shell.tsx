@@ -61,7 +61,7 @@ export function ToolShell({
   const note = (part as { approval?: { note?: string } }).approval?.note?.trim()
   const resolvedError = errorText ?? errorMessage
   const showErrorText = Boolean(resolvedError) && !noErrorText
-  const hasContent = Children.toArray(children).length > 0
+  const hasContent = Boolean(children) && Children.toArray(children).length > 0
   const hasBody = hasContent || showErrorText || Boolean(note)
   const failed = hasToolFailed(part, forceError)
   const open = failed

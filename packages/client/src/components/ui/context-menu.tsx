@@ -106,7 +106,6 @@ function ContextMenuRoot({
 }: ContextMenuProps) {
   const [point, setPoint] = useState<OpenContextMenuPoint | null>(null)
   const [shown, setShown] = useState(false)
-  const [subCoordinator] = useState(createSubCoordinator)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
   const openKeyRef = useRef(0)
@@ -274,9 +273,7 @@ function ContextMenuRoot({
     <ContextMenuContext.Provider
       value={{ point, menuRef, triggerRef, triggerProps, show, close }}
     >
-      <SubCoordinatorContext.Provider value={subCoordinator}>
-        {children}
-      </SubCoordinatorContext.Provider>
+      {children}
     </ContextMenuContext.Provider>
   )
 }
@@ -296,7 +293,7 @@ function ContextMenuTrigger({
     <div
       ref={triggerRef}
       data-context-menu-trigger
-      className={cn('contents', className)}
+      className={className ? `contents ${className}` : 'contents'}
       {...triggerProps}
       onMouseDown={onMouseDown}
     >
@@ -351,6 +348,7 @@ function ContextMenuPopup({
   className?: string
 }) {
   const { menuRef, show, close } = useContextMenu()
+  const [subCoordinator] = useState(createSubCoordinator)
   const [placement, setPlacement] = useState<Placement | null>(null)
   const [animatedPlacementKey, setAnimatedPlacementKey] = useState<number | null>(null)
 
@@ -401,27 +399,29 @@ function ContextMenuPopup({
     : undefined
 
   return (
-    <div
-      ref={menuRef}
-      data-context-menu
-      role='menu'
-      style={{
-        position: 'fixed',
-        left: currentPlacement?.x ?? 0,
-        top: currentPlacement?.y ?? 0,
-        maxWidth: `calc(100vw - ${VIEWPORT_PAD * 2}px)`,
-        transformOrigin: origin,
-      }}
-      className={cn(
-        'bg-popover text-popover-foreground ring-foreground/10 z-50 min-w-36 overflow-visible rounded-lg p-1 shadow-md ring-1 transition-[opacity,scale] duration-100',
-        canAnimate
-          ? 'scale-100 opacity-100'
-          : 'pointer-events-none scale-95 opacity-0',
-        className,
-      )}
-    >
-      {children}
-    </div>
+    <SubCoordinatorContext.Provider value={subCoordinator}>
+      <div
+        ref={menuRef}
+        data-context-menu
+        role='menu'
+        style={{
+          position: 'fixed',
+          left: currentPlacement?.x ?? 0,
+          top: currentPlacement?.y ?? 0,
+          maxWidth: `calc(100vw - ${VIEWPORT_PAD * 2}px)`,
+          transformOrigin: origin,
+        }}
+        className={cn(
+          'bg-popover text-popover-foreground ring-foreground/10 z-50 min-w-36 overflow-visible rounded-lg p-1 shadow-md ring-1 transition-[opacity,scale] duration-100',
+          canAnimate
+            ? 'scale-100 opacity-100'
+            : 'pointer-events-none scale-95 opacity-0',
+          className,
+        )}
+      >
+        {children}
+      </div>
+    </SubCoordinatorContext.Provider>
   )
 }
 

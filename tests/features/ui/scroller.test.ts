@@ -167,10 +167,16 @@ describe('following streamed output', () => {
     trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
     window.dispatchEvent(new PointerEvent('pointerup'))
     trigger.click()
-    scrollHeight += 240
+    scrollHeight += 120
+    const hold = scroller.syncLayoutPosition()
+    expect(hold?.aborted).toBe(false)
+    scrollHeight += 120
     resize()
     expect(content.scrollTop).toBe(1560)
     expect(scroller.coordinator.kind).toBe('follow')
+
+    content.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+    expect(hold?.aborted).toBe(true)
   })
 
   test('holds the top for reading when requested during follow', async () => {
@@ -382,8 +388,12 @@ describe('collapsing layout ownership', () => {
 
   test('holds the bottom through growth, a second toggle, and shrinkage', () => {
     scroller.holdLayoutPosition()
-    scrollHeight += 200
+    scrollHeight += 100
+    const first = scroller.syncLayoutPosition()
+    expect(first?.aborted).toBe(false)
+    scrollHeight += 100
     scroller.holdLayoutPosition()
+    expect(first?.aborted).toBe(true)
     resize()
     expect(content.scrollTop).toBe(1400)
 

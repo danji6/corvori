@@ -1,14 +1,5 @@
-import {
-  type DynamicScheme,
-  Hct,
-  QuantizerCelebi,
-  SchemeContent,
-  Score,
-  argbFromHex,
-  argbFromRgb,
-  hexFromArgb,
-} from '@material/material-color-utilities'
 import { camelToDashCase, dashToCamelCase } from '@cv/core/utils/strings'
+import { argbFromHex, argbFromRgb, type DynamicScheme, Hct, hexFromArgb, QuantizerCelebi, SchemeContent, Score } from '@material/material-color-utilities'
 import { getFormat } from 'colord'
 
 const MAX_QUANTIZER_SIZE = 256
@@ -217,13 +208,11 @@ export function exportScheme(scheme: DynamicScheme): SchemeExport {
 
     for (const [key, descriptor] of Object.entries(descriptors)) {
       if (
-        key === 'constructor' ||
-        !descriptor.get ||
-        key in json ||
-        !schemePropertiesSet.has(key)
-      ) {
-        continue
-      }
+        key === 'constructor'
+        || !descriptor.get
+        || key in json
+        || !schemePropertiesSet.has(key)
+      ) continue
 
       const value = descriptor.get.call(scheme)
 
@@ -257,16 +246,14 @@ function registerTransitions() {
 
   const properties = names
     .map(
-      (name) =>
-        `@property ${name}{syntax:"<color>";inherits:true;initial-value:#000;}`,
+      (name) => `@property ${name}{syntax:"<color>";inherits:true;initial-value:#000;}`,
     )
     .join('')
 
-  const transition =
-    `html.${THEME_ANIM_CLASS}{` +
-    `transition-property:${names.join(',')};` +
-    `transition-duration:${THEME_TRANSITION_MS}ms;` +
-    `transition-timing-function:ease;}`
+  const transition = `html.${THEME_ANIM_CLASS}{`
+    + `transition-property:${names.join(',')};`
+    + `transition-duration:${THEME_TRANSITION_MS}ms;`
+    + `transition-timing-function:ease;}`
 
   const style = document.createElement('style')
   style.id = THEME_STYLE_ID
@@ -301,10 +288,10 @@ function registerPopupTransitionObserver() {
   popupTransitionObserver = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       if (
-        mutation.type === 'attributes' &&
-        mutation.target instanceof HTMLElement &&
-        (mutation.target.hasAttribute('data-starting-style') ||
-          mutation.target.hasAttribute('data-ending-style'))
+        mutation.type === 'attributes'
+        && mutation.target instanceof HTMLElement
+        && (mutation.target.hasAttribute('data-starting-style')
+          || mutation.target.hasAttribute('data-ending-style'))
       ) {
         clearThemeAnimation(document.documentElement)
         return
@@ -325,8 +312,8 @@ function prepareTransitions() {
   registerPopupTransitionObserver()
 
   const root = document.documentElement
-  const shouldAnimate =
-    !DISABLE_THEME_ANIMATION && !instantNextApply && !isPopupTransitioning()
+  const shouldAnimate = !DISABLE_THEME_ANIMATION && !instantNextApply
+    && !isPopupTransitioning()
 
   instantNextApply = false
 
@@ -423,11 +410,17 @@ export function readScheme(): JsonScheme {
   return scheme as JsonScheme
 }
 
+const schemeCssCache = new WeakMap<Record<string, string>, string>()
+
 export function schemeToCssVars(scheme: Record<string, string>): string {
+  const cached = schemeCssCache.get(scheme)
+  if (cached !== undefined) return cached
+
   let declarations = ''
   for (const [property, value] of Object.entries(scheme)) {
     declarations += `${property}:${value};`
   }
+  schemeCssCache.set(scheme, declarations)
   return declarations
 }
 

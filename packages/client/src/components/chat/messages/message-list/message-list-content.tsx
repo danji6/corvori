@@ -1,5 +1,6 @@
 import { RippleButton, WavyProgressCircle } from '@/components/ui'
 import { useVirtualizedLayout } from '@/hooks/chat/message-list/virtualized-layout'
+import { TranscriptEnvironmentProvider } from '@/hooks/chat/transcript-environment'
 import { messageBackgroundGroups } from '@/lib/chat/message-backgrounds'
 import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
@@ -8,14 +9,13 @@ import type { MessageRow } from '@/lib/chat/rows'
 import { isTranscriptDividerRow } from '@/lib/chat/sender-groups'
 import type { WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
-import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'motion/react'
 import { createContext, type CSSProperties, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 
 import { EmptyMessage } from '../../empty-message'
 import { useRowTransitions, VirtualizedRowTransition } from '../virtualized-row-transition'
-import { VirtualizedRowsContext } from './message-list-context'
+import { ShowBackgroundsContext, VirtualizedRowsContext } from './message-list-context'
 import { MessageMenuGap } from './message-menu-gap'
 import { MessageMenuSpace } from './nearby-message-menu'
 import { getRowSpacing, getWorkDetailTrailingSpacing } from './row-spacing'
@@ -254,24 +254,28 @@ function MessageRows({
           ? { ...innerStyle, minHeight: layout.minHeight }
           : { ...innerStyle, ...topPaddingStyle, minHeight: layout.minHeight }}
       >
-        <VirtualizedRowsContext value={rowOptions}>
-          <RowTransitionsContext value={transitions}>
-            <TranscriptWindow
-              ref={virtuaRef}
-              rows={rows}
-              editingRowIndex={editingRowIndex}
-              showBackgrounds={showBackgrounds}
-              initialAlignBottom={initialAlignBottom}
-              transitions={transitions}
-              projection={projection}
-              item={VirtualizedItem}
-              shift={shiftItems || layout.shift}
-              scrollAnchors={scrollAnchors}
-              onResize={layout.onResize}
-              renderRow={renderRow}
-            />
-          </RowTransitionsContext>
-        </VirtualizedRowsContext>
+        <TranscriptEnvironmentProvider>
+          <ShowBackgroundsContext value={showBackgrounds}>
+            <VirtualizedRowsContext value={rowOptions}>
+              <RowTransitionsContext value={transitions}>
+                <TranscriptWindow
+                  ref={virtuaRef}
+                  rows={rows}
+                  editingRowIndex={editingRowIndex}
+                  showBackgrounds={showBackgrounds}
+                  initialAlignBottom={initialAlignBottom}
+                  transitions={transitions}
+                  projection={projection}
+                  item={VirtualizedItem}
+                  shift={shiftItems || layout.shift}
+                  scrollAnchors={scrollAnchors}
+                  onResize={layout.onResize}
+                  renderRow={renderRow}
+                />
+              </RowTransitionsContext>
+            </VirtualizedRowsContext>
+          </ShowBackgroundsContext>
+        </TranscriptEnvironmentProvider>
       </div>
       {hasNewer && (
         <div className='mx-auto w-full pt-8' style={innerStyle}>
@@ -380,10 +384,9 @@ function VirtualizedItem({
           >
             {row.promotedToolCallIds ? content : (
               <div
-                className={cn(
-                  'chat-work-row',
-                  precedesNote && 'chat-work-before-note',
-                )}
+                className={precedesNote
+                  ? 'chat-work-row chat-work-before-note'
+                  : 'chat-work-row'}
               >
                 {content}
               </div>

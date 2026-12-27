@@ -1,6 +1,5 @@
 import { type createRowExpansionStore, MAX_COLLAPSED_ROW_HEIGHT, type RowTransition } from '@/lib/chat/row-expansion-state'
 import type { MessageRow } from '@/lib/chat/rows'
-import { cn } from '@/lib/utils'
 import { type ReactNode, type RefObject, useLayoutEffect, useSyncExternalStore } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
@@ -20,11 +19,10 @@ export function VirtualizedRowTransition({
     <div
       data-slot='virtualized-row-transition'
       data-state={state}
-      inert={collapsed}
-      className={cn(
-        'grid',
-        collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
-      )}
+      inert={state === 'closing'}
+      className={collapsed
+        ? 'grid grid-rows-[0fr] opacity-0'
+        : 'grid grid-rows-[1fr] opacity-100'}
     >
       <div className='min-h-0 min-w-0'>
         <div data-slot='virtualized-row-content' className='flow-root'>

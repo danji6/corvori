@@ -16,21 +16,33 @@ export type Scope = {
   rule: string
 }
 
+const MAX_SCOPE_CACHE = 64
+const scopeCache = new Map<string, Scope>()
+
 /** The scope `look` is mounted under, derived from the rule it produces. */
 export function scopedAppearance(look: Look): Scope | null {
   const { vars, isDark } = look
   const css = joinCss(look.css)
   if (!css && !vars) return null
 
-  const key = `cc-${css.length.toString(36)}-${hash(`${vars ?? ''}\0${css}`)}`
+  const cacheKey = `${isDark ? '1' : '0'}\0${vars ?? ''}\0${css}`
+  const cached = scopeCache.get(cacheKey)
+  if (cached) return cached
 
-  return {
+  const key = `cc-${css.length.toString(36)}-${hash(`${vars ?? ''}\0${css}`)}`
+  const scope: Scope = {
     key,
     className: vars ? `${key} theme-scope ${isDark ? 'dark' : 'light'}` : key,
     rule: [vars && `.${key}{${vars}}`, css && `@scope (.${key}) {\n${css}\n}`]
       .filter(Boolean)
       .join('\n'),
   }
+  if (scopeCache.size >= MAX_SCOPE_CACHE) {
+    const oldest = scopeCache.keys().next().value
+    if (oldest !== undefined) scopeCache.delete(oldest)
+  }
+  scopeCache.set(cacheKey, scope)
+  return scope
 }
 
 const sheets = new Map<string, { element: HTMLStyleElement; refs: number }>()

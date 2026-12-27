@@ -31,10 +31,22 @@ function mergePatch<T extends { settings?: Doc<'sessions'>['settings'] }>(
   }
 }
 
-const currentSessionId = () =>
-  location.pathname === '/'
-    ? new URLSearchParams(location.search).get('id')
+let lastSessionPathname: string | undefined
+let lastSessionSearch: string | undefined
+let lastSessionId: string | null = null
+
+const currentSessionId = () => {
+  const { pathname, search } = location
+  if (pathname === lastSessionPathname && search === lastSessionSearch) {
+    return lastSessionId
+  }
+  lastSessionPathname = pathname
+  lastSessionSearch = search
+  lastSessionId = pathname === '/'
+    ? new URLSearchParams(search).get('id')
     : null
+  return lastSessionId
+}
 const noSession = () => null
 
 /** Subscribes to `?id` alone to prevent unecessary re-renders. */

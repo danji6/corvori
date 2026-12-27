@@ -1,5 +1,6 @@
-import { useMessageAppearance } from '@/hooks/chat/appearances'
+import { useMessageAppearance, useMessageAppearanceWithEnv } from '@/hooks/chat/appearances'
 import { useMessageStore } from '@/hooks/chat/messages'
+import { type TranscriptEnvironment, useTranscriptEnvironment } from '@/hooks/chat/transcript-environment'
 import { type MessageBackgroundRange, messageBackgroundRanges } from '@/lib/chat/message-backgrounds'
 import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import type { MessageRow } from '@/lib/chat/rows'
@@ -374,14 +375,41 @@ const SenderTint = memo(function SenderTint({
   messageId: string
 }) {
   const store = useMessageStore()
+  const env = useTranscriptEnvironment()
   const role = useSyncExternalStore(
     store.subscribe,
     () => store.getMessage(messageId)?.role,
   )
   const record = useSyncExternalStore(store.subscribe,
     () => store.getMessageMetadata(messageId))
-  const { look } = useMessageAppearance(role ?? 'system', record)
-  const palette = useScopedAppearance({ vars: look.vars, isDark: look.isDark })
 
-  return <div data-slot='message-background-tint' className={palette} />
+  return env
+    ? <SenderTintWithEnv role={role ?? 'system'} record={record} env={env} />
+    : <StandaloneSenderTint role={role ?? 'system'} record={record} />
 })
+
+function SenderTintWithEnv({
+  role,
+  record,
+  env,
+}: {
+  role: string
+  record: ReturnType<ReturnType<typeof useMessageStore>['getMessageMetadata']>
+  env: TranscriptEnvironment
+}) {
+  const { look } = useMessageAppearanceWithEnv(role, record, env)
+  const palette = useScopedAppearance({ vars: look.vars, isDark: look.isDark })
+  return <div data-slot='message-background-tint' className={palette} />
+}
+
+function StandaloneSenderTint({
+  role,
+  record,
+}: {
+  role: string
+  record: ReturnType<ReturnType<typeof useMessageStore>['getMessageMetadata']>
+}) {
+  const { look } = useMessageAppearance(role, record)
+  const palette = useScopedAppearance({ vars: look.vars, isDark: look.isDark })
+  return <div data-slot='message-background-tint' className={palette} />
+}

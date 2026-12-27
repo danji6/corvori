@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useQuery } from 'convex/react'
+import { useCallback } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
@@ -15,17 +16,19 @@ import { NavigationRail } from '../navigation-rail'
 export function MessageNavigation(props: MessageNavigationProps) {
   const { inset } = props
   const { items, active, jump } = useMessageDestinations(props)
+  const destination = useCallback(
+    (index: number) => {
+      const { id, role } = items[index]!
+      const name = role === 'user' ? 'User message' : 'Assistant reply'
+      return {
+        key: id,
+        label: `${name} · ${index + 1} of ${items.length}`,
+        preview: <MessagePreview messageId={id} />,
+      }
+    },
+    [items],
+  )
   if (!items.length) return null
-
-  function destination(index: number) {
-    const { id, role } = items[index]!
-    const name = role === 'user' ? 'User message' : 'Assistant reply'
-    return {
-      key: id,
-      label: `${name} · ${index + 1} of ${items.length}`,
-      preview: <MessagePreview messageId={id} />,
-    }
-  }
 
   return (
     <div className='message-navigation-gutter pointer-events-none sticky top-0 z-10 h-0 shrink-0 self-end'>

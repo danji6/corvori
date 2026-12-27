@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useElementHeight } from '@/hooks/measure'
 import { cn } from '@/lib/utils'
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 type Destination = {
   key: string
@@ -168,7 +168,7 @@ function RailMark({ tooltip, item, index, active, step, jump }: MarkProps) {
 }
 
 /** A vertical tab stop with fixed hit targets and independently scrolling marks. */
-export function NavigationRail(props: RailProps) {
+export const NavigationRail = memo(function NavigationRail(props: RailProps) {
   const { side, label, count, active, destination } = props
   const rail = useRailViewport(props)
   const { container, viewport, indices, navigate, step, setFirst } = rail
@@ -223,4 +223,4 @@ export function NavigationRail(props: RailProps) {
       </Tooltip>
     </div>
   )
-}
+})

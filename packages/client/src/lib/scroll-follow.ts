@@ -50,10 +50,7 @@ export class FollowAnimation {
 
   /** Keeps a clamped tail aligned while a shrink is remeasured. */
   syncLayout(heightShrank = false) {
-    if (this.layoutPosition) {
-      this.layoutPosition.restore()
-      return
-    }
+    if (this.layoutPosition) return this.layoutPosition.restore()
     const target = this.options.target()
     if (!target || !heightShrank) return
 

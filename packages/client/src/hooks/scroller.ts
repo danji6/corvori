@@ -63,7 +63,7 @@ export function useScroller(
   }, [])
 
   const syncLayoutPosition = useCallback(() => {
-    scrollerRef.current?.syncLayoutPosition()
+    return scrollerRef.current?.syncLayoutPosition()
   }, [])
 
   const pauseFollow = useCallback((direction: 1 | -1) => {
@@ -99,8 +99,7 @@ export function useScroller(
 
   useEffect(() => {
     if (scrollerRef.current) {
-      scrollerRef.current.keepFollowingOnLayout =
-        options?.keepFollowingOnLayout ?? false
+      scrollerRef.current.keepFollowingOnLayout = options?.keepFollowingOnLayout ?? false
     }
   }, [options?.keepFollowingOnLayout])
 
@@ -132,10 +131,9 @@ export function useScroller(
     const sentinel = sentinelRef.current
     if (!scroller || !scrollElement || !sentinel) return
 
-    const target =
-      mode === 'window'
-        ? new WindowScrollTarget()
-        : new ElementScrollTarget(scrollElement)
+    const target = mode === 'window'
+      ? new WindowScrollTarget()
+      : new ElementScrollTarget(scrollElement)
 
     scroller.setElements(target, scrollElement, sentinel)
 

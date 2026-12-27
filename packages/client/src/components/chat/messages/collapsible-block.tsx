@@ -1,4 +1,5 @@
 import { Accordion } from '@/components/ui/accordion'
+import { buttonVariants } from '@/components/ui/button'
 import { Collapsible, useCollapsible } from '@/components/ui/collapsible'
 import { RippleButton, type RippleButtonProps } from '@/components/ui/ripple-button'
 import type { ScrollLayoutAnchor } from '@/lib/scroll-layout'
@@ -7,6 +8,16 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { useGrowOnly } from './grow-only'
 import { useMessageList, usePendingMessageLayout } from './message-list/message-list-context'
+
+const STATIC_TRIGGER_CLASS = cn(
+  buttonVariants({ variant: 'stealth', size: 'sm' }),
+  'relative isolate w-full min-w-0 shrink grow justify-start gap-2 overflow-hidden rounded-lg text-left has-[>svg]:px-(--work-body-padding)',
+)
+
+const STATIC_INSET_SHELL_CLASS =
+  'flex flex-col group w-full min-w-0 rounded-none border-0 border-transparent chat-block-inset data-[open=true]:chat-block-inset-surface'
+
+const STATIC_INSET_ROW_SHELL_CLASS = `${STATIC_INSET_SHELL_CLASS} chat-block-inset-row`
 
 export type CollapsibleBlockProps = React.ComponentPropsWithoutRef<'div'> & {
   label: React.ReactNode
@@ -83,6 +94,25 @@ export function CollapsibleBlock({
       {children}
     </div>
   )
+
+  if (collapsible && !canExpand && !onLabelClick) {
+    return (
+      <StaticCollapsibleBlock
+        label={label}
+        leadingIcon={leadingIcon}
+        actions={actions}
+        shimmer={shimmer}
+        surface={surface}
+        dense={dense}
+        footer={footer}
+        className={className}
+        headerClassName={headerClassName}
+        triggerClassName={triggerClassName}
+        labelClassName={labelClassName}
+        {...rest}
+      />
+    )
+  }
 
   const shellClassName = cn(
     'group w-full min-w-0 rounded-none border border-transparent motion-safe:transition-[background-color,border-color,border-radius,box-shadow]',
@@ -164,8 +194,99 @@ export function CollapsibleBlock({
             />
             {actions}
           </div>
-          <Content id={contentId}>{body}</Content>
+          {canExpand && <Content id={contentId}>{body}</Content>}
         </Collapsible>
+      </div>
+      {footer}
+    </>
+  )
+}
+
+type StaticCollapsibleBlockProps =
+  & Pick<
+    CollapsibleBlockProps,
+    | 'label'
+    | 'leadingIcon'
+    | 'actions'
+    | 'shimmer'
+    | 'surface'
+    | 'dense'
+    | 'footer'
+    | 'className'
+    | 'headerClassName'
+    | 'triggerClassName'
+    | 'labelClassName'
+  >
+  & React.ComponentPropsWithoutRef<'div'>
+
+/** Renders a non-expandable block without collapsible state or ripple wiring. */
+function StaticCollapsibleBlock({
+  label,
+  leadingIcon,
+  actions,
+  shimmer = false,
+  surface = false,
+  dense = false,
+  footer,
+  className,
+  headerClassName,
+  triggerClassName,
+  labelClassName,
+  ...rest
+}: StaticCollapsibleBlockProps) {
+  const insetRow = surface === 'inset-row' || surface === true
+  const insetSurface = surface === 'inset' || insetRow
+  const shellClass = surface === 'inset' && !className
+    ? STATIC_INSET_SHELL_CLASS
+    : surface === 'inset-row' && !className
+    ? STATIC_INSET_ROW_SHELL_CLASS
+    : cn(
+      'group flex w-full min-w-0 flex-col rounded-none border border-transparent',
+      surface === true
+        && 'data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border rounded-2xl data-[open=true]:rounded-(--work-surface-radius)',
+      insetSurface && 'chat-block-inset',
+      insetSurface
+        && surface !== true
+        && 'data-[open=true]:chat-block-inset-surface border-0',
+      insetRow && 'chat-block-inset-row',
+      className,
+    )
+  const headerClass = !headerClassName && insetSurface && dense
+    ? 'chat-block-header flex min-w-0 items-center'
+    : cn(
+      'chat-block-header flex min-w-0 items-center',
+      !insetSurface && 'px-(--work-body-padding)',
+      !dense && 'min-h-9',
+      headerClassName,
+    )
+
+  return (
+    <>
+      <div className={insetSurface ? 'flow-root' : undefined}>
+        <div
+          data-slot='collapsible-root'
+          data-open={false}
+          className={shellClass}
+          {...rest}
+        >
+          <div className={headerClass}>
+            <button
+              type='button'
+              data-block-trigger=''
+              className={triggerClassName
+                ? cn(STATIC_TRIGGER_CLASS, triggerClassName)
+                : STATIC_TRIGGER_CLASS}
+            >
+              <Label
+                leadingIcon={leadingIcon}
+                label={label}
+                shimmer={shimmer}
+                className={labelClassName}
+              />
+            </button>
+            {actions}
+          </div>
+        </div>
       </div>
       {footer}
     </>
@@ -181,16 +302,15 @@ type LabelProps = {
 }
 
 function Label({ ref, leadingIcon, label, shimmer, className }: LabelProps) {
+  const baseClass = shimmer
+    ? 'min-w-0 truncate text-xs text-shimmer'
+    : 'min-w-0 truncate text-xs text-muted-foreground'
   return (
     <>
       {leadingIcon}
       <span
         ref={ref}
-        className={cn(
-          'min-w-0 truncate text-xs',
-          shimmer ? 'text-shimmer' : 'text-muted-foreground',
-          className,
-        )}
+        className={className ? cn(baseClass, className) : baseClass}
       >
         {label}
       </span>
@@ -311,6 +431,7 @@ function Trigger({
   return (
     <CollapsibleTrigger
       data-block-trigger=''
+      render={<button type='button' />}
       isOpen={isOpen}
       showChevron={showChevron}
       aria-controls={showChevron ? contentId : undefined}

@@ -441,14 +441,15 @@ export class Scroller {
   /** Aligns the bottom as soon as virtual rows commit their measured heights. */
   syncLayoutPosition = () => {
     const position = this.layoutPosition
-    if (position?.anchor === 'bottom') position.restore()
-    this._syncFollowLayout()
+    if (position?.anchor === 'bottom') return position.restore()
+    const lifetime = this._syncFollowLayout()
     if (this.isFollowing) this.animation.wake()
+    return lifetime
   }
 
   private _syncFollowLayout(heightShrank?: boolean) {
     if (!this.isFollowing || this._stopCondition !== null) return
-    if (this._ownsScroll()) this.animation.syncLayout(heightShrank)
+    if (this._ownsScroll()) return this.animation.syncLayout(heightShrank)
   }
 
   scrollToTop = () => {

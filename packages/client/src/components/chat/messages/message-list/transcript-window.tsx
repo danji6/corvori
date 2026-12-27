@@ -14,6 +14,11 @@ import { positionTransitionContent } from './transition-content'
 
 type ItemComponent = ComponentType<CustomItemComponentProps>
 
+type RetainedRows = {
+  lifetime: AbortSignal
+  keys: ReadonlySet<string>
+}
+
 type TranscriptWindowProps = {
   ref: RefObject<WindowVirtualizerHandle | null>
   rows: readonly MessageRow[]
@@ -119,21 +124,20 @@ export function TranscriptWindow({
     useInitialTail ? fallbackViewportSize : undefined,
   )
 
-  const restoreViewport = useEffectEvent(() => {
-    // Only fill gaps before the scroll event. Forcing symmetric overscan on
-    // every frame remounts rows Virtua just dropped behind the moving viewport.
+  const { retain, windowIndices } = useRetainedWindow(rows, visibleIndices)
+  const restoreViewport = useEffectEvent((lifetime: AbortSignal) => {
     const start = -root.current!.getBoundingClientRect().top
-    if (transcript.coversViewport(visibleIndices, start)) return
+    const covered = transcript.coversViewport(visibleIndices, start)
+    retain(covered ? lifetime : undefined)
+    if (covered) return
+
+    // A large jump needs new rows before the browser emits scroll.
     setRestoredViewport({ storeOffset: store.$getScrollOffset(), start })
   })
 
   useLayoutEffect(() => {
-    if (!onRowsMeasured) return
-    const previousOffset = window.scrollY
-    onRowsMeasured()
-    if (window.scrollY === previousOffset) return
-
-    restoreViewport()
+    const lifetime = onRowsMeasured?.()
+    if (lifetime) restoreViewport(lifetime)
   }, [onRowsMeasured, totalSize])
 
   useLayoutEffect(() => {
@@ -172,9 +176,7 @@ export function TranscriptWindow({
   const pinnedIndices = editOutsideRange && keepEditorMounted
     ? [...anchoredIndices, editingRowIndex]
     : anchoredIndices
-  const renderedIndices = pinnedIndices.length
-    ? [...new Set([...visibleIndices, ...pinnedIndices])].sort((a, b) => a - b)
-    : visibleIndices
+  const renderedIndices = mergeIndices(windowIndices, pinnedIndices)
 
   return (
     <div
@@ -191,7 +193,10 @@ export function TranscriptWindow({
         height: totalSize,
         // The clipped content must not contribute overflow to window scrolling.
         overflowY: transitions.size ? 'clip' : undefined,
-        pointerEvents: store.$isScrolling() ? 'none' : undefined,
+        // Avoid toggling inherited pointer-events across the whole transcript during transitions.
+        pointerEvents: !transitions.size && store.$isScrolling()
+          ? 'none'
+          : undefined,
       }}
     >
       <MessageMenuHitArea />
@@ -200,7 +205,7 @@ export function TranscriptWindow({
         layoutVersion={version}
         showBackgrounds={showBackgrounds}
         rows={rows}
-        visibleIndices={visibleIndices}
+        visibleIndices={windowIndices}
         getOffset={store.$getItemOffset}
         getSize={layout.$getItemSize}
       />
@@ -218,6 +223,44 @@ export function TranscriptWindow({
       ))}
     </div>
   )
+}
+
+/** Keeps rows and their backgrounds mounted until the bottom hold ends. */
+function useRetainedWindow(rows: readonly MessageRow[], visible: number[]) {
+  const [retained, setRetained] = useState<RetainedRows>()
+
+  function retain(lifetime: AbortSignal | undefined) {
+    // Snapshot one window only, even when streaming adds more rows.
+    if (retained?.lifetime === lifetime) return
+    if (!lifetime) return setRetained(undefined)
+    const keys = new Set(visible.map((index) => rows[index]!.key))
+    setRetained({ lifetime, keys })
+  }
+
+  useLayoutEffect(() => {
+    if (!retained) return
+    const release = () => setRetained(undefined)
+    const { lifetime } = retained
+    if (lifetime.aborted) return release()
+    lifetime.addEventListener('abort', release)
+    return () => lifetime.removeEventListener('abort', release)
+  }, [retained])
+
+  const retainedIndices = useMemo(() => {
+    if (!retained) return []
+    const indices: number[] = []
+    rows.forEach((row, index) => {
+      if (retained.keys.has(row.key)) indices.push(index)
+    })
+    return indices
+  }, [rows, retained])
+
+  return { retain, windowIndices: mergeIndices(visible, retainedIndices) }
+}
+
+function mergeIndices(visible: number[], extra: number[]) {
+  if (!extra.length) return visible
+  return [...new Set([...visible, ...extra])].sort((a, b) => a - b)
 }
 
 type TranscriptItemProps = {

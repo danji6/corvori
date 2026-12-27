@@ -17,13 +17,16 @@ export const VirtualizedRowsContext = createContext<VirtualizedRows>({
   backgroundGroups: [],
 })
 
+export const ShowBackgroundsContext = createContext(false)
+
 export const RowRevealContext = createContext(false)
 
 type MessageListContextValue = {
   scrollRef: React.RefObject<HTMLElement | null>
   scrollCoordinator?: ScrollCoordinator
   onLayoutChange: (anchor?: ScrollLayoutAnchor) => (() => void) | void
-  onRowsMeasured?: () => void
+  /** Returns the lifetime of the layout hold that moved the viewport. */
+  onRowsMeasured?: () => AbortSignal | undefined
   releaseFollow: () => void
   resumeFollow: () => void
   trackPendingLayout?: () => () => void
@@ -33,8 +36,9 @@ type MessageListContextValue = {
   topPadding: number
 }
 
-export const [MessageListContext, useMessageList] =
-  createOptionalContext<MessageListContextValue>()
+export const [MessageListContext, useMessageList] = createOptionalContext<
+  MessageListContextValue
+>()
 
 /** Keeps edge navigation active until a mounted row's initial data arrives. */
 export function usePendingMessageLayout(pending: boolean) {

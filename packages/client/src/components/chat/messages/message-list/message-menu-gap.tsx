@@ -24,15 +24,19 @@ export function MessageMenuGap({
     return <MessageMenuSpace style={style} />
   }
 
+  const split = row.messageId !== adjacent.messageId
+  if (!split) {
+    return <GapTrigger aria-hidden style={style} rowKey={row.key} />
+  }
+
   const own = <GapTrigger rowKey={row.key} />
   const other = <GapTrigger rowKey={adjacent.key} side={trailing ? 'next' : 'previous'} />
-  const split = row.messageId !== adjacent.messageId
 
   return (
     <div aria-hidden className='grid auto-rows-fr' style={style}>
-      {split && !trailing && other}
+      {!trailing && other}
       {own}
-      {split && trailing && other}
+      {trailing && other}
     </div>
   )
 }
@@ -52,9 +56,16 @@ function shareMessageSpace(row: MessageRow, adjacent: MessageRow) {
 type GapTriggerProps = {
   rowKey: string
   side?: 'previous' | 'next'
+  style?: React.CSSProperties
+  'aria-hidden'?: boolean
 }
 
-function GapTrigger({ rowKey, side }: GapTriggerProps) {
+function GapTrigger({
+  rowKey,
+  side,
+  style,
+  'aria-hidden': ariaHidden,
+}: GapTriggerProps) {
   function findTrigger(target: HTMLElement) {
     const own = target.closest('[data-slot="virtualized-item"]')
     const row = side === 'previous'
@@ -87,6 +98,8 @@ function GapTrigger({ rowKey, side }: GapTriggerProps) {
 
   return (
     <div
+      aria-hidden={ariaHidden}
+      style={style}
       data-context-menu-trigger
       onContextMenu={forwardMouse}
       onMouseDown={forwardMouse}

@@ -4,7 +4,7 @@ import type { MessageRow } from '@/lib/chat/rows'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { usePaginatedQuery } from 'convex/react'
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
 export type MessageNavigationProps = {
@@ -75,35 +75,43 @@ export function useMessageDestinations(props: MessageNavigationProps) {
   const [selected, setSelected] = useState<string>()
   const pending = useRef<string | null>(null)
 
-  useLayoutEffect(() => {
-    const sync = () => {
-      if (pending.current) return
-      setSelected(readingPosition({ rows, virtualizer, inset, atTail }, indices))
-    }
-    sync()
+  const sync = useEffectEvent(() => {
+    if (pending.current) return
+    setSelected(readingPosition({ rows, virtualizer, inset, atTail }, indices))
+  })
+
+  useEffect(() => {
     window.addEventListener('scroll', sync, { passive: true })
     window.addEventListener('resize', sync)
     return () => {
       window.removeEventListener('scroll', sync)
       window.removeEventListener('resize', sync)
     }
+  }, [])
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(sync)
+    return () => cancelAnimationFrame(frame)
   }, [rows, virtualizer, inset, atTail, indices])
 
-  function jump(index: number) {
-    const { id } = items[index]!
-    onNavigate?.()
-    pending.current = id
-    setSelected(id)
-    const finish = () => {
-      if (pending.current === id) pending.current = null
-    }
-    requestScrollToMessage(id, undefined, undefined, {
-      anchorById: true,
-      onSettled: finish,
-      onCancelled: finish,
-      onNotFound: finish,
-    })
-  }
+  const jump = useCallback(
+    (index: number) => {
+      const { id } = items[index]!
+      onNavigate?.()
+      pending.current = id
+      setSelected(id)
+      const finish = () => {
+        if (pending.current === id) pending.current = null
+      }
+      requestScrollToMessage(id, undefined, undefined, {
+        anchorById: true,
+        onSettled: finish,
+        onCancelled: finish,
+        onNotFound: finish,
+      })
+    },
+    [items, onNavigate, requestScrollToMessage],
+  )
 
   const active = indices.get(selected ?? '') ?? items.length - 1
   return { items, active, jump }

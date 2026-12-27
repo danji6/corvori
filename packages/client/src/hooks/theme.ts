@@ -1,31 +1,12 @@
 import { useStableValue } from '@/hooks/stable-value'
 import { useWorker } from '@/hooks/worker'
-import {
-  type ThemeMode,
-  applyTheme,
-  hexColorOrNull,
-  isDarkModePreferred,
-  matchDarkMode,
-  removeTheme,
-  suppressNextThemeAnimation,
-} from '@/lib/theme'
+import { applyTheme, hexColorOrNull, isDarkModePreferred, matchDarkMode, removeTheme, suppressNextThemeAnimation, type ThemeMode } from '@/lib/theme'
 import { generateThemeCss } from '@/lib/theme-worker'
 import { imageLoad } from '@/lib/utils'
 import { ThemeWorker, type ThemeWorkerApi, type WorkerApi } from '@/workers'
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-const classRegistry = new Map<
-  string,
-  { count: number; initiallyHad: boolean }
->()
+const classRegistry = new Map<string, { count: number; initiallyHad: boolean }>()
 
 /**
  * Main hook for Material 3 theme generation.
@@ -250,20 +231,35 @@ export function useClassName(className: string | null | undefined) {
   }, [className])
 }
 
+const darkModeListeners = new Set<() => void>()
+let darkModeObserver: MutationObserver | null = null
+
+function subscribeToDarkMode(listener: () => void) {
+  darkModeListeners.add(listener)
+  if (!darkModeObserver) {
+    darkModeObserver = new MutationObserver(() => {
+      for (const notify of darkModeListeners) notify()
+    })
+    darkModeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    })
+  }
+  return () => {
+    darkModeListeners.delete(listener)
+    if (darkModeListeners.size === 0 && darkModeObserver) {
+      darkModeObserver.disconnect()
+      darkModeObserver = null
+    }
+  }
+}
+
+function getIsDarkMode(): boolean {
+  return document.documentElement.classList.contains('dark')
+}
+
 export function useIsDarkMode(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      const root = document.documentElement
-      const observer = new MutationObserver(listener)
-      observer.observe(root, {
-        attributes: true,
-        attributeFilter: ['class'],
-      })
-      return () => observer.disconnect()
-    },
-    () => document.documentElement.classList.contains('dark'),
-    () => false,
-  )
+  return useSyncExternalStore(subscribeToDarkMode, getIsDarkMode, () => false)
 }
 
 function subscribeToColorScheme(listener: () => void) {

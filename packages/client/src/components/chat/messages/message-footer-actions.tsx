@@ -6,10 +6,9 @@ import { extractTextFromMessage } from '@/lib/chat'
 import type { MessageRow } from '@/lib/chat/rows'
 import { cn } from '@/lib/utils'
 import type { UIMessage } from 'ai'
-import { useContext } from 'react'
+import { useSyncExternalStore } from 'react'
 
 import { useMessage } from './message-context'
-import { VirtualizedRowsContext } from './message-list/message-list-context'
 
 const ACTION_BUTTON_CLASS =
   'text-muted-foreground/80 hover:text-foreground size-6 cursor-pointer [&_svg]:size-3.5!'
@@ -56,7 +55,7 @@ export function MessageFooterActions({
 }: MessageFooterActionsProps) {
   const messageCtx = useMessage()
   const store = useMessageStore()
-  const { rows } = useContext(VirtualizedRowsContext)
+  const rows = useSyncExternalStore(store.subscribe, store.getRows)
   const retryMessage = useRetryMessage()
 
   const copyText = copyableFooterText(

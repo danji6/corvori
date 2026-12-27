@@ -15,6 +15,7 @@ export function preserveLayoutPosition(
   { anchor, pending, done }: LayoutPositionOptions,
 ) {
   const top = target.getScrollTop()
+  const lifetime = new AbortController()
   let height = target.getScrollHeight()
 
   const restore = (scrollHeight = target.getScrollHeight()) => {
@@ -22,6 +23,7 @@ export function preserveLayoutPosition(
     const position = anchor === 'bottom' ? bottom : Math.min(top, bottom)
     if (Math.abs(target.getScrollTop() - position) > 0.5) {
       target.setScrollTop(position)
+      return lifetime.signal
     }
   }
 
@@ -33,7 +35,14 @@ export function preserveLayoutPosition(
       height = next
       return delta
     },
-    { pending, onDone: done, tolerance: anchor === 'bottom' ? 0 : undefined },
+    {
+      pending,
+      tolerance: anchor === 'bottom' ? 0 : undefined,
+      onDone: () => {
+        lifetime.abort()
+        done()
+      },
+    },
   )
 
   return { anchor, restore, cancel }

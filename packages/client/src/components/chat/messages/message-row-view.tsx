@@ -1,6 +1,8 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
 import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useUserProfile } from '@/hooks/chat'
+import { useMessageAppearanceWithEnv } from '@/hooks/chat/appearances'
 import { useAuthorProfile } from '@/hooks/chat/author-profile'
+import { type TranscriptEnvironment, useTranscriptEnvironment } from '@/hooks/chat/transcript-environment'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
 import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
 import type { PartGroup } from '@/lib/chat/parts'
@@ -24,7 +26,7 @@ import { MessageContext } from './message-context'
 import { MessageFooter } from './message-footer'
 import { MessageHeader } from './message-header'
 import { highlightTargetForRow, useMessageHighlightRef } from './message-highlight-context'
-import { VirtualizedRowsContext } from './message-list/message-list-context'
+import { ShowBackgroundsContext } from './message-list/message-list-context'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
 import { ReasoningHeader } from './reasoning-header'
@@ -148,18 +150,67 @@ type RowShellProps = {
   children: React.ReactNode
 }
 
-function RowShell({
+function RowShell(props: RowShellProps) {
+  const env = useTranscriptEnvironment()
+  return env
+    ? <RowShellWithEnv {...props} env={env} />
+    : <StandaloneRowShell {...props} />
+}
+
+function StandaloneRowShell(props: RowShellProps) {
+  const session = useActiveSession()
+  const profile = useUserProfile()
+  const role = messageDisplayRole(props.message, props.messageMeta)
+  const appearance = useMessageAppearance(role, props.messageMeta)
+  return (
+    <RowShellBody
+      {...props}
+      role={role}
+      session={session}
+      profile={profile}
+      appearance={appearance}
+    />
+  )
+}
+
+function RowShellWithEnv({
+  env,
+  ...props
+}: RowShellProps & { env: TranscriptEnvironment }) {
+  const role = messageDisplayRole(props.message, props.messageMeta)
+  const appearance = useMessageAppearanceWithEnv(role, props.messageMeta, env)
+  return (
+    <RowShellBody
+      {...props}
+      role={role}
+      session={env.session}
+      profile={env.profile}
+      appearance={appearance}
+    />
+  )
+}
+
+type RowShellBodyProps = RowShellProps & {
+  role: ReturnType<typeof messageDisplayRole>
+  session: TranscriptEnvironment['session']
+  profile: TranscriptEnvironment['profile']
+  appearance: ReturnType<typeof useMessageAppearance>
+}
+
+function RowShellBody({
   message,
   messageMeta,
   row,
   naturalHeight,
+  role,
+  session,
+  profile,
+  appearance,
   children,
-}: RowShellProps) {
+}: RowShellBodyProps) {
   const rowRef = useRef<HTMLDivElement>(null)
   // The header's row includes the gutter, even when the text column stays fixed.
   const headerWidthRef = row.kind === 'header' ? rowRef : undefined
-  const session = useActiveSession()
-  const profile = useUserProfile()
   const isStreaming = useIsMessageStreaming(message.id)
   const structureSig = useMemo(
     () => messageStructureSignature(message),
@@ -205,11 +256,13 @@ function RowShell({
     [message.id, canEdit, canMutate, content],
   )
 
-  const role = messageDisplayRole(message, messageMeta)
-  const { look, code } = useMessageAppearance(role, messageMeta)
+  const { look, code } = appearance
   const appearanceClass = useScopedAppearance(look)
 
   const roleClass = role === 'user' ? 'user' : role === 'system' ? 'sys' : 'ai'
+  const skipGrowOnly = row.kind === 'footer'
+    || naturalHeight
+    || (!isStreaming && row.kind === 'group' && Boolean(row.workId))
 
   const contentRow = (
     <div
@@ -217,15 +270,11 @@ function RowShell({
       data-slot='message-row'
       data-role={role}
       data-message-id={message.id}
-      className={cn(
-        'relative z-10 flex min-w-0 flex-col items-start',
-        row.kind === 'header' ? 'chat-message-header-row' : 'w-full',
-        // Keep long presses from selecting transcript text on mobile
-        isTouchDevice() && 'select-none',
-        roleClass,
-      )}
+      className={`relative z-10 flex min-w-0 flex-col items-start ${
+        row.kind === 'header' ? 'chat-message-header-row' : 'w-full'
+      }${isTouchDevice() ? ' select-none' : ''} ${roleClass}`}
     >
-      {row.kind === 'footer' || naturalHeight
+      {skipGrowOnly
         ? children
         : (
           <GrowOnly growKey={growKey} widthRef={headerWidthRef}>
@@ -275,7 +324,7 @@ type HeaderRowProps = {
 }
 
 function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
-  const { showBackgrounds } = useContext(VirtualizedRowsContext)
+  const showBackgrounds = useContext(ShowBackgroundsContext)
   const highlightRef = useMessageHighlightRef(message.id)
   const avatarHighlightRef = useMessageHighlightRef(
     showBackgrounds ? null : message.id,
@@ -367,18 +416,16 @@ function GroupRow({
   return (
     <div
       data-slot='message-group'
-      className={cn(
-        'w-full max-w-full wrap-break-word',
-        inWorkGroup && 'pl-(--work-row-inset)',
-      )}
+      className={inWorkGroup
+        ? 'w-full max-w-full pl-(--work-row-inset) wrap-break-word'
+        : 'w-full max-w-full wrap-break-word'}
     >
       <div
         ref={highlightRef}
         data-slot='message-highlight-target'
-        className={cn(
-          'min-w-0',
-          isFullWidth ? 'chat-transcript-full-width' : 'w-full',
-        )}
+        className={isFullWidth
+          ? 'chat-transcript-full-width min-w-0'
+          : 'w-full min-w-0'}
       >
         {row.summary && row.reasoning
           ? <SummaryWithReasoning row={row} message={message} />

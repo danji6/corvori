@@ -736,7 +736,7 @@ test('file changes have individual rows and persistent diff toggles', async ({ p
 
 test('work details grow upward at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 530 })
-  await page.goto('/?fixture=notes&id=notes&fileChanges&longShell')
+  await page.goto('/?fixture=notes&id=notes&fileChanges&longShell&backgrounds')
   const work = page.locator('[data-slot="work-block"]')
   await expect(work).toBeInViewport({ ratio: 1 })
   await expect
@@ -747,22 +747,13 @@ test('work details grow upward at the bottom', async ({ page }) => {
     )
     .toBeLessThanOrEqual(1)
 
-  const { start, end, frames, removed } = await work.evaluate(async (button) => {
+  const { start, end, frames, released } = await work.evaluate(async (button) => {
     const start = scrollY
     const frames: { bottomDistance: number; opening: boolean }[] = []
-    // Rows above the viewport should leave once as the window moves down.
-    const removed: string[] = []
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.removedNodes) {
-          const key = node instanceof HTMLElement && node.dataset.rowKey
-          if (key) removed.push(key)
-        }
-      }
-    })
-    observer.observe(button.closest('[data-slot="transcript-window"]')!, {
-      childList: true,
-    })
+    const root = button.closest('[data-slot="transcript-window"]')!
+    const original = Array.from(root.querySelectorAll(
+      ':scope > [data-row-key], [data-slot="message-background-part"]',
+    ))
     const deadline = performance.now() + 5000
     let lastHeight = -1
     let stable = 0
@@ -774,6 +765,9 @@ test('work details grow upward at the bottom', async ({ page }) => {
           '[data-work-id] [data-slot="virtualized-row-transition"][data-state]',
         ),
       )
+      if (opening && original.some((node) => !node.isConnected)) {
+        throw new Error('Rows or backgrounds were removed during expansion')
+      }
       const hasDetails = Boolean(document.querySelector('[data-work-id]'))
       const height = document.documentElement.scrollHeight
       stable = hasDetails && !opening && height === lastHeight ? stable + 1 : 0
@@ -781,9 +775,9 @@ test('work details grow upward at the bottom', async ({ page }) => {
       frames.push({ bottomDistance: height - innerHeight - scrollY, opening })
       if (stable >= 8) break
     }
-    observer.disconnect()
     if (stable < 8) throw new Error('The work details did not finish expanding')
-    return { start, end: scrollY, frames, removed }
+    const released = original.some((node) => !node.isConnected)
+    return { start, end: scrollY, frames, released }
   })
 
   expect(frames.some((frame) => frame.opening)).toBe(true)
@@ -791,7 +785,7 @@ test('work details grow upward at the bottom', async ({ page }) => {
     true,
   )
   expect(end).toBeGreaterThan(start + 20)
-  expect(removed).toEqual([...new Set(removed)])
+  expect(released).toBe(true)
 })
 
 test('preparing a work summary keeps the existing reply visible in place', async ({ page }) => {
