@@ -59,6 +59,12 @@ function settledLabel(output: YieldToolOutput | undefined) {
     : 'Hand-off cancelled'
 }
 
+function handoffStatus(remaining: number | undefined) {
+  if (remaining === undefined) return 'Waiting for confirmation'
+  if (remaining === 0) return 'Proceeding automatically…'
+  return `Proceeding automatically in ${Math.ceil(remaining / 1000)}s`
+}
+
 type YieldConfirmationProps = {
   messageId: string
   requestedName?: string
@@ -106,11 +112,9 @@ function YieldConfirmation({
           {requester} is requesting {target?.name ?? requestedName} to respond
           next…
         </span>
-        {fireAt !== undefined && (
-          <span className="text-muted-foreground text-xs">
-            Proceeding automatically in {Math.ceil(remaining / 1000)}s
-          </span>
-        )}
+        <span className="text-muted-foreground text-xs">
+          {handoffStatus(fireAt === undefined ? undefined : remaining)}
+        </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <RippleButton size="sm" onClick={() => void actions.accept()}>
