@@ -429,7 +429,10 @@ export const providerConnectionsClient = {
     }
     if (name.endsWith(':signIn')) {
       connected = true
-      return { url: 'about:blank', expiresAt: Date.now() + 300000 }
+      return {
+        url: 'https://auth.example.test/authorize?state=fixture',
+        expiresAt: Date.now() + 300000,
+      }
     }
     if (name.endsWith(':disconnect')) {
       connected = false

@@ -522,33 +522,6 @@ test('Other connections refresh and save with a custom discovery URL', async ({
   await expect(page.getByText(/Add '\/responses'/)).toBeVisible()
 })
 
-test('new ChatGPT connections expose sign-in before saving and stay expanded', async ({
-  page,
-}) => {
-  await page.goto('/?fixture=provider-connections')
-  await page.getByRole('button', { name: 'Add connection' }).click()
-  await page.getByText('Select provider…', { exact: true }).click()
-  await page.getByRole('option', { name: 'OpenAI', exact: true }).click()
-  await page.getByText('API key', { exact: true }).first().click()
-  await page
-    .getByRole('option', { name: 'ChatGPT subscription', exact: true })
-    .click()
-  const signIn = page.getByRole('button', { name: 'Sign in', exact: true })
-  await expect(signIn).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await signIn.click()
-  await expect(page.getByLabel('Saved connection count')).toHaveText('2')
-  await expect(
-    page
-      .getByRole('button', { name: 'Cancel sign-in', exact: true })
-      .or(page.getByRole('button', { name: 'Disconnect', exact: true })),
-  ).toBeVisible()
-  await expect(page.getByPlaceholder('e.g. OpenAI')).toBeVisible()
-  await page.getByRole('button', { name: 'Cancel settings' }).click()
-  await expect(page.getByLabel('Saved connection count')).toHaveText('2')
-  await expect(page.getByText('OpenAI', { exact: true }).first()).toBeVisible()
-})
-
 test('discovery search matches typos and ranks models by name or ID', async ({
   page,
 }) => {

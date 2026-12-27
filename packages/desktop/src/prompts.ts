@@ -96,6 +96,7 @@ export function createPromptManager(fallback: PromptFn) {
 
   return {
     ask,
+    hasPending: () => !!pending,
     current,
     respond,
     cancelAll: () => clear(false),

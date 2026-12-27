@@ -1,4 +1,5 @@
 import { RippleButton, Spoiler } from '@/components/ui'
+import { isDesktop } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { AccountStatus } from '@cv/convex/model/provider/openai/account'
@@ -59,14 +60,17 @@ export function ChatGPTConnection({
   }, [getStatus, providerId])
 
   async function signIn() {
-    // Reserve the tab during the click so the asynchronous start isn't popup-blocked
-    const tab = window.open('about:blank', '_blank')
+    // Remote Electron workspaces have no local desktop bridge.
+    const desktop = isDesktop || /\bElectron\//.test(navigator.userAgent)
+    // Only web browsers need a tab reserved during the click.
+    const tab = desktop ? null : window.open('about:blank', '_blank')
     if (tab) tab.opener = null
     setBusy(true)
     try {
       const id = providerId ?? (await ensureConnection())
       const result = await start({ providerId: id })
-      if (tab) tab.location.href = result.url
+      if (desktop) window.open(result.url, '_blank', 'noopener,noreferrer')
+      else if (tab) tab.location.href = result.url
       else window.location.assign(result.url)
       pending.current = true
       setStatus({ status: 'pending', planEnabled: false })

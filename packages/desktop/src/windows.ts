@@ -1,9 +1,10 @@
-import { browserUrl } from '@cv/core/browser'
 import { APP_NAME } from '@cv/core/const'
-import { app, BrowserWindow, dialog, screen, shell } from 'electron'
+import { app, BrowserWindow, screen, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
+import { openExternalLink } from './external-links'
 import { allowedRequest } from './policy'
+import type { PromptFn } from './prompts'
 import { configureTitlebar, windowOptions } from './titlebar'
 
 export type WindowVisibility = {
@@ -58,6 +59,7 @@ export function windowBounds(saved?: Electron.Rectangle) {
 
 export function workspace(
   origin: string,
+  ask: PromptFn,
   bounds?: Electron.Rectangle,
   key?: string,
   nativeDecorations = false,
@@ -110,16 +112,9 @@ export function workspace(
     if (new URL(url).origin !== origin) event.preventDefault()
   })
   contents.setWindowOpenHandler(({ url }) => {
-    if (browserUrl(url)) {
-      void dialog.showMessageBox(win, {
-        message: 'Open in your browser?',
-        detail: url,
-        buttons: ['Cancel', 'Open'],
-        cancelId: 0,
-      }).then(({ response }) => {
-        if (response === 1) void shell.openExternal(url)
-      })
-    }
+    void openExternalLink(url, ask, shell.openExternal).catch(() => {
+      console.warn('Could not open the link in the default browser.')
+    })
     return { action: 'deny' }
   })
 

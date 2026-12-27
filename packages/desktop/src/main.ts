@@ -119,7 +119,7 @@ async function start() {
     await transition(() => connect(destination))
   } else show()
   if (!local && !prompts.current(control.webContents)) {
-    await transition(() => cleanup(askCleanup, false))
+    await transition(() => cleanup(askWorkspace, false))
   }
 }
 
@@ -175,12 +175,13 @@ function ask(preferred: PromptSurface, request: DesktopPromptRequest) {
   return prompts.ask(promptTarget(preferred), request)
 }
 
-/** Return to the workspace if the launcher was only shown for cleanup. */
-async function askCleanup(request: DesktopPromptRequest) {
+/** Use the trusted launcher for remote workspaces and hide it after the prompt. */
+async function askWorkspace(request: DesktopPromptRequest) {
   const hidden = view && canPrompt(control) && !control.isVisible()
   const target = promptTarget('workspace')
   const confirmed = await prompts.ask(target, request)
-  if (hidden && target === control && view && canPrompt(control)) control.hide()
+  const restore = hidden && target === control && view && canPrompt(control)
+  if (restore && !prompts.current(control.webContents)) control.hide()
   return confirmed
 }
 
@@ -273,7 +274,20 @@ async function transition(task: () => Promise<void>) {
   }
 }
 
-function attachWorkspace(win: BrowserWindow, key?: string) {
+function createWorkspace(
+  origin: string,
+  bounds?: Electron.Rectangle,
+  key?: string,
+) {
+  async function askLink(request: DesktopPromptRequest) {
+    if (win !== view || !win.isVisible()) return false
+    // A popup must never replace a pending desktop confirmation.
+    if (quitting || prompts.hasPending()) return false
+    return askWorkspace(request)
+  }
+
+  const native = preferences(saved).nativeDecorations
+  const win = workspace(origin, askLink, bounds, key, native)
   close(win)
   win.on('page-title-updated', event => {
     if (!key) event.preventDefault()
@@ -284,6 +298,7 @@ function attachWorkspace(win: BrowserWindow, key?: string) {
       failure(new Error('Workspace closed unexpectedly. Reconnect to continue.'))
     }
   })
+  return win
 }
 
 async function recreateWorkspace(focus: boolean) {
@@ -298,8 +313,7 @@ async function recreateWorkspace(focus: boolean) {
     minimized: previous.isMinimized(),
     maximized: previous.isMaximized(),
   }
-  const next = workspace(origin, bounds, key, preferences(saved).nativeDecorations)
-  attachWorkspace(next, key)
+  const next = createWorkspace(origin, bounds, key)
   try {
     await next.loadURL(sameOriginUrl(previous.webContents.getURL(), origin))
   } catch (error) {
@@ -321,9 +335,8 @@ async function applyDecorations(fromControl: boolean) {
 }
 
 async function display(origin: string, key?: string) {
-  const win = workspace(origin, saved.bounds, key, preferences(saved).nativeDecorations)
+  const win = createWorkspace(origin, saved.bounds, key)
   view = win
-  attachWorkspace(win, key)
   try {
     await win.loadURL(origin)
     if (view !== win || quitting) return
@@ -397,7 +410,7 @@ async function startLocal(lan?: boolean) {
       lanEnabled: local.lanEnabled,
       pendingLan: undefined,
     })
-    await cleanup(askCleanup, true)
+    await cleanup(askWorkspace, true)
   }
 }
 
