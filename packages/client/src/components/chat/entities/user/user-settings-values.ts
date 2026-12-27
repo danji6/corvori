@@ -1,26 +1,12 @@
-import {
-  type useMcpServers,
-  type useModelProviders,
-  type usePromptItems,
-  type useReminderItems,
-  type useSettings,
-} from '@/hooks/chat'
+import { type useMcpServers, type useModelProviders, type usePromptItems, type useReminderItems, type useSettings } from '@/hooks/chat'
 import { FONT_OVERRIDE_KEYS } from '@/hooks/font'
 import { providerForm } from '@/lib/provider-settings'
 import { type SettingsOverride } from '@/lib/settings-override'
 import { generateId } from '@/lib/utils'
-import {
-  DEFAULT_SETTINGS,
-  SOURCE_COLOR,
-  createDefaultCompactionPrompts,
-  createDefaultImpersonationPrompts,
-} from '@cv/convex/model/defaults'
-import { type WebSearchInstance, isSearchEngineId } from '@cv/core/types'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, DEFAULT_SETTINGS, SOURCE_COLOR } from '@cv/convex/model/defaults'
+import { isSearchEngineId, type WebSearchInstance } from '@cv/core/types'
 
-import type {
-  SettingsFormValues,
-  WebSearchInstanceFormValues,
-} from './settings-schema'
+import type { SettingsFormValues, WebSearchInstanceFormValues } from './settings-schema'
 
 export function defaultSettingsValues() {
   return {
@@ -34,6 +20,7 @@ export function defaultSettingsValues() {
     avatarSize: DEFAULT_SETTINGS.avatarSize,
     titleModel: null,
     titleSystemPrompt: DEFAULT_SETTINGS.titleSystemPrompt,
+    summaryPreamble: DEFAULT_SETTINGS.summaryPreamble,
     webSearchInstances: DEFAULT_SETTINGS.webSearchInstances,
     mcpServers: [],
     uiFont: DEFAULT_SETTINGS.uiFont,
@@ -101,6 +88,7 @@ export function loadedSettingsValues({
     avatarSize: settings.avatarSize,
     titleModel: settings.titleModel ?? null,
     titleSystemPrompt: settings.titleSystemPrompt,
+    summaryPreamble: settings.summaryPreamble ?? DEFAULT_SETTINGS.summaryPreamble,
     webSearchInstances: settings.webSearchInstances.map((i) => ({
       ...i,
       _clientId: generateId(),

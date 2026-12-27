@@ -1,19 +1,29 @@
 import { OperationPromptList } from '@/components/chat/prompts/operation-prompt-list'
 import { ReminderPromptList } from '@/components/chat/prompts/reminder-prompt-list'
 import { md } from '@/components/markdown'
-import { SettingsList } from '@/components/ui'
-import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts } from '@cv/convex/model/defaults'
+import { RippleButton, SettingsList } from '@/components/ui'
+import { useView } from '@/hooks/view'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, DEFAULT_SUMMARY_PREAMBLE } from '@cv/convex/model/defaults'
+import { lazy, Suspense } from 'react'
 import type { Control } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
 
 import { LibraryPromptList } from './library-prompt-list'
 import type { SettingsFormValues } from './settings-schema'
 
+const TextPromptEditor = lazy(() =>
+  import('@/components/chat/prompts/text-prompt-editor').then((module) => ({
+    default: module.TextPromptEditor,
+  }))
+)
+
 type BehaviorSettingsProps = {
   control: Control<SettingsFormValues>
 }
 
 export function BehaviorSettings({ control }: BehaviorSettingsProps) {
+  const summaryPreambleView = useView('summary-preamble')
+
   return (
     <SettingsList className='pb-4'>
       <Controller
@@ -152,6 +162,44 @@ export function BehaviorSettings({ control }: BehaviorSettingsProps) {
           )}
         />
       </SettingsList.Item>
+
+      <Controller
+        control={control}
+        name='summaryPreamble'
+        render={({ field }) => (
+          <SettingsList.Item
+            unclickable
+            unhoverable
+            label='Summary preamble'
+            description='A prompt that precedes the summary text.'
+            help={md`
+              This prompt is placed above the summary text to instruct the agent
+              to resume the task. Leave blank to omit it.`}
+          >
+            <RippleButton
+              variant='input'
+              onClick={() => summaryPreambleView.open()}
+            >
+              Change
+            </RippleButton>
+            {summaryPreambleView.active && (
+              <Suspense fallback={null}>
+                <TextPromptEditor
+                  title='Summary preamble'
+                  value={field.value}
+                  defaultValue={DEFAULT_SUMMARY_PREAMBLE}
+                  fullscreenId='summary-preamble'
+                  placeholder='Write your summary preamble…'
+                  resetTitle='Reset summary preamble?'
+                  resetDescription='This will replace your current summary preamble with the default preamble.'
+                  onSave={field.onChange}
+                  onClose={summaryPreambleView.close}
+                />
+              </Suspense>
+            )}
+          </SettingsList.Item>
+        )}
+      />
 
       <SettingsList.Item
         unclickable

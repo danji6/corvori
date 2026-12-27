@@ -249,7 +249,7 @@ export function skillRequests(root: string) {
     },
   } as unknown as ActionCtx
 
-  async function nextTurn(text = 'Continue', invokedBy = 'owner') {
+  async function nextTurn(text: string | null = 'Continue', invokedBy = 'owner') {
     const previous = await db.get(execution.streamId)
     if (previous) {
       const outputId = (previous.state as { processingMessageId: string })
@@ -261,21 +261,31 @@ export function skillRequests(root: string) {
       content.parts = [{ type: 'text', text: 'Previous reply' }]
       await db.delete(previous._id)
     }
-    const messageId = await db.insert('messages', {
-      sessionId: session._id,
-      status: 'done',
-      contextEligible: true,
-      selectedVersion: 1,
-      sender: { type: 'user', id: invokedBy },
-      senderName: 'User',
-      role: 'user',
-    })
-    await db.insert('messageContents', {
-      messageId,
-      version: 1,
-      segmentIndex: 0,
-      parts: [{ type: 'text', text }],
-    })
+    let boundaryId: string | undefined
+    if (text !== null) {
+      const messageId = await db.insert('messages', {
+        sessionId: session._id,
+        status: 'done',
+        contextEligible: true,
+        selectedVersion: 1,
+        sender: { type: 'user', id: invokedBy },
+        senderName: 'User',
+        role: 'user',
+      })
+      await db.insert('messageContents', {
+        messageId,
+        version: 1,
+        segmentIndex: 0,
+        parts: [{ type: 'text', text }],
+      })
+      boundaryId = messageId
+    } else {
+      const last = [...rows('messages')]
+        .filter((row) => row.status === 'done' && row.contextEligible)
+        .sort((a, b) => Number(a._creationTime) - Number(b._creationTime))
+        .at(-1)
+      boundaryId = last?._id as string | undefined
+    }
     rows('sessionAgents').splice(0, rows('sessionAgents').length, {
       _id: 'link',
       sessionId: session._id,
@@ -285,7 +295,7 @@ export function skillRequests(root: string) {
       sessionId: session._id as never,
       agentId: agent._id as never,
       invokedBy: invokedBy as never,
-      boundaryId: messageId as never,
+      boundaryId: boundaryId as never,
       command: { kind: 'invoke' },
     })
     if (!streamId) throw new Error('Expected a reserved stream')

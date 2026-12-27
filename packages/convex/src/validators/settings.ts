@@ -61,6 +61,7 @@ export const settingsMutableFields = {
   allowSandboxNetworkAccess: v.optional(v.boolean()),
   titleModel: v.optional(v.string()),
   titleSystemPrompt: v.optional(v.string()),
+  summaryPreamble: v.optional(v.string()),
   invertSend: v.optional(v.boolean()),
   groupBySender: v.optional(v.boolean()),
   messageBackgrounds: v.optional(v.boolean()),

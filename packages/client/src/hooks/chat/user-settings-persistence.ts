@@ -2,13 +2,7 @@ import { parseMcpLaunch } from '@/components/chat/entities/user/mcp-launch'
 import type { SettingsFormValues } from '@/components/chat/entities/user/settings-schema'
 import { normalizeWebSearchInstances } from '@/components/chat/entities/user/user-settings-values'
 import { useAccountId } from '@/hooks/account-scope'
-import {
-  useClearProfileAvatar,
-  useMcpServersSave,
-  useSettingsUpdate,
-  useUploadProfileAvatar,
-  useUserPromptSetsSave,
-} from '@/hooks/chat'
+import { useClearProfileAvatar, useMcpServersSave, useSettingsUpdate, useUploadProfileAvatar, useUserPromptSetsSave } from '@/hooks/chat'
 import { providerSaveInput } from '@/lib/provider-settings'
 import { setSettingsOverride } from '@/lib/settings-override'
 import { snapshotTheme } from '@/lib/theme-worker'
@@ -99,9 +93,8 @@ export function useUserSettingsPersistence({
         avatarSize: values.avatarSize,
         titleModel: values.titleModel ?? undefined,
         titleSystemPrompt: values.titleSystemPrompt,
-        webSearchInstances: normalizeWebSearchInstances(
-          values.webSearchInstances,
-        ),
+        summaryPreamble: values.summaryPreamble,
+        webSearchInstances: normalizeWebSearchInstances(values.webSearchInstances),
         uiFont: values.uiFont,
         chatFont: values.chatFont,
         monoFont: values.monoFont,
@@ -113,10 +106,9 @@ export function useUserSettingsPersistence({
         shell: values.shell.trim(),
         allowInteractiveShells: values.allowInteractiveShells,
         allowSandboxNetworkAccess: values.allowSandboxNetworkAccess,
-        theme:
-          themeColor && themeColor !== SOURCE_COLOR
-            ? await snapshotTheme(themeColor)
-            : null,
+        theme: themeColor && themeColor !== SOURCE_COLOR
+          ? await snapshotTheme(themeColor)
+          : null,
         themeMode: values.themeMode,
       },
     })
@@ -141,8 +133,7 @@ export function useUserSettingsPersistence({
 
     const providers = values.providers.map((row) => {
       const saved = savedProviders.find(
-        (connection) =>
-          connection.clientId === (row._clientId ?? row.connectionId),
+        (connection) => connection.clientId === (row._clientId ?? row.connectionId),
       )!
       return {
         ...row,
@@ -161,8 +152,9 @@ export function useUserSettingsPersistence({
 
     form.reset({ ...values, providers, removedProviders: [] })
     for (const row of providers) {
-      if (row.enabled && providerFeatures(row.id, row.auth).discovery)
+      if (row.enabled && providerFeatures(row.id, row.auth).discovery) {
         void discover({ providerId: row.connectionId }).catch(() => {})
+      }
     }
     draft.clear()
   }

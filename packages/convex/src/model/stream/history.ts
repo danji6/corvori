@@ -13,6 +13,7 @@ import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { DEFAULT_SUMMARY_PREAMBLE } from '../defaults'
 import { convertRecallHistory, planRecall, type PrefetchedRecall, recallForReply, retainedRecall } from '../memory/recall'
 import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
@@ -126,12 +127,16 @@ export async function buildProviderHistory(
     expireAttachmentToolPart,
   })
 
+  const summaryPreamble = (data.ownerSettings ?? data.settings)?.summaryPreamble
+    ?? DEFAULT_SUMMARY_PREAMBLE
+
   const messages: UIMessage[] = history.map((message, index) => {
     const { role, parts: original } = representMessage(
       message,
       historyAgent,
       resolvedParts[index],
       archivedKindFor(message.sender),
+      summaryPreamble,
     )
     const omitToolMedia = data.stream.omitActiveMedia
       || message._id !== data.stream.state.processingMessageId

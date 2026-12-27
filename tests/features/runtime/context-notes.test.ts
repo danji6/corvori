@@ -113,7 +113,12 @@ test('publishes the effective sandbox policy once and restores it after compacti
   try {
     fixture.agent.tools = ['shell']
     fixture.sandbox.availability = { status: 'available' }
-    const settings = {
+    const settings: {
+      _id: string
+      ownerId: string
+      allowSandboxNetworkAccess: boolean
+      summaryPreamble?: string
+    } = {
       _id: 'settings',
       ownerId: 'owner',
       allowSandboxNetworkAccess: false,
@@ -171,10 +176,67 @@ test('publishes the effective sandbox policy once and restores it after compacti
     await fixture.nextTurn()
     expect(notes()).toHaveLength(3)
     await fixture.compact()
-    const after = await providerPolicy((await fixture.nextTurn())!)
-    expect(after).toHaveLength(1)
-    expect(after[0]).toContain('Network access is restricted')
+    // Mid-turn compaction resumes with no trailing user message: pre-turn notes
+    // precede the framed summary so the request ends on a user turn.
+    const afterCompaction = (await fixture.nextTurn(null))!
+    const afterRequest = await captureRequest('openrouter', afterCompaction)
+    const afterMessages = afterRequest.messages as WireMessage[]
+    expect(afterMessages.map((item) => item.role)).toEqual([
+      'system',
+      'system',
+      'system',
+      'user',
+    ])
+    expect(JSON.stringify(afterMessages[1].content)).toContain(
+      'Network access is restricted',
+    )
+    expect(JSON.stringify(afterMessages[2].content)).toContain('workspace://')
+    expect(JSON.stringify(afterMessages[3].content)).toContain('<summary>')
     expect(notes()).toHaveLength(4)
+
+    settings.summaryPreamble = 'Resume from this summary.'
+    const customPreambleRequest = await captureRequest(
+      'openrouter',
+      (await fixture.repeat())!,
+    )
+    const customMessages = customPreambleRequest.messages as WireMessage[]
+    expect(JSON.stringify(customMessages[3].content)).toContain(
+      '<summary>\\nResume from this summary.',
+    )
+    delete settings.summaryPreamble
+
+    // Subsequent tool steps keep the pre-compaction-resume prefix identical.
+    const resumedRow = fixture.rows('messageContents').find((row) =>
+      row.messageId === afterCompaction.output._id
+    )!
+    resumedRow.parts = [
+      {
+        type: 'tool-shell',
+        toolCallId: 'after-compact-1',
+        state: 'output-available',
+        input: { cmd: 'true' },
+        output: {
+          jobId: '3',
+          status: 'done',
+          exitCode: 0,
+          sandboxed: true,
+          text: '',
+          term: '',
+          termOffset: 0,
+        },
+      },
+    ]
+    const continuedRequest = await captureRequest(
+      'openrouter',
+      (await fixture.repeat())!,
+    )
+    const continuedMessages = continuedRequest.messages as WireMessage[]
+    expect(continuedMessages.slice(0, afterMessages.length)).toEqual(
+      afterMessages,
+    )
+    expect(
+      continuedMessages.slice(afterMessages.length).map((item) => item.role),
+    ).toEqual(['assistant', 'tool'])
 
     fixture.agent.tools = ['read_file']
     expect(await providerPolicy((await fixture.nextTurn())!)).toEqual([])

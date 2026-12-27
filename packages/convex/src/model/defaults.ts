@@ -22,6 +22,12 @@ export const DEFAULT_COMPACTION_SENTINEL_PROMPT = inline`
 (TASK: Summarize this conversation according to the previous system instructions.)
 `
 
+export const DEFAULT_SUMMARY_PREAMBLE = inline`
+Earlier turns in this conversation were compacted into the summary below to stay
+within the context window. Treat it as prior context and continue from where the
+work left off.
+`
+
 export const DEFAULT_IMPERSONATION_PROMPT = inline`
 Your task for this turn is to respond on behalf of {{user ?? 'the user'}}. Read the
 conversation and write the next message in their own voice as if you were them.
@@ -79,6 +85,7 @@ export function createDefaultCompactionPrompts(): Prompt[] {
 
 export const DEFAULT_SETTINGS = {
   titleSystemPrompt: DEFAULT_TITLE_SYSTEM_PROMPT,
+  summaryPreamble: DEFAULT_SUMMARY_PREAMBLE,
   scrollMode: 'follow' as 'follow' | 'into-view',
   mathMode: 'single' as MathMode,
   invertSend: false,
@@ -102,14 +109,13 @@ export const DEFAULT_SETTINGS = {
 } satisfies Partial<Doc<'settings'>>
 
 /** Settings with all defaulted fields guaranteed to be present. */
-export type ResolvedSettings = Omit<
-  Doc<'settings'>,
-  keyof typeof DEFAULT_SETTINGS
-> & {
-  [K in keyof typeof DEFAULT_SETTINGS]-?: NonNullable<
-    Omit<Doc<'settings'>, 'ownerId'>[K]
-  >
-}
+export type ResolvedSettings =
+  & Omit<Doc<'settings'>, keyof typeof DEFAULT_SETTINGS>
+  & {
+    [K in keyof typeof DEFAULT_SETTINGS]-?: NonNullable<
+      Omit<Doc<'settings'>, 'ownerId'>[K]
+    >
+  }
 
 export const DEFAULT_CONTEXT_OPTIONS: ContextOptions = {
   shareUserDisplayNames: false,

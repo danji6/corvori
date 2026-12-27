@@ -1,8 +1,9 @@
 'use node'
 
 import { toReplyQuoteBlock } from '@cv/convex/lib/replyQuote'
-import { INJECTED_BLOCK_PREFIXES } from '@cv/convex/lib/workspace'
+import { INJECTED_BLOCK_PREFIXES, SUMMARY_BLOCK_TAG } from '@cv/convex/lib/workspace'
 import { replyQuotesFor } from '@cv/core/reply-quote'
+import { block } from '@cv/core/utils/blocks'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
@@ -10,6 +11,7 @@ import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import type { MessageSender } from '../../validators/messages'
+import { DEFAULT_SUMMARY_PREAMBLE } from '../defaults'
 import { hasMessageScript } from '../messages'
 import type { AuthorProfile } from '../session/authorProfiles'
 
@@ -59,7 +61,15 @@ export function representMessage(
   agent: Doc<'agents'>,
   parts: UIMessage['parts'],
   archivedKind?: AuthorKind,
+  summaryPreamble: string = DEFAULT_SUMMARY_PREAMBLE,
 ) {
+  if (stored.type === 'summary') {
+    return {
+      role: 'user' as const,
+      parts: frameSummaryParts(parts, summaryPreamble),
+    }
+  }
+
   const isArchivedAgent = stored.sender.type === 'archived'
     && stored.role !== 'system'
     && archivedKind === 'agent'
@@ -81,13 +91,46 @@ export function representMessage(
   return { role: stored.role, parts }
 }
 
+/** Wraps compacted summary text in a framed block while keeping injected parts separate. */
+function frameSummaryParts(
+  parts: UIMessage['parts'],
+  preamble: string,
+): UIMessage['parts'] {
+  const summaryText: string[] = []
+  const extras: UIMessage['parts'] = []
+
+  for (const part of parts) {
+    if (part.type === 'text') {
+      if (isInjectedContextBlock(part.text)) {
+        extras.push(part)
+      } else if (part.text.trim()) {
+        summaryText.push(part.text)
+      }
+    } else if (part.type === 'file') {
+      extras.push(part)
+    }
+  }
+
+  if (!summaryText.length) return extras
+
+  const body = summaryText.join('\n\n')
+  const trimmedPreamble = preamble.trim()
+  const framed = block(
+    SUMMARY_BLOCK_TAG,
+    trimmedPreamble ? `${trimmedPreamble}\n\n${body}` : body,
+  )
+  return [{ type: 'text', text: framed }, ...extras]
+}
+
 export function prefixSenderName(
   message: UIMessage,
   stored: Doc<'messages'>,
   agent: Doc<'agents'>,
   archivedKind?: AuthorKind,
 ) {
-  if (stored.hidden || stored.role === 'system') return message.parts
+  if (stored.hidden || stored.role === 'system' || stored.type === 'summary') {
+    return message.parts
+  }
 
   if (!sharesDisplayName(stored.sender, agent, archivedKind)) {
     return message.parts

@@ -266,6 +266,7 @@ export const settingsFormSchema = z.object({
   avatarSize: z.number(),
   titleModel: z.string().nullable(),
   titleSystemPrompt: z.string(),
+  summaryPreamble: z.string(),
   webSearchInstances: z.array(webSearchInstanceSchema),
   mcpServers: z.array(mcpServerSchema),
   uiFont: z.string(),

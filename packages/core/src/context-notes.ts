@@ -49,7 +49,7 @@ function placeContextNotes<T extends ContextNoteMessage>(
   const result: T[] = []
   for (const message of remaining) {
     if (isLivePreTurnNote(message)) {
-      insertBeforeTrailingUserInput(result, [message])
+      insertBeforeTrailingTurnInput(result, [message])
       continue
     }
     const notes = anchored.get(message._id)
@@ -59,27 +59,30 @@ function placeContextNotes<T extends ContextNoteMessage>(
     }
     const preTurn = notes.filter((note) => anchorOffset(note) === 0)
     const inTurn = notes.filter((note) => anchorOffset(note) > 0)
-    if (preTurn.length) insertBeforeTrailingUserInput(result, preTurn)
+    if (preTurn.length) insertBeforeTrailingTurnInput(result, preTurn)
     if (inTurn.length) result.push(...placeInTurn(message, inTurn))
     else result.push(message)
   }
   return result
 }
 
-function isUserInput(message: ContextNoteMessage) {
-  return message.role === 'user' && !message.type && !message.hidden
+function isTurnInput(message: ContextNoteMessage) {
+  return (
+    message.type === 'summary'
+    || (message.role === 'user' && !message.type && !message.hidden)
+  )
 }
 
 function isLivePreTurnNote(message: ContextNoteMessage) {
   return Boolean(contextNoteAnchor(message)) && anchorOffset(message) === 0
 }
 
-function insertBeforeTrailingUserInput<T extends ContextNoteMessage>(
+function insertBeforeTrailingTurnInput<T extends ContextNoteMessage>(
   result: T[],
   notes: T[],
 ) {
   let index = result.length
-  while (index > 0 && isUserInput(result[index - 1])) index--
+  while (index > 0 && isTurnInput(result[index - 1])) index--
   result.splice(index, 0, ...notes)
 }
 

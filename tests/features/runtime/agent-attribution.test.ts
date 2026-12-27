@@ -70,6 +70,49 @@ describe('representMessage', () => {
     expect(result.role).toBe('user')
     expect(result.parts).toEqual([{ type: 'text', text: 'hello' }])
   })
+
+  test('frames a summary as a user turn and keeps injected blocks separate', () => {
+    const msg = {
+      ...stored({ type: 'agent', id: SELF }, 'assistant'),
+      type: 'summary' as const,
+    }
+    const planBlock = '<plan status="draft">\nStep 1\n</plan>'
+    const result = representMessage(msg, agent(), [
+      ...textAndToolParts,
+      { type: 'text', text: planBlock },
+    ])
+    expect(result.role).toBe('user')
+    expect(result.parts).toHaveLength(2)
+    expect(result.parts[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringMatching(
+        /^<summary>\n[\s\S]+\n\nhello\n<\/summary>$/,
+      ),
+    })
+    expect(result.parts[1]).toEqual({ type: 'text', text: planBlock })
+
+    const custom = representMessage(
+      msg,
+      agent(),
+      [{ type: 'text', text: 'hello' }],
+      undefined,
+      'Custom preamble.',
+    )
+    expect(custom.parts).toEqual([
+      { type: 'text', text: '<summary>\nCustom preamble.\n\nhello\n</summary>' },
+    ])
+
+    const blank = representMessage(
+      msg,
+      agent(),
+      [{ type: 'text', text: 'hello' }],
+      undefined,
+      '   ',
+    )
+    expect(blank.parts).toEqual([
+      { type: 'text', text: '<summary>\nhello\n</summary>' },
+    ])
+  })
 })
 
 describe('prefixSenderName', () => {
@@ -189,6 +232,34 @@ describe('prefixSenderName', () => {
         ),
       ),
     ).toBe('hi')
+  })
+
+  test('never attributes a compacted summary to another agent', () => {
+    const msg = {
+      ...stored({ type: 'agent', id: OTHER }, 'assistant', 'Bot'),
+      type: 'summary' as const,
+    }
+    expect(
+      textOf(
+        prefixSenderName(
+          message(),
+          msg,
+          agent({ shareAgentDisplayNames: true }),
+        ),
+      ),
+    ).toBe('hi')
+  })
+
+  test('still attributes user messages starting with literal <summary> HTML', () => {
+    const msg = stored({ type: 'user', id: USER }, 'user', 'Alice')
+    const html: UIMessage = {
+      id: 'm2',
+      role: 'user',
+      parts: [{ type: 'text', text: '<summary>Details</summary>' }],
+    }
+    expect(
+      textOf(prefixSenderName(html, msg, agent({ shareUserDisplayNames: true }))),
+    ).toBe('Alice: <summary>Details</summary>')
   })
 })
 
