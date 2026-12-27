@@ -1,45 +1,26 @@
 import { SaxesParser } from 'saxes'
 
 import { detectAttachmentAudio } from './attachment-audio'
+import { ATTACHMENT_ANALYSIS_BYTES, type AttachmentAnalysis, type AttachmentKind, attachmentKind, BINARY_ATTACHMENT_TYPE, RASTER_ATTACHMENT_TYPES, SVG_ATTACHMENT_TYPE } from './attachment-kind'
 import { hasMp4Signature, hasWebmSignature } from './attachment-video'
 import { readImageHeader } from './image-header'
-import { isKnownTextMediaType, isTextFilename } from './workspace/files'
+import { isTextFilename } from './workspace/files'
 
-export const ATTACHMENT_ANALYSIS_BYTES = 256 * 1024
-export const BINARY_ATTACHMENT_TYPE = 'application/octet-stream'
-
-const rasterTypes: Readonly<Record<string, string>> = {
-  avif: 'image/avif',
-  bmp: 'image/bmp',
-  gif: 'image/gif',
-  ico: 'image/x-icon',
-  jpg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
+export {
+  ATTACHMENT_ANALYSIS_BYTES,
+  type AttachmentAnalysis,
+  type AttachmentKind,
+  attachmentKind,
+  BINARY_ATTACHMENT_TYPE,
 }
-const svgType = 'image/svg+xml'
+
+const rasterTypes = RASTER_ATTACHMENT_TYPES
+const svgType = SVG_ATTACHMENT_TYPE
 const textType = 'text/plain'
-const videoTypes = ['video/mp4', 'video/webm']
-const imageTypes = [...Object.values(rasterTypes), svgType]
-
-export type AttachmentKind = 'image' | 'video' | 'text' | 'file'
-
-export type AttachmentAnalysis = {
-  mediaType: string
-  kind: AttachmentKind
-  imageDimensions?: { width: number; height: number }
-}
 
 type AttachmentSource = {
   size: number
   read: (start: number, end: number) => Promise<Uint8Array>
-}
-
-/** Maps canonical MIME types to the preview supported for a chat upload. */
-export function attachmentKind(mediaType: string): AttachmentKind {
-  if (imageTypes.includes(mediaType)) return 'image'
-  if (videoTypes.includes(mediaType)) return 'video'
-  return isKnownTextMediaType(mediaType) ? 'text' : 'file'
 }
 
 /** Inspects bounded file headers using the same rules in both upload runtimes. */
@@ -62,9 +43,11 @@ export async function analyzeAttachment(
 
   if (hasMp4Signature(bytes)) return { kind: 'video', mediaType: 'video/mp4' }
   if (hasWebmSignature(bytes)) return { kind: 'video', mediaType: 'video/webm' }
-  const audioType = await detectAttachmentAudio(bytes, (offset) =>
-    offset + 4 <= source.size ? source.read(offset, offset + 4) : Promise.resolve(new Uint8Array())
-  )
+  const audioType = await detectAttachmentAudio(bytes,
+    (offset) =>
+      offset + 4 <= source.size
+        ? source.read(offset, offset + 4)
+        : Promise.resolve(new Uint8Array()))
   if (audioType) return { kind: 'file', mediaType: audioType }
 
   const partial = end < source.size

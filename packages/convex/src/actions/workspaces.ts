@@ -5,6 +5,7 @@ import { v } from 'convex/values'
 import { action, internalAction } from '../_generated/server'
 import { error } from '../errors'
 import { settleChangesArgsValidator } from '../validators/changes'
+import { completePathArgsValidator, listDirectoriesArgsValidator } from '../validators/workspaces'
 
 export const sandboxStatus = action({
   args: {},
@@ -16,12 +17,39 @@ export const sandboxStatus = action({
 })
 
 export const listDirectories = action({
-  args: { path: v.optional(v.string()), showHidden: v.optional(v.boolean()) },
+  args: listDirectoriesArgsValidator.fields,
   handler: async (ctx, args) =>
     (await import('../model/session/workspaceActions')).listDirectories(
       ctx,
       args,
     ),
+})
+
+export const completePath = action({
+  args: completePathArgsValidator.fields,
+  handler: async (ctx, args) =>
+    (await import('../model/session/workspaceActions')).completePath(ctx, args),
+})
+
+export const createDirectory = action({
+  args: { parentPath: v.string(), name: v.string() },
+  handler: async (ctx, args) =>
+    (await import('../model/session/workspaceActions')).createDirectory(
+      ctx,
+      args,
+    ),
+})
+
+export const renameEntry = action({
+  args: { path: v.string(), newName: v.string() },
+  handler: async (ctx, args) =>
+    (await import('../model/session/workspaceActions')).renameEntry(ctx, args),
+})
+
+export const deleteEntry = action({
+  args: { path: v.string() },
+  handler: async (ctx, args) =>
+    (await import('../model/session/workspaceActions')).deleteEntry(ctx, args),
 })
 
 export const listFiles = action({

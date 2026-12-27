@@ -14,7 +14,6 @@ import { useFullscreenView } from '@/hooks/fullscreen'
 import type { PendingMessage } from '@/lib/chat'
 import type { CommandAvailabilityContext, CommandDefinition } from '@/lib/chat/commands'
 import { commandRegistry } from '@/lib/chat/commands'
-import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/composer-content'
 import { getReplyTargets, setReplyTargets } from '@/lib/chat/reply-target-store'
 import { isCovered } from '@/lib/focus-return'
 import { toast } from '@/lib/notifications'
@@ -172,6 +171,7 @@ export function ChatComposer({
   const {
     activeMention,
     activeSkillMention,
+    captureSharePaste,
     clearEditor,
     commandText,
     handleEditorReady,
@@ -179,7 +179,9 @@ export function ChatComposer({
     hasText,
     isShellMode,
     isReady,
+    pasteShellText,
     restorePendingMessage,
+    serializeContent,
     setEditorText,
   } = useComposerEditor({
     draftKey,
@@ -312,7 +314,7 @@ export function ChatComposer({
 
     const editor = editorRef.current
     const pending: PendingMessage = {
-      content: editor ? serializeComposerContent(editor) : '',
+      content: editor ? serializeContent(editor) : '',
       files: attachments.fileParts,
       originalFiles: attachments.originalFiles,
       pastedText: attachments.pastedText,
@@ -471,7 +473,7 @@ export function ChatComposer({
 
     const text = e.clipboardData?.getData('text/plain') ?? ''
     const editor = editorRef.current
-    if (editor && pasteComposerShellText(editor, text)) return true
+    if (editor && pasteShellText(editor, text)) return true
 
     const commandMode = isCommandMode || isShellMode
     if (shouldAttachTextPaste(text, commandMode)) {
@@ -482,7 +484,7 @@ export function ChatComposer({
     const isEmptyDoc = editor ? !editor.state.doc.textContent : !hasText
     const pastedSlashCommand = isEmptyDoc && text.startsWith('/')
     if (editor && !commandMode && !pastedSlashCommand) {
-      if (shares.pasteShareLinks(editor, e, slice)) return true
+      if (shares.pasteShareLinks(captureSharePaste(editor, e, slice))) return true
     }
 
     return false

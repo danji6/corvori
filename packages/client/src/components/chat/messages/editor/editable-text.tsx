@@ -1,12 +1,11 @@
 import type { Editor } from '@tiptap/react'
 import type { TextUIPart } from 'ai'
-import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react'
+import React, { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 
 import { useGrowOnly } from '../grow-only'
 import { useMessage } from '../message-context'
 import { useMessageList } from '../message-list/message-list-context'
 import { SmoothText } from '../smooth-text'
-import { BubbleMenu } from './menu/bubble-menu'
 import { useMessageEdit, useMessageEditDraft } from './message-edit-context'
 
 const importEditor = () =>
@@ -51,11 +50,10 @@ export function EditableText({
   const editingAddress = editCtx?.editingAddress ?? null
   const pendingSelection = editCtx?.pendingSelection
   const replyQuoteRemoved = editCtx?.replyQuoteRemoved
-  const isEditing =
-    editCtx?.editingMessageId === msgCtx?.id &&
-    (editingAddress == null ||
-      (editingAddress.segmentIndex === (segmentIndex ?? 0) &&
-        editingAddress.partIndex === index))
+  const isEditing = editCtx?.editingMessageId === msgCtx?.id
+    && (editingAddress == null
+      || (editingAddress.segmentIndex === (segmentIndex ?? 0)
+        && editingAddress.partIndex === index))
   const shouldEdit = isEditing && !isStreaming
 
   useLayoutEffect(() => {
@@ -125,30 +123,31 @@ export function EditableText({
 
   return (
     <div
-      className="w-full"
+      className='w-full'
       style={{ ...style, ...(shouldEdit ? { display: 'grid' } : {}) }}
       {...props}
     >
-      {shouldEdit && editCtx ? (
-        <>
-          {!editorReady && (
+      {shouldEdit && editCtx
+        ? (
+          <>
+            {!editorReady && (
+              <div
+                className='w-full'
+                style={{ gridArea: '1/1', pointerEvents: 'none' }}
+              >
+                <SmoothText part={part} />
+              </div>
+            )}
             <div
-              className="w-full"
-              style={{ gridArea: '1/1', pointerEvents: 'none' }}
+              className='min-w-0'
+              style={{
+                gridArea: '1/1',
+                opacity: editorReady ? 1 : 0,
+              }}
             >
-              <SmoothText part={part} />
-            </div>
-          )}
-          <div
-            className="min-w-0"
-            style={{
-              gridArea: '1/1',
-              opacity: editorReady ? 1 : 0,
-            }}
-          >
-            <BubbleMenu editor={editorInstance ?? undefined}>
               <Suspense fallback={null}>
                 <RichTextEditor
+                  showBubbleMenu
                   initialMarkdown={draftCtx!.getDraft()}
                   onChange={draftCtx!.onDraftChange}
                   onSave={editCtx.onSave}
@@ -157,12 +156,10 @@ export function EditableText({
                   onReady={setEditorInstance}
                 />
               </Suspense>
-            </BubbleMenu>
-          </div>
-        </>
-      ) : (
-        children
-      )}
+            </div>
+          </>
+        )
+        : children}
     </div>
   )
 }

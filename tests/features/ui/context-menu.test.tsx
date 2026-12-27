@@ -2,7 +2,7 @@
 import { ContextMenu } from '@/components/ui/context-menu'
 import { afterEach, expect, test } from 'bun:test'
 import { act, useState } from 'react'
-import { type Root, createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { setupReactDom } from '~/tests/setup/dom'
 
 setupReactDom()
@@ -57,6 +57,43 @@ test('reopens on successive right clicks and lets Shift bypass the menu', () => 
   expect(openMenu(trigger, 60, true)).toBe(false)
   expect(menu()).toBeNull()
   expect(openPoints).toEqual([40, 40, 60])
+})
+
+test('Escape closes an open menu without propagating to enclosing dialogs', () => {
+  let leakedEscape = false
+  const listener = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') leakedEscape = true
+  }
+  document.addEventListener('keydown', listener)
+  try {
+    container = document.body.appendChild(document.createElement('div'))
+    root = createRoot(container)
+    act(() => {
+      root?.render(
+        <ContextMenu>
+          <ContextMenu.Trigger>
+            <span>Row</span>
+          </ContextMenu.Trigger>
+          <ContextMenu.Content inline>
+            <ContextMenu.Item>Rename</ContextMenu.Item>
+          </ContextMenu.Content>
+        </ContextMenu>,
+      )
+    })
+    const trigger = container.querySelector('span')!
+    expect(openMenu(trigger)).toBe(true)
+    expect(menu()).not.toBeNull()
+
+    act(() => {
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    })
+    expect(menu()).toBeNull()
+    expect(leakedEscape).toBe(false)
+  } finally {
+    document.removeEventListener('keydown', listener)
+  }
 })
 
 function startTouch(trigger: Element, x: number) {
@@ -185,9 +222,7 @@ test('closes an open menu if its last item disappears', async () => {
     observer.observe(popup, { childList: true, subtree: true })
   })
 
-  act(() =>
-    popup.querySelector<HTMLButtonElement>('button:last-child')?.click(),
-  )
+  act(() => popup.querySelector<HTMLButtonElement>('button:last-child')?.click())
   await act(async () => itemsChanged)
   expect(menu()).toBeNull()
 })

@@ -1,5 +1,6 @@
 'use node'
 
+import type { FileBrowserEntry, FileBrowserListing, PathCompletionResult } from '@cv/core/fs/browser'
 import type { FolderWorkspace, WorkspaceFileLink, WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { WORKSPACE_BINARY_LINK_REASON, WORKSPACE_TEXT_LIMIT_REASON } from '@cv/core/workspace/files'
 import { isCompleteTextSnapshot } from '@cv/core/workspace/snapshot'
@@ -10,6 +11,7 @@ import type { ActionCtx } from '../../_generated/server'
 import { authorizeAdmin } from '../../functions'
 import type { ApprovalMode } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
+import type { CompletePathArgs, ListDirectoriesArgs } from '../../validators/workspaces'
 import { resolvePersonalWorkspace } from '../skills/runtime'
 import { filesystemWorkspace } from '../tool/sessionFilesystem'
 
@@ -27,17 +29,53 @@ export async function createSession(
 
 export async function listDirectories(
   ctx: ActionCtx,
-  args: { path?: string; showHidden?: boolean },
-): Promise<{
-  path: string
-  parent?: string
-  entries: Array<{ name: string; path: string }>
-}> {
+  args: ListDirectoriesArgs,
+): Promise<FileBrowserListing> {
   await authorizeAdmin(ctx)
   return postWorkspaceSidecar('/workspace/list-directories', {
     path: args.path,
     showHidden: args.showHidden,
+    includeFiles: args.includeFiles,
+    extensions: args.extensions,
   })
+}
+
+export async function completePath(
+  ctx: ActionCtx,
+  args: CompletePathArgs,
+): Promise<PathCompletionResult> {
+  await authorizeAdmin(ctx)
+  return postWorkspaceSidecar('/workspace/complete-path', {
+    query: args.query,
+    showHidden: args.showHidden,
+    includeFiles: args.includeFiles,
+    extensions: args.extensions,
+    limit: args.limit,
+  })
+}
+
+export async function createDirectory(
+  ctx: ActionCtx,
+  args: { parentPath: string; name: string },
+): Promise<FileBrowserEntry> {
+  await authorizeAdmin(ctx)
+  return postWorkspaceSidecar('/workspace/create-directory', args)
+}
+
+export async function renameEntry(
+  ctx: ActionCtx,
+  args: { path: string; newName: string },
+): Promise<FileBrowserEntry> {
+  await authorizeAdmin(ctx)
+  return postWorkspaceSidecar('/workspace/rename-entry', args)
+}
+
+export async function deleteEntry(
+  ctx: ActionCtx,
+  args: { path: string },
+): Promise<{ deleted: string }> {
+  await authorizeAdmin(ctx)
+  return postWorkspaceSidecar('/workspace/delete-entry', args)
 }
 
 export async function listWorkspaceFiles(
@@ -100,9 +138,7 @@ export async function resolveFileLinks(
     }),
   )
 
-  return results.flatMap((result) =>
-    result.status === 'fulfilled' ? [result.value] : [],
-  )
+  return results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
 }
 
 function snapshotFileLink(

@@ -1,36 +1,16 @@
 import type { PendingMessage } from '@/lib/chat'
-import { composerShellText, setComposerContent } from '@/lib/chat/composer-content'
 import { useComposerDraft } from '@/lib/chat/composer-draft-store'
+import type { ComposerEditorRuntime } from '@/lib/chat/composer-editor-runtime'
 import { listenForComposerInsertion } from '@/lib/chat/composer-insert'
 import { registerFocusReturn } from '@/lib/focus-return'
-import { readMarkdownDocument } from '@/lib/tiptap/serialize'
-import { collapseSourceDocument } from '@/lib/tiptap/source-normalize'
 import { type ActiveMention, getActiveMention } from '@cv/core/mentions/parse'
-import {
-  type ActiveSkillMention,
-  getActiveSkillMention,
-} from '@cv/core/mentions/skills'
-import { SHELL_PREFIX } from '@cv/core/shell/command'
-import type { JSONContent } from '@tiptap/core'
-import type { Node } from '@tiptap/pm/model'
-import { EditorState } from '@tiptap/pm/state'
+import { type ActiveSkillMention, getActiveSkillMention } from '@cv/core/mentions/skills'
+import type { Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { MouseEvent, Ref, RefObject } from 'react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 
 const INTERACTIVE = 'a,button,img,input,select,textarea,[contenteditable]'
-
-/** Captures the draft while keeping intentional blank lines. */
-function draftDocument(editor: Editor, doc = editor.state.doc) {
-  const first = doc.firstChild
-  if (
-    doc.childCount === 1 && first?.type.name === 'paragraph'
-    && !first.childCount
-  ) {
-    return undefined
-  }
-  return readMarkdownDocument(editor, doc).toJSON()
-}
 
 /** Stops at the first non-whitespace character instead of flattening the whole doc. */
 function hasNonWhitespaceText(doc: Node): boolean {
@@ -161,11 +141,12 @@ export function useComposerEditor({
   const [commandText, setCommandText] = useState<string | null>(null)
   const [editorReady, setEditorReady] = useState(false)
   const [restoredKey, setRestoredKey] = useState<string | undefined>(undefined)
-  const [activeMention, setActiveMention] = useState<ActiveMention | null>(null)
-  const [activeSkillMention, setActiveSkillMention] =
-    useState<ActiveSkillMention | null>(null)
+  const [activeMention, setActiveMention] = useState<ActiveMention | null>(null) // dprint-ignore
+  const [activeSkillMention, setActiveSkillMention] = useState<ActiveSkillMention | null>(null)
   const [isShellMode, setIsShellMode] = useState(false)
+  const runtimeRef = useRef<ComposerEditorRuntime | null>(null)
   const suppressTypingRef = useRef(false)
+  
   const syncedRef = useRef({
     hasText: false,
     commandText: null as string | null,
@@ -192,7 +173,7 @@ export function useComposerEditor({
 
   const applyContent = useCallback((editor: Editor, content: string) => {
     if (content) suppressTypingRef.current = true
-    setComposerContent(editor, content)
+    runtimeRef.current?.setContent(editor, content)
   }, [])
 
   useImperativeHandle(
@@ -209,9 +190,10 @@ export function useComposerEditor({
       openAttachments: () => onAddFiles?.(),
       prepareDraftMove: () => {
         const editor = editorRef.current
+        const runtime = runtimeRef.current
         const moveAttachments = prepareAttachmentMove?.()
-        if (!editor || !moveAttachments) return null
-        const document = draftDocument(editor)
+        if (!editor || !runtime || !moveAttachments) return null
+        const document = runtime.draftDocument(editor)
         const currentDraft = draft
         return async (destination) => {
           await moveAttachments(destination)
@@ -261,7 +243,7 @@ export function useComposerEditor({
         syncedRef.current.commandText = nextCommandText
         setCommandText(nextCommandText)
       }
-      const nextShellMode = composerShellText(doc) !== null
+      const nextShellMode = (runtimeRef.current?.composerShellText(doc) ?? null) !== null
       if (syncedRef.current.isShellMode !== nextShellMode) {
         syncedRef.current.isShellMode = nextShellMode
         setIsShellMode(nextShellMode)
@@ -281,7 +263,7 @@ export function useComposerEditor({
       if (!draftKey) {
         if (previousKey !== undefined) {
           suppressTypingRef.current = false
-          resetEditorDocument(editor, undefined)
+          runtimeRef.current?.resetDocument(editor, undefined)
           syncFromEditor(editor)
         }
         setRestoredKey(undefined)
@@ -292,11 +274,11 @@ export function useComposerEditor({
       if (previousKey !== undefined) {
         // Switching sessions replaces the document and clears undo history.
         suppressTypingRef.current = false
-        resetEditorDocument(editor, saved)
+        runtimeRef.current?.resetDocument(editor, saved)
         syncFromEditor(editor)
       } else if (saved && editor.isEmpty) {
         suppressTypingRef.current = false
-        resetEditorDocument(editor, saved)
+        runtimeRef.current?.resetDocument(editor, saved)
         syncFromEditor(editor)
       }
       setRestoredKey(draftKey)
@@ -321,12 +303,13 @@ export function useComposerEditor({
   )
 
   const handleEditorReady = useCallback(
-    (editor: Editor) => {
+    (editor: Editor, runtime: ComposerEditorRuntime) => {
       editorRef.current = editor
+      runtimeRef.current = runtime
       editor.on('update', () => {
         const { doc } = editor.state
         syncFromEditor(editor)
-        draftRef.current.save(() => draftDocument(editor, doc))
+        draftRef.current.save(() => runtime.draftDocument(editor, doc))
         if (suppressTypingRef.current) {
           suppressTypingRef.current = false
           return
@@ -389,11 +372,29 @@ export function useComposerEditor({
     [editorRef],
   )
 
+  const serializeContent = useCallback(
+    (editor: Editor) => runtimeRef.current?.serializeContent(editor) ?? '',
+    [],
+  )
+
+  const pasteShellText = useCallback(
+    (editor: Editor, text: string) =>
+      runtimeRef.current?.pasteShellText(editor, text) ?? false,
+    [],
+  )
+
+  const captureSharePaste = useCallback(
+    (editor: Editor, event: ClipboardEvent, slice: Slice) =>
+      runtimeRef.current?.captureSharePaste(editor, event, slice) ?? null,
+    [],
+  )
+
   const isReady = editorReady && (!draftKey || restoredKey === draftKey)
 
   return {
     activeMention,
     activeSkillMention,
+    captureSharePaste,
     clearEditor,
     commandText,
     handleEditorReady,
@@ -401,40 +402,9 @@ export function useComposerEditor({
     hasText,
     isShellMode,
     isReady,
+    pasteShellText,
     restorePendingMessage,
+    serializeContent,
     setEditorText,
   }
-}
-
-/** Builds a normalized ProseMirror document from a saved composer draft. */
-function buildEditorDocument(
-  editor: Editor,
-  saved: JSONContent | undefined,
-): Node {
-  if (!saved) return editor.schema.topNodeType.createAndFill()!
-  const doc = editor.schema.nodeFromJSON(saved)
-  if (!editor.markdown) return doc
-  const shellMode = editor.extensionManager.extensions.some(
-    (extension) => extension.name === 'shellHighlight',
-  )
-  const isShell = shellMode && doc.firstChild?.textContent.startsWith(SHELL_PREFIX)
-  return collapseSourceDocument(doc, editor.markdown, !isShell)
-}
-
-/** Replaces the document and resets ProseMirror history and plugin state in place. */
-function resetEditorDocument(editor: Editor, saved: JSONContent | undefined) {
-  const doc = buildEditorDocument(editor, saved)
-  const state = EditorState.create({
-    schema: editor.state.schema,
-    doc,
-    plugins: editor.state.plugins,
-  })
-  editor.view.updateState(state)
-  editor.view.dispatch(
-    editor.state.tr.setMeta('preventUpdate', true).setMeta('resetDocument', true),
-  )
-  const viewport = editor.view.dom.closest<HTMLElement>(
-    '[data-slot="composer-scroll-viewport"]',
-  )
-  if (viewport) viewport.scrollTop = 0
 }

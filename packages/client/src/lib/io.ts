@@ -1,5 +1,5 @@
 import type { Area, Size } from '@/lib/math'
-import * as Gif from 'modern-gif'
+import type { DecodedFrame } from 'modern-gif'
 
 export const ACCEPTED_IMAGE_TYPES = [
   {
@@ -136,10 +136,9 @@ export class ImageTool {
   }
 
   private async _process(): Promise<Blob> {
-    const blob =
-      this.src instanceof Blob
-        ? this.src
-        : await fetch(this.src).then((res) => res.blob())
+    const blob = this.src instanceof Blob
+      ? this.src
+      : await fetch(this.src).then((res) => res.blob())
 
     const mimeType = await readImageMimeType(blob)
     const targetMimeType = this.ops.format ?? mimeType ?? 'image/jpeg'
@@ -147,7 +146,7 @@ export class ImageTool {
 
     const canvases: OffscreenCanvas[] = []
     let image: ImageBitmap | ImageData
-    let frames: Gif.DecodedFrame[] = []
+    let frames: DecodedFrame[] = []
     const delays: number[] = []
     let frameCount: number
 
@@ -157,8 +156,9 @@ export class ImageTool {
     const hFlip = this.ops.flip?.horizontal ?? false
     const vFlip = this.ops.flip?.vertical ?? false
 
-    if (isGif) {
-      frames = Gif.decodeFrames(await blob.arrayBuffer())
+    const gifCodec = isGif ? await import('modern-gif') : null
+    if (gifCodec) {
+      frames = gifCodec.decodeFrames(await blob.arrayBuffer())
       frameCount = frames.length
     } else {
       frameCount = 1
@@ -251,7 +251,7 @@ export class ImageTool {
       canvases.push(canvas)
     }
 
-    if (isGif) {
+    if (gifCodec) {
       const data: { data: OffscreenCanvas; delay: number }[] = []
 
       for (let i = 0; i < frameCount; i++) {
@@ -261,7 +261,7 @@ export class ImageTool {
         })
       }
 
-      const gif = await Gif.encode({
+      const gif = await gifCodec.encode({
         format: 'blob',
         width: canvases[0].width,
         height: canvases[0].height,
@@ -279,12 +279,10 @@ export class ImageTool {
 
   private _rotateSize(rotation: number, size: Size): Size {
     return {
-      width:
-        Math.abs(Math.cos(rotation) * size.width) +
-        Math.abs(Math.sin(rotation) * size.height),
-      height:
-        Math.abs(Math.sin(rotation) * size.width) +
-        Math.abs(Math.cos(rotation) * size.height),
+      width: Math.abs(Math.cos(rotation) * size.width)
+        + Math.abs(Math.sin(rotation) * size.height),
+      height: Math.abs(Math.sin(rotation) * size.width)
+        + Math.abs(Math.cos(rotation) * size.height),
     }
   }
 
@@ -456,8 +454,8 @@ export async function thumbnail(
     const blob = src.startsWith('data:')
       ? await fetch(src).then((res) => res.blob())
       : await fetch(src)
-          .then((res) => res.blob())
-          .catch(() => null)
+        .then((res) => res.blob())
+        .catch(() => null)
 
     // If fetch failed (CORS), fall back to original src
     if (!blob) return src

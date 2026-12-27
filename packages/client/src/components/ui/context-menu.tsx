@@ -249,7 +249,10 @@ function ContextMenuRoot({
     }
 
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') close()
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
     }
 
     window.addEventListener('pointerdown', onPointerDown, true)
@@ -257,7 +260,7 @@ function ContextMenuRoot({
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', close)
     window.addEventListener('blur', close)
-    document.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
 
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
@@ -265,7 +268,7 @@ function ContextMenuRoot({
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)
-      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [shown, close])
 
@@ -362,7 +365,11 @@ function ContextMenuPopup({
       return
     }
 
+    // At initial left: 0, top: 0 (with no transform on the outer wrapper),
+    // rect.left/top capture any transformed ancestor's containing-block offset.
     const rect = el.getBoundingClientRect()
+    const originX = rect.left
+    const originY = rect.top
 
     let nx = point.x
     let ny = point.y
@@ -373,8 +380,8 @@ function ContextMenuPopup({
     if (flipY) ny = Math.max(VIEWPORT_PAD, point.y - rect.height)
 
     setPlacement({
-      x: Math.max(VIEWPORT_PAD, nx),
-      y: Math.max(VIEWPORT_PAD, ny),
+      x: Math.max(VIEWPORT_PAD, nx) - originX,
+      y: Math.max(VIEWPORT_PAD, ny) - originY,
       flipX,
       flipY,
       anchorKey: point.key,
@@ -411,17 +418,22 @@ function ContextMenuPopup({
           left: currentPlacement?.x ?? 0,
           top: currentPlacement?.y ?? 0,
           maxWidth: `calc(100vw - ${VIEWPORT_PAD * 2}px)`,
-          transformOrigin: origin,
         }}
         className={cn(
-          'bg-popover text-popover-foreground ring-foreground/10 z-50 min-w-36 overflow-visible rounded-lg p-1 shadow-md ring-1 transition-[opacity,scale] duration-100',
-          canAnimate
-            ? 'scale-100 opacity-100'
-            : 'pointer-events-none scale-95 opacity-0',
+          'z-50 min-w-36 overflow-visible',
+          !canAnimate && 'pointer-events-none',
           className,
         )}
       >
-        {children}
+        <div
+          style={{ transformOrigin: origin }}
+          className={cn(
+            'bg-popover text-popover-foreground ring-foreground/10 w-full overflow-visible rounded-lg p-1 shadow-md ring-1 transition-[opacity,scale] duration-100',
+            canAnimate ? 'scale-100 opacity-100' : 'scale-95 opacity-0',
+          )}
+        >
+          {children}
+        </div>
       </div>
     </SubCoordinatorContext.Provider>
   )

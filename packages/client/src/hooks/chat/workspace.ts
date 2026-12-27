@@ -1,5 +1,4 @@
 import { useCachedQuery } from '@/hooks/convex-cache'
-import { directoryBrowseError } from '@/lib/chat/directory-browse-error'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -38,12 +37,6 @@ export function useRecentWorkspaces() {
   }, [updateSettings])
 
   return { recent, remember, clear }
-}
-
-export type DirectoryList = {
-  path: string
-  parent?: string
-  entries: Array<{ name: string; path: string }>
 }
 
 export type WorkspaceFileIndex = {
@@ -172,112 +165,6 @@ export function useWorkspaceFileIndexByRoot(
     [listFilesByRoot],
   )
   return useLazyFileIndex(root, isAdmin, load)
-}
-
-export function useWorkspaceBrowser() {
-  const listDirectories = useAction(api.actions.workspaces.listDirectories)
-  const [path, setPath] = useState('')
-  const [pathError, setPathError] = useState<string | null>(null)
-  const [list, setList] = useState<DirectoryList | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [showHidden, setShowHidden] = useState(false)
-  const [history, setHistory] = useState<string[]>([])
-  const currentRef = useRef<string | null>(null)
-
-  const show = useCallback((result: DirectoryList) => {
-    currentRef.current = result.path
-    setList(result)
-    setPath(result.path)
-    setPathError(null)
-  }, [])
-
-  const editPath = useCallback((value: string) => {
-    setPath(value)
-    setPathError(null)
-  }, [])
-
-  const fetchList = useCallback(
-    async (nextPath?: string) => listDirectories({ path: nextPath, showHidden }),
-    [listDirectories, showHidden],
-  )
-
-  // Lists `nextPath`, or the sidecar's default directory.
-  // `fallback` retries from the default when the requested path is gone.
-  // `record` pushes the previous directory onto the back history.
-  const load = useCallback(
-    async (nextPath?: string, fallback = false, record = true) => {
-      const from = currentRef.current
-      setBusy(true)
-      setPathError(null)
-      if (nextPath) setPath(nextPath)
-      try {
-        const result = await fetchList(nextPath)
-        if (record && from && from !== result.path) {
-          setHistory((h) => [...h, from])
-        }
-        show(result)
-        return result
-      } catch (err) {
-        setPathError(directoryBrowseError(err))
-        if (nextPath && fallback) {
-          try {
-            show(await fetchList())
-          } catch (fallbackError) {
-            setPathError(directoryBrowseError(fallbackError))
-          }
-        }
-      } finally {
-        setBusy(false)
-      }
-    },
-    [fetchList, show],
-  )
-
-  const loadDirectories = useCallback(
-    (nextPath?: string, fallback = false) => load(nextPath, fallback),
-    [load],
-  )
-
-  const goBack = useCallback(() => {
-    const target = history.at(-1)
-    if (!target || busy) return
-    setHistory((h) => h.slice(0, -1))
-    void load(target, false, false)
-  }, [busy, history, load])
-
-  const goUp = useCallback(() => {
-    const parent = list?.parent
-    if (!parent) return
-    void load(parent)
-  }, [list, load])
-
-  const goHome = useCallback(() => {
-    void load('~')
-  }, [load])
-
-  // Refetch the current listing when hidden entry visibility flips
-  const prevHidden = useRef(showHidden)
-  useEffect(() => {
-    if (prevHidden.current === showHidden) return
-    prevHidden.current = showHidden
-    if (!currentRef.current) return
-    void load(currentRef.current, false, false)
-  }, [load, showHidden])
-
-  return {
-    path,
-    setPath: editPath,
-    pathError,
-    list,
-    busy,
-    loadDirectories,
-    showHidden,
-    toggleShowHidden: useCallback(() => setShowHidden((v) => !v), []),
-    canGoBack: history.length > 0,
-    goBack,
-    goUp,
-    goHome,
-  }
 }
 
 export function useWorkspaceFileIndexByFolder(

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef } from 'react'
 
 import { normalizeSelectionText } from '../message-edit-selection'
 import { KeepCaretVisible } from './keep-caret-visible'
+import { BubbleMenu } from './menu/bubble-menu'
 import { EditorContextMenu } from './menu/editor-context-menu'
 import type { EditCaret, PendingSelection } from './message-edit-context'
 import { buildTextPositions } from './text-positions'
@@ -23,6 +24,8 @@ export type RichTextEditorProps = {
   onCancel?: () => void
   pendingSelection?: PendingSelection | null
   onReady?: (editor: Editor) => void
+  /** Whether to wrap the editor in the formatting/script bubble menu. */
+  showBubbleMenu?: boolean
   /** Placeholder shown when the editor is empty. */
   placeholder?: string
   /** Extra class applied to the contenteditable element. */
@@ -40,6 +43,7 @@ export function InlineEditor({
   onCancel,
   pendingSelection,
   onReady,
+  showBubbleMenu = false,
   placeholder,
   editorClassName,
   handleKeyDown,
@@ -116,11 +120,15 @@ export function InlineEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor])
 
-  return (
+  const contentEl = (
     <EditorContextMenu editor={editor} onCancel={onCancel}>
       <EditorContent editor={editor} />
     </EditorContextMenu>
   )
+
+  return showBubbleMenu
+    ? <BubbleMenu editor={editor ?? undefined}>{contentEl}</BubbleMenu>
+    : contentEl
 }
 
 /** Sets the initial selection without focusing or scrolling the editor. */

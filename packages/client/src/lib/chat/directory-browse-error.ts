@@ -14,3 +14,27 @@ export function directoryBrowseError(error: unknown): string {
   }
   return 'Couldn’t open this folder'
 }
+
+/** Describes a filesystem mutation failure (create, rename, delete). */
+export function fileOperationError(error: unknown, fallback: string): string {
+  const message = errorMessage(error) ?? ''
+  if (/\bEEXIST\b|already exists/i.test(message)) {
+    return 'An item with that name already exists'
+  }
+  if (/\b(EACCES|EPERM)\b|permission denied/i.test(message)) {
+    return 'Permission denied'
+  }
+  if (/\bENOENT\b/i.test(message)) {
+    return 'Item not found'
+  }
+  if (/\bEBUSY\b/i.test(message)) {
+    return 'Item is currently in use'
+  }
+  if (/\bENAMETOOLONG\b|too long/i.test(message)) {
+    return 'Name is too long'
+  }
+  if (/cannot (delete|rename|contain)|invalid name|name is required/i.test(message)) {
+    return message
+  }
+  return fallback
+}

@@ -4,7 +4,7 @@ import { getAttachmentSendPreview } from '@/lib/chat/attachment-send-previews'
 import { useMessageUploadState } from '@/lib/chat/message-uploads'
 import { isDisplayableUrl } from '@/lib/io'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { attachmentKind } from '@cv/core/attachment-analysis'
+import { attachmentKind } from '@cv/core/attachment-kind'
 import type { FileUIPart } from 'ai'
 import { useMemo } from 'react'
 
@@ -42,8 +42,8 @@ export function FileBlock({ parts, attachmentIds }: FileBlockProps) {
           resolved?.shareUrl ?? undefined,
           resolved?.byteLength ?? local?.byteLength,
         )
-        const hasDirectSource =
-          !part.url.startsWith('attachment:') && isDisplayableUrl(file.url)
+        const hasDirectSource = !part.url.startsWith('attachment:')
+          && isDisplayableUrl(file.url)
 
         return {
           ...file,
@@ -61,35 +61,32 @@ export function FileBlock({ parts, attachmentIds }: FileBlockProps) {
     [parts, attachmentIds, urls, upload],
   )
   const discard = upload?.discard
-  const discardTarget =
-    discard &&
-    (files.find((file) => file.upload?.phase === 'failed') ??
-      files.find((file) => file.originalFile) ??
-      files[0])
+  const discardTarget = discard
+    && (files.find((file) => file.upload?.phase === 'failed')
+      ?? files.find((file) => file.originalFile)
+      ?? files[0])
 
   return (
-    <div className="min-w-0">
+    <div className='min-w-0'>
       <FileStrip
-        data-slot="file-block"
+        data-slot='file-block'
         files={files}
         size={128}
         actionsInContextMenu
-        discardMessage={
-          discard && discardTarget
-            ? { fileId: discardTarget.id, onClick: discard }
-            : undefined
-        }
+        discardMessage={discard && discardTarget
+          ? { fileId: discardTarget.id, onClick: discard }
+          : undefined}
         // Virtua disables pointer events on the list while scrolling.
-        className="pointer-events-auto gap-(--message-block-gap) p-0"
+        className='pointer-events-auto gap-(--message-block-gap) p-0'
         noAnimation
       />
       {upload?.error && (
-        <div className="pointer-events-auto mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span role="status" className="text-destructive">
+        <div className='pointer-events-auto mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
+          <span role='status' className='text-destructive'>
             {upload.error}
           </span>
           {upload.retry && (
-            <button type="button" onClick={upload.retry}>
+            <button type='button' onClick={upload.retry}>
               Retry message
             </button>
           )}

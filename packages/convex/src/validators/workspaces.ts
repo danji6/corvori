@@ -1,4 +1,21 @@
-import { v } from 'convex/values'
+import { type Infer, v } from 'convex/values'
+
+export const listDirectoriesArgsValidator = v.object({
+  path: v.optional(v.string()),
+  showHidden: v.optional(v.boolean()),
+  includeFiles: v.optional(v.boolean()),
+  extensions: v.optional(v.array(v.string())),
+})
+export type ListDirectoriesArgs = Infer<typeof listDirectoriesArgsValidator>
+
+export const completePathArgsValidator = v.object({
+  query: v.string(),
+  showHidden: v.optional(v.boolean()),
+  includeFiles: v.optional(v.boolean()),
+  extensions: v.optional(v.array(v.string())),
+  limit: v.optional(v.number()),
+})
+export type CompletePathArgs = Infer<typeof completePathArgsValidator>
 
 export const folderSourceValidator = v.object({
   id: v.string(),

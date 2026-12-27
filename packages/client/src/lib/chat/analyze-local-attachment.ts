@@ -1,4 +1,4 @@
-import { analyzeAttachment, type AttachmentAnalysis, BINARY_ATTACHMENT_TYPE } from '@cv/core/attachment-analysis'
+import { type AttachmentAnalysis, BINARY_ATTACHMENT_TYPE } from '@cv/core/attachment-kind'
 
 const analyses = new WeakMap<File, Promise<AttachmentAnalysis>>()
 
@@ -6,16 +6,20 @@ const analyses = new WeakMap<File, Promise<AttachmentAnalysis>>()
 export function analyzeLocalAttachment(file: File) {
   let analysis = analyses.get(file)
   if (!analysis) {
-    analysis = analyzeAttachment({
-      size: file.size,
-      read: async (start, end) =>
-        new Uint8Array(
-          await file.slice(start, end).arrayBuffer(),
-        ),
-    }, file.name).catch(() => ({
-      kind: 'file',
-      mediaType: BINARY_ATTACHMENT_TYPE,
-    }))
+    analysis = import('@cv/core/attachment-analysis')
+      .then(({ analyzeAttachment }) =>
+        analyzeAttachment({
+          size: file.size,
+          read: async (start, end) =>
+            new Uint8Array(
+              await file.slice(start, end).arrayBuffer(),
+            ),
+        }, file.name)
+      )
+      .catch(() => ({
+        kind: 'file',
+        mediaType: BINARY_ATTACHMENT_TYPE,
+      }))
     analyses.set(file, analysis)
   }
   return analysis

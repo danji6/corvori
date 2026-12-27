@@ -1,6 +1,7 @@
 import { AccountScope } from '@/hooks/account-scope'
 import { useComposerEditor } from '@/hooks/chat/composer-editor'
 import { composerDraftStore } from '@/lib/chat/composer-draft-store'
+import { composerEditorRuntime } from '@/lib/chat/composer-editor-runtime'
 import { editorKit } from '@/lib/tiptap/kit'
 import { Editor } from '@tiptap/core'
 import { afterEach, expect, test } from 'bun:test'
@@ -48,7 +49,7 @@ test('switching draftKey reuses the TipTap editor, swaps drafts, and resets undo
     useEffect(() => {
       if (!editor) return
       readyCalls++
-      state.handleEditorReady(editor)
+      state.handleEditorReady(editor, composerEditorRuntime)
       // Mount once to simulate a persistent ComposerEditor across switches.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -131,7 +132,7 @@ test('normal typing and cursor moves do not re-render useComposerEditor consumer
     latest = state
 
     useEffect(() => {
-      if (editor) state.handleEditorReady(editor)
+      if (editor) state.handleEditorReady(editor, composerEditorRuntime)
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 

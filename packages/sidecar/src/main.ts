@@ -31,7 +31,7 @@ import { handleMcpRequest } from './mcp'
 import { externalMcpRoutes } from './mcp/external/handlers'
 import { drainMcpOperations } from './mcp/external/operation-routes'
 import { mcpRegistry } from './mcp/external/registry'
-import { checkFlaggedPaths, listDirectories, listDirectoriesSchema, listWorkspaceFiles, listWorkspaceFilesByRoot, listWorkspaceFilesByRootSchema, listWorkspaceFilesSchema, previewDiffSchema, previewWorkspaceDiff, readWorkspaceFileLink, readWorkspaceFileLinkSchema } from './mcp/workspace'
+import { checkFlaggedPaths, completePath, completePathSchema, createDirectory, createDirectorySchema, deleteEntry, deleteEntrySchema, listDirectories, listDirectoriesSchema, listWorkspaceFiles, listWorkspaceFilesByRoot, listWorkspaceFilesByRootSchema, listWorkspaceFilesSchema, previewDiffSchema, previewWorkspaceDiff, readWorkspaceFileLink, readWorkspaceFileLinkSchema, renameEntry, renameEntrySchema } from './mcp/workspace'
 import { lockSchema, lockWorkspaces, unlockWorkspaces, validateSources, validateSourcesSchema } from './mcp/workspace/context'
 import { resolveAliases, resolveAliasesSchema } from './mcp/workspace/resolve-aliases'
 import { checkPathsSchema } from './mcp/workspace/scoped-checks'
@@ -230,6 +230,38 @@ export function createApp(authenticate: MiddlewareHandler) {
     try {
       const input = listDirectoriesSchema.parse(await c.req.json())
       return c.json(await listDirectories(input))
+    } catch (err: unknown) {
+      return ioError(c, err)
+    }
+  })
+  app.post('/workspace/complete-path', async (c) => {
+    try {
+      const input = completePathSchema.parse(await c.req.json())
+      return c.json(await completePath(input))
+    } catch (err: unknown) {
+      return ioError(c, err)
+    }
+  })
+  app.post('/workspace/create-directory', async (c) => {
+    try {
+      const input = createDirectorySchema.parse(await c.req.json())
+      return c.json(await createDirectory(input))
+    } catch (err: unknown) {
+      return ioError(c, err)
+    }
+  })
+  app.post('/workspace/rename-entry', async (c) => {
+    try {
+      const input = renameEntrySchema.parse(await c.req.json())
+      return c.json(await renameEntry(input))
+    } catch (err: unknown) {
+      return ioError(c, err)
+    }
+  })
+  app.post('/workspace/delete-entry', async (c) => {
+    try {
+      const input = deleteEntrySchema.parse(await c.req.json())
+      return c.json(await deleteEntry(input))
     } catch (err: unknown) {
       return ioError(c, err)
     }

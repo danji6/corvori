@@ -1,7 +1,7 @@
 import type { LocalFilePreview } from '@/hooks/file-previews'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ConfirmedAttachment } from '@cv/convex/model/attachments/confirmUpload'
-import { attachmentKind } from '@cv/core/attachment-analysis'
+import { attachmentKind } from '@cv/core/attachment-kind'
 
 import { createLocalAttachmentPreview } from './local-attachment-preview'
 

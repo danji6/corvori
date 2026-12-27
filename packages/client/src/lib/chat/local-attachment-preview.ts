@@ -1,5 +1,5 @@
 import type { LocalFilePreview } from '@/hooks/file-previews'
-import { attachmentKind } from '@cv/core/attachment-analysis'
+import { attachmentKind } from '@cv/core/attachment-kind'
 import { ATTACHMENT_IMAGE_MAX_DIMENSION } from '@cv/core/const'
 
 const VIDEO_POSTER_MAX_DIMENSION = 640

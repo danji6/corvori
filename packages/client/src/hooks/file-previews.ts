@@ -1,6 +1,6 @@
 import { isDisplayableUrl, thumbnail } from '@/lib/io'
 import type { AttachmentImageDimensions } from '@cv/convex/validators/attachments'
-import type { AttachmentKind } from '@cv/core/attachment-analysis'
+import type { AttachmentKind } from '@cv/core/attachment-kind'
 import { isKnownTextFile } from '@cv/core/workspace/files'
 import { useEffect, useRef, useState } from 'react'
 

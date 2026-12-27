@@ -2,10 +2,10 @@ import type { ToolApprovalPickerProps } from '@/components/chat/workspace/tool-a
 import { useAccountId } from '@/hooks/account-scope'
 import { useCachedQuery } from '@/hooks/convex-cache'
 import { optimisticallyRespondApproval } from '@/lib/chat/approval-optimistic'
+import type { ComposerEditorRuntime } from '@/lib/chat/composer-editor-runtime'
 import { createTextDraftStore } from '@/lib/chat/text-draft-store'
 import { type ApprovalAction, buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { toastError } from '@/lib/notifications'
-import { serializeDocumentToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { debounce } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
@@ -129,6 +129,7 @@ export function useToolApprovalPicker({
   const approveTool = useMutation(api.chat.approveTool)
     .withOptimisticUpdate(optimisticallyRespondApproval)
   const noteEditorRef = useRef<Editor | null>(null)
+  const noteRuntimeRef = useRef<ComposerEditorRuntime | null>(null)
   const responding = useRef(false)
 
   const toolName = part.type.replace('tool-', '')
@@ -185,7 +186,10 @@ export function useToolApprovalPicker({
     responding.current = true
     try {
       const editor = noteEditorRef.current
-      const note = (editor ? serializeDocumentToMarkdown(editor) : notes.read(key)).trim()
+      const runtime = noteRuntimeRef.current
+      const note = (editor && runtime
+        ? runtime.serializeMarkdown(editor)
+        : notes.read(key)).trim()
       const childSessionId = childApproval?.sessionId
         ?? (session.parent ? session._id : undefined)
       await approveTool({
@@ -213,14 +217,15 @@ export function useToolApprovalPicker({
   }
 
   const handleNoteReady = useCallback(
-    (editor: Editor) => {
+    (editor: Editor, runtime: ComposerEditorRuntime) => {
       if (noteEditorRef.current === editor) return
       noteEditorRef.current = editor
+      noteRuntimeRef.current = runtime
       const saved = notes.read(key)
-      if (saved) setEditorMarkdown(editor, saved)
+      if (saved) runtime.setMarkdown(editor, saved)
       editor.on('update', () => {
         const { doc } = editor.state
-        debouncedWriteNote(key, () => serializeDocumentToMarkdown(editor, doc))
+        debouncedWriteNote(key, () => runtime.serializeMarkdown(editor, doc))
       })
     },
     [debouncedWriteNote, key, notes],

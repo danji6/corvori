@@ -1,14 +1,12 @@
 import { fullscreenGrow } from '@/components/ui'
 import { usePlaceholder } from '@/hooks/chat/composer-placeholder'
 import { useCodeCompletion } from '@/hooks/code-completion'
+import { type ComposerEditorRuntime, composerEditorRuntime } from '@/lib/chat/composer-editor-runtime'
 import { isCovered } from '@/lib/focus-return'
 import { InterpreterHighlight } from '@/lib/tiptap/decorations/interpreter'
 import { MentionDecoration } from '@/lib/tiptap/decorations/mention'
 import { ShellHighlight } from '@/lib/tiptap/decorations/shell'
-import {
-  SkillMentionDecoration,
-  setEditorSkillRefs,
-} from '@/lib/tiptap/decorations/skill-mention'
+import { setEditorSkillRefs, SkillMentionDecoration } from '@/lib/tiptap/decorations/skill-mention'
 import { handleInterpreterEnter, InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
@@ -28,7 +26,7 @@ export type ComposerEditorProps = {
   interpreter?: boolean
   editorClassName?: string
   skillRefs?: ReadonlySet<string>
-  onReady?: (editor: Editor) => void
+  onReady?: (editor: Editor, runtime: ComposerEditorRuntime) => void
   /** ProseMirror keydown hook. Return true to stop default handling. */
   handleKeyDown?: (
     view: EditorView,
@@ -128,7 +126,7 @@ export function ComposerEditor({
       editor.view.dom.focus({ preventScroll: true })
       editor.commands.focus('end', { scrollIntoView: false })
     }
-    onReady?.(editor)
+    onReady?.(editor, composerEditorRuntime)
     // onReady is intentionally excluded
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor])

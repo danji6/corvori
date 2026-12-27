@@ -4,9 +4,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/?fixture=skills')
 })
 
-test('folder picker remembers confirmed selections across reloads, with no parent row', async ({
-  page,
-}) => {
+test('folder picker remembers confirmed selections across reloads, with no parent row', async ({ page }) => {
   const choose = page.getByRole('button', {
     name: 'Choose directory',
     exact: true,
@@ -43,6 +41,7 @@ test('folder picker remembers confirmed selections across reloads, with no paren
   expect(await recent()).toBeNull()
   await path.fill('/fixture/custom-home/project')
   await expect(picker.getByRole('alert')).toHaveCount(0)
+  await path.press('Escape')
   await picker
     .getByRole('button', { name: 'Use this folder', exact: true })
     .click()
@@ -76,9 +75,7 @@ test('folder picker remembers confirmed selections across reloads, with no paren
   ).toBeFocused()
 })
 
-test('path bar fuzzy searches recent folders and keeps arbitrary paths navigable', async ({
-  page,
-}) => {
+test('path bar fuzzy searches recent folders and keeps arbitrary paths navigable', async ({ page }) => {
   await page.evaluate(() => {
     localStorage.setItem(
       'corvori-ui-settings:owner',
@@ -138,9 +135,7 @@ test('path bar fuzzy searches recent folders and keeps arbitrary paths navigable
   ])
 })
 
-test('an unassigned folder has no managed label and selecting its first folder needs no change confirmation', async ({
-  page,
-}) => {
+test('an unassigned folder has no managed label and selecting its first folder needs no change confirmation', async ({ page }) => {
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   await expect(
     page.getByRole('button', { name: 'Initialize folder', exact: true }),
@@ -167,9 +162,7 @@ test('an unassigned folder has no managed label and selecting its first folder n
   )
 })
 
-test('folder status waits for disk inspection and detects a folder removed outside the app', async ({
-  page,
-}) => {
+test('folder status waits for disk inspection and detects a folder removed outside the app', async ({ page }) => {
   await page
     .getByRole('button', { name: 'Assign managed fixture folder' })
     .click()
@@ -207,9 +200,7 @@ test('folder status waits for disk inspection and detects a folder removed outsi
   ).toBeVisible()
 })
 
-test('managed folders can be detached with optional deletion, while custom folders are preserved', async ({
-  page,
-}) => {
+test('managed folders can be detached with optional deletion, while custom folders are preserved', async ({ page }) => {
   await page
     .getByRole('button', { name: 'Assign managed fixture folder' })
     .click()
@@ -247,9 +238,7 @@ test('managed folders can be detached with optional deletion, while custom folde
   ).toBeVisible()
 })
 
-test('delete folder explicitly detaches and removes a managed folder', async ({
-  page,
-}) => {
+test('delete folder explicitly detaches and removes a managed folder', async ({ page }) => {
   await page
     .getByRole('button', { name: 'Assign managed fixture folder' })
     .click()
@@ -271,9 +260,7 @@ test('delete folder explicitly detaches and removes a managed folder', async ({
   )
 })
 
-test('managed detach dialog keeps action labels inside their buttons', async ({
-  page,
-}) => {
+test('managed detach dialog keeps action labels inside their buttons', async ({ page }) => {
   await page
     .getByRole('button', { name: 'Assign managed fixture folder' })
     .click()
@@ -299,16 +286,16 @@ test('managed detach dialog keeps action labels inside their buttons', async ({
               range.selectNodeContents(walker.currentNode)
               const fits = Array.from(range.getClientRects()).every(
                 (rect) =>
-                  rect.left >= box.left &&
-                  rect.right <= box.right &&
-                  rect.top >= box.top &&
-                  rect.bottom <= box.bottom,
+                  rect.left >= box.left
+                  && rect.right <= box.right
+                  && rect.top >= box.top
+                  && rect.bottom <= box.bottom,
               )
               if (!fits) return false
             }
             return button.scrollWidth <= button.clientWidth
-          }),
-        ),
+          })
+        )
       )
       .toBe(true)
     if (width === 320) {
