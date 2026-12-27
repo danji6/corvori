@@ -38,6 +38,17 @@ export function allowedRequest(origin: string, request: string, main: boolean) {
     && [source.port, '3210', '3211'].includes(url.port)
 }
 
+/** Allow sanitized copies only from the workspace's top-level document. */
+export function allowedWorkspacePermission(
+  origin: string,
+  permission: string,
+  { isMainFrame, requestingUrl }: Electron.PermissionCheckHandlerHandlerDetails,
+) {
+  if (permission !== 'clipboard-sanitized-write') return false
+  if (!isMainFrame || !requestingUrl) return false
+  return URL.parse(requestingUrl)?.origin === origin
+}
+
 export function loopback(port: number) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Invalid local port')

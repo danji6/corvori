@@ -3,7 +3,7 @@ import { app, BrowserWindow, screen, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { openExternalLink } from './external-links'
-import { allowedRequest } from './policy'
+import { allowedRequest, allowedWorkspacePermission } from './policy'
 import type { PromptFn } from './prompts'
 import { configureTitlebar, windowOptions } from './titlebar'
 
@@ -89,8 +89,12 @@ export function workspace(
   const contents = win.webContents
   const session = contents.session
 
-  session.setPermissionCheckHandler(() => false) // dprint-ignore
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  session.setPermissionCheckHandler((_, permission, _origin, details) =>
+    allowedWorkspacePermission(origin, permission, details)
+  )
+  session.setPermissionRequestHandler((_, permission, callback, details) => {
+    callback(allowedWorkspacePermission(origin, permission, details))
+  })
 
   session.webRequest.onBeforeRequest((details, callback) => {
     // Electron loads its bundled inspector in a separate WebContents.

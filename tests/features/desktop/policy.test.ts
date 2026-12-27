@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { allowedRequest, loopback, remoteOrigin } from '~/packages/desktop/src/policy'
+import { allowedRequest, allowedWorkspacePermission, loopback, remoteOrigin } from '~/packages/desktop/src/policy'
 
 describe('remote addresses', () => {
   test('allows private IPv4 literals and normalizes HTTPS', () => {
@@ -48,5 +48,29 @@ describe('remote addresses', () => {
     expect(allowedRequest(source, 'ws://public.test', false)).toBe(false)
     expect(allowedRequest('https://public.test', source, false)).toBe(false)
     expect(allowedRequest('https://public.test', 'wss://db.test', false)).toBe(true)
+  })
+})
+
+describe('workspace permissions', () => {
+  const origin = loopback(4173)
+  const main = { isMainFrame: true, requestingUrl: origin + '/chat' }
+  const write = 'clipboard-sanitized-write'
+
+  test('allows only sanitized clipboard writes', () => {
+    expect(allowedWorkspacePermission(origin, write, main)).toBe(true)
+    const denied = ['clipboard-read', 'deprecated-sync-clipboard-read', 'media']
+    for (const permission of denied) {
+      expect(allowedWorkspacePermission(origin, permission, main)).toBe(false)
+    }
+  })
+
+  test('denies copies from subframes, other origins and missing documents', () => {
+    for (const details of [
+      { ...main, isMainFrame: false },
+      { ...main, requestingUrl: loopback(4174) },
+      { isMainFrame: true },
+    ]) {
+      expect(allowedWorkspacePermission(origin, write, details)).toBe(false)
+    }
   })
 })
