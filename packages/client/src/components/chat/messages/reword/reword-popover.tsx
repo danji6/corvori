@@ -12,6 +12,7 @@ import { useActiveSession } from '@/hooks/chat/session'
 import { useTimeoutState } from '@/hooks/timeout'
 import { readRewordSettings, rememberRewordPrompt, rememberRewordSettings, type RewordSettings } from '@/lib/chat/reword-store'
 import { writeClipboardText } from '@/lib/clipboard'
+import { getTitlebarHeight } from '@/lib/desktop-titlebar'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import { MAX_PROMPT_CONTENT_CHARS } from '@cv/core/limits'
@@ -38,7 +39,8 @@ function getRewordAnchorRect(rect: DOMRect) {
   const viewport = window.visualViewport
   const top = viewport?.offsetTop ?? 0
   const bottom = top + (viewport?.height ?? window.innerHeight)
-  const y = Math.max(top + 8, Math.min(rect.bottom, bottom - REWORD_POPOVER_ROOM))
+  const minY = Math.max(top, getTitlebarHeight()) + 8
+  const y = Math.max(minY, Math.min(rect.bottom, bottom - REWORD_POPOVER_ROOM))
   return new DOMRect(rect.x, y, rect.width)
 }
 

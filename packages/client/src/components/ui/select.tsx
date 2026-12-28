@@ -1,3 +1,4 @@
+import { usePopupCollisionPadding } from '@/hooks/titlebar'
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
@@ -76,10 +77,12 @@ function SelectContent({
     'align' | 'alignOffset' | 'side' | 'sideOffset' | 'alignItemWithTrigger'
   >) {
   const themeScope = useThemeScope()
+  const collisionPadding = usePopupCollisionPadding()
 
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
+        collisionPadding={collisionPadding}
         side={side}
         sideOffset={sideOffset}
         align={align}

@@ -9,6 +9,26 @@ export const desktopPlatform = typeof navigator === 'undefined'
   ? undefined
   : desktopPattern.exec(navigator.userAgent)?.[1]
 
+type WindowControlsOverlay = EventTarget & {
+  getTitlebarAreaRect(): DOMRect
+}
+
+const overlay = desktopPlatform
+  ? (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
+    .windowControlsOverlay
+  : undefined
+
+/** Match --bar-height in CSS pixels, including when Electron zooms out. */
+export function getTitlebarHeight() {
+  if (!desktopPlatform) return 0
+  return Math.max(TITLEBAR_HEIGHT, overlay?.getTitlebarAreaRect().height ?? 0)
+}
+
+export function subscribeToTitlebar(listener: () => void) {
+  overlay?.addEventListener('geometrychange', listener)
+  return () => overlay?.removeEventListener('geometrychange', listener)
+}
+
 export function installTitlebar() {
   if (!desktopPlatform && !isDesktop) return
   const root = document.documentElement

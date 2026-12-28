@@ -1,3 +1,4 @@
+import { useTitlebarHeight } from '@/hooks/titlebar'
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { parseDate } from '@internationalized/date'
@@ -50,6 +51,7 @@ export function DatePicker({
   className,
 }: DatePickerProps) {
   const themeScope = useThemeScope()
+  const titlebarHeight = useTitlebarHeight()
   const [incomplete, setIncomplete] = useState(false)
   // Keep React Aria's in-progress edits across rerenders.
   const date = useMemo(() => (value ? parseDate(value) : null), [value])
@@ -83,6 +85,7 @@ export function DatePicker({
       <Popover
         placement="bottom start"
         offset={8}
+        containerPadding={titlebarHeight || undefined}
         className={cn(
           'bg-m3-surface-container-high text-m3-on-surface z-55 w-80 max-w-[calc(100dvw-1rem)] overflow-auto rounded-[28px] p-3 shadow-lg',
           themeScope,

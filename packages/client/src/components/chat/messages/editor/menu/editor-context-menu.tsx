@@ -117,7 +117,7 @@ function ScriptMenuItems({ editor }: { editor: Editor }) {
           <PlayIcon />
           Run Script…
         </ContextMenu.SubTrigger>
-        <ContextMenu.SubContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain">
+        <ContextMenu.SubContent className="max-h-[calc(100dvh-var(--bar-height,0px)-1rem)] overflow-y-auto overscroll-contain">
           {!scripts.length && (
             <ContextMenu.Item disabled>
               {loaded ? 'No scripts' : 'Loading scripts…'}

@@ -33,7 +33,7 @@ export function DesktopPromptHost() {
 
   return (
     <ConfirmDialog
-      className='max-h-[calc(100dvh-2rem)] overflow-y-auto'
+      className='max-h-(--dialog-max-height,calc(100dvh-2rem)) overflow-y-auto'
       open={!!prompt}
       onOpenChange={open => {
         if (!open) respond(false)

@@ -1,4 +1,5 @@
 import { useOpenScriptManager } from '@/hooks/chat/script-manager'
+import { useTitlebarHeight } from '@/hooks/titlebar'
 import { cn, isTouchDevice } from '@/lib/utils'
 import type { Editor } from '@tiptap/react'
 import { PencilIcon } from '@/components/ui/icons'
@@ -300,7 +301,7 @@ function BubbleMenuContent({
 
   const floatingTop = showBelow
     ? rect.bottom + TOOLBAR_GAP
-    : Math.max(VIEWPORT_PADDING, rect.top - size.height - TOOLBAR_GAP)
+    : rect.top - size.height - TOOLBAR_GAP
 
   const touch = isTouchDevice()
   // On touch the toolbar is pinned to the top below the navbars
@@ -308,7 +309,8 @@ function BubbleMenuContent({
     getMobileNavBottom() + TOOLBAR_GAP,
     viewport.top + VIEWPORT_PADDING,
   )
-  const top = touch ? touchTop : floatingTop
+  const minTop = useTitlebarHeight() + VIEWPORT_PADDING
+  const top = Math.max(minTop, touch ? touchTop : floatingTop)
 
   const centeredX = touch
     ? viewport.left + viewport.width / 2

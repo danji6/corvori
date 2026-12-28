@@ -1,3 +1,4 @@
+import { usePopupCollisionPadding } from '@/hooks/titlebar'
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
@@ -21,10 +22,12 @@ function MenuPositioner({
   ...props
 }: MenuPrimitive.Positioner.Props) {
   const themeScope = useThemeScope()
+  const collisionPadding = usePopupCollisionPadding()
 
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
+        collisionPadding={collisionPadding}
         data-slot="menu-positioner"
         sideOffset={sideOffset}
         className={cn('z-50', themeScope, className)}

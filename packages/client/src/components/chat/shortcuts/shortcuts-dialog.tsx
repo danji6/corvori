@@ -75,7 +75,7 @@ export function ShortcutsDialog({
   const groups = buildGroups(session?.settings?.passiveSend ?? false)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content className="flex max-h-[calc(100svh-4rem)] flex-col sm:max-w-lg">
+      <Dialog.Content className="flex max-h-[calc(100svh-var(--bar-height,0px)-4rem)] flex-col sm:max-w-lg">
         <Dialog.Header>
           <Dialog.Title>Keyboard shortcuts</Dialog.Title>
         </Dialog.Header>

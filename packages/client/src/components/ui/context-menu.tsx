@@ -1,4 +1,5 @@
 import { ChevronRightIcon } from '@/components/ui/icons'
+import { getTitlebarHeight } from '@/lib/desktop-titlebar'
 import { cn } from '@/lib/utils'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -371,17 +372,14 @@ function ContextMenuPopup({
     const originX = rect.left
     const originY = rect.top
 
-    let nx = point.x
-    let ny = point.y
-
-    const flipX = nx + rect.width > window.innerWidth - VIEWPORT_PAD
-    const flipY = ny + rect.height > window.innerHeight - VIEWPORT_PAD
-    if (flipX) nx = Math.max(VIEWPORT_PAD, point.x - rect.width)
-    if (flipY) ny = Math.max(VIEWPORT_PAD, point.y - rect.height)
+    const flipX = point.x + rect.width > window.innerWidth - VIEWPORT_PAD
+    const flipY = point.y + rect.height > window.innerHeight - VIEWPORT_PAD
+    const x = flipX ? point.x - rect.width : point.x
+    const y = flipY ? point.y - rect.height : point.y
 
     setPlacement({
-      x: Math.max(VIEWPORT_PAD, nx) - originX,
-      y: Math.max(VIEWPORT_PAD, ny) - originY,
+      x: Math.max(VIEWPORT_PAD, x) - originX,
+      y: Math.max(getTitlebarHeight() + VIEWPORT_PAD, y) - originY,
       flipX,
       flipY,
       anchorKey: point.key,
@@ -676,10 +674,9 @@ function ContextMenuSubContent({
     const maxWidth = Math.max(0, opensRight ? spaceRight : spaceLeft)
     const width = Math.min(rect.width, maxWidth)
 
-    const top = Math.min(
-      Math.max(VIEWPORT_PAD, triggerRect.top - 4),
-      window.innerHeight - rect.height - VIEWPORT_PAD,
-    ) - triggerRect.top
+    const maxTop = window.innerHeight - rect.height - VIEWPORT_PAD
+    const minTop = getTitlebarHeight() + VIEWPORT_PAD
+    const top = Math.max(minTop, Math.min(triggerRect.top - 4, maxTop)) - triggerRect.top
 
     const left = opensRight
       ? triggerRect.width + SUBMENU_OFFSET

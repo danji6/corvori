@@ -112,7 +112,7 @@ export function PromptEditor({
       {trigger && <Dialog.Trigger render={trigger} />}
       <Dialog.Content
         showCloseButton={false}
-        className="grid h-[calc(100svh-2rem)] max-h-180 max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden"
+        className="grid h-(--dialog-max-height,calc(100svh-2rem)) max-h-180 max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden"
       >
         <Dialog.Header>
           <Dialog.Title>{title}</Dialog.Title>

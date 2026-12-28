@@ -53,7 +53,7 @@ export function HelpDialogButton({
   return (
     <Dialog>
       <Dialog.Trigger render={<HelpTrigger aria-label={triggerLabel} />} />
-      <Dialog.Content className="flex max-h-[calc(100svh-4rem)] flex-col sm:max-w-2xl">
+      <Dialog.Content className="flex max-h-[calc(100svh-var(--bar-height,0px)-4rem)] flex-col sm:max-w-2xl">
         {title && (
           <Dialog.Header>
             <Dialog.Title>{title}</Dialog.Title>

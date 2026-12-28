@@ -1,3 +1,4 @@
+import { getTitlebarHeight } from '@/lib/desktop-titlebar'
 import type {
   CompletionItem,
   CompletionParameter,
@@ -38,10 +39,9 @@ export function CompletionPopup(props: CompletionPopupProps) {
       const { width, height } = container.current.getBoundingClientRect()
       const left = Math.max(4, Math.min(coords.left, window.innerWidth - width - 4)) // prettier-ignore
       const below = coords.bottom + 4
-      const top =
-        below + height <= window.innerHeight
-          ? below
-          : Math.max(4, coords.top - height - 4)
+      const above = coords.top - height - 4
+      const preferred = below + height <= window.innerHeight ? below : above
+      const top = Math.max(getTitlebarHeight() + 4, preferred)
 
       setPosition({ left, top })
     }

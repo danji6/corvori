@@ -1,3 +1,4 @@
+import { usePopupCollisionPadding } from '@/hooks/titlebar'
 import { useTooltipLongPress } from '@/hooks/tooltip-long-press'
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
@@ -119,10 +120,12 @@ function TooltipContent({
   >)
 {
   const themeScope = useThemeScope()
+  const collisionPadding = usePopupCollisionPadding()
 
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Positioner
+        collisionPadding={collisionPadding}
         align={align}
         alignOffset={alignOffset}
         side={side}

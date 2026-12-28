@@ -2,6 +2,7 @@ import { DesktopPromptHost } from '@/components/desktop-prompt-host'
 import { NavigationRouter } from '@/components/navigation-router'
 import { AccountScope } from '@/hooks/account-scope'
 import { usePromptPreviews } from '@/hooks/chat/prompt-previews'
+import { installTitlebar } from '@/lib/desktop-titlebar'
 import { preventImplicitDrag } from '@/lib/implicit-drag'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -326,6 +327,7 @@ const fixture = fixtureName === 'account-storage'
   ? <ScrollFixture />
   : <PreviewFixture />
 const userId = fixtureName === 'session-folders' ? 'fixture-owner' : 'owner'
+installTitlebar()
 document.addEventListener('dragstart', preventImplicitDrag, true)
 createRoot(document.getElementById('root')!).render(
   <AccountScope userId={userId}>

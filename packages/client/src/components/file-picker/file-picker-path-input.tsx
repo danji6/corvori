@@ -3,6 +3,7 @@ import { FileIcon, FolderIcon, HistoryIcon } from '@/components/ui/icons'
 import { Input } from '@/components/ui/input'
 import { useAccountId } from '@/hooks/account-scope'
 import { usePathCompletions } from '@/hooks/chat/file-browser'
+import { usePopupCollisionPadding } from '@/hooks/titlebar'
 import { clearRecentDirectories, getRecentDirectories } from '@/lib/chat/recent-directory-store'
 import { uiSettingsStore } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
@@ -62,6 +63,7 @@ export function FilePickerPathInput({
   const portalContainer = useRef<HTMLDivElement>(null)
   const highlighted = useRef<SuggestionItem | undefined>(undefined)
   const themeScope = useThemeScope()
+  const collisionPadding = usePopupCollisionPadding()
 
   const pathQueryActive = open && userEdited && looksLikePath(search)
   const { entries: pathMatches } = usePathCompletions({
@@ -242,6 +244,7 @@ export function FilePickerPathInput({
       {(hasRecents || pathQueryActive) && (
         <Autocomplete.Portal container={portalContainer} className='contents'>
           <Autocomplete.Positioner
+            collisionPadding={collisionPadding}
             align='start'
             sideOffset={4}
             className={cn('z-55', themeScope)}

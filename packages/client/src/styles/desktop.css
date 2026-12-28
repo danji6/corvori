@@ -3,7 +3,32 @@ html[data-desktop] {
   --bar-height: max(var(--bar-min-height, 0px), env(titlebar-area-height, 0px));
   --bar-left: 0px;
   --bar-right: max(0px, 100vw - env(titlebar-area-width, calc(100vw - 144px)));
+  --dialog-max-height: calc(100dvh - var(--bar-height) - 2rem);
   scroll-padding-top: var(--bar-height);
+
+  /* Keep Sonner's own desktop and narrow-window offsets. */
+  [data-sonner-toaster][data-y-position='top'] {
+    margin-top: var(--bar-height);
+  }
+
+  /* Center dialogs in the usable area. Fullscreen surfaces handle their own insets. */
+  @layer components {
+    [data-slot='dialog-content']:not(:has([data-slot='fullscreen-overlay'])),
+    [data-slot='alert-dialog-content'] {
+      margin-top: calc(var(--bar-height) / 2);
+      max-height: var(--dialog-max-height);
+      overflow-y: auto;
+    }
+
+    [data-slot='popover-content'] {
+      max-height: var(--available-height);
+      overflow-y: auto;
+    }
+  }
+
+  [data-slot='sheet-content'][data-side='bottom'] {
+    max-height: calc(100dvh - var(--bar-height));
+  }
 
   &[data-desktop='darwin'] {
     --bar-left: env(titlebar-area-x, 88px);

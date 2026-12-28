@@ -1,3 +1,4 @@
+import { usePopupCollisionPadding } from '@/hooks/titlebar'
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
@@ -30,10 +31,12 @@ function DropdownMenuContent({
     'align' | 'alignOffset' | 'side' | 'sideOffset'
   >) {
   const themeScope = useThemeScope()
+  const collisionPadding = usePopupCollisionPadding()
 
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
+        collisionPadding={collisionPadding}
         className={cn('isolate z-60 outline-none', themeScope)}
         align={align}
         alignOffset={alignOffset}

@@ -300,7 +300,7 @@ function ModelDialog(props: DialogProps) {
       }}
     >
       <Dialog.Content
-        className='max-h-[90dvh] overflow-y-auto rounded-2xl'
+        className='max-h-[min(90dvh,var(--dialog-max-height,100dvh))] overflow-y-auto rounded-2xl'
         showCloseButton={false}
       >
         <Dialog.Header className='pb-0'>

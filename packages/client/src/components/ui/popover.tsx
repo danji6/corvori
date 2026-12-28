@@ -1,3 +1,4 @@
+import { usePopupCollisionPadding } from '@/hooks/titlebar'
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
@@ -53,10 +54,12 @@ function PopoverContent({
   >) {
   const actionsRef = useContext(PopoverActionsContext)
   const themeScope = useThemeScope()
+  const collisionPadding = usePopupCollisionPadding()
 
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
+        collisionPadding={collisionPadding}
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
