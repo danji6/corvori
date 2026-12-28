@@ -1,3 +1,4 @@
+import { ChatError } from '@/lib/chat/errors'
 import { extractErrorMessage } from '@/lib/errors'
 import { errorMessage } from '@cv/core/utils/errors'
 import { userErrorMessage } from '@cv/core/utils/user-error'
@@ -7,9 +8,9 @@ import { z } from 'zod'
 
 test('client feedback hides schema dumps and stored document contents', () => {
   const failure = new Error(
-    'Uncaught Error: Failed to insert or update a document in table "mcpServers" because it does not match the schema: Object contains extra field `hasKey`. Object: {TOKEN: "private"}. Validator: v.object(' +
-      'x'.repeat(20000) +
-      ')',
+    'Uncaught Error: Failed to insert or update a document in table "mcpServers" because it does not match the schema: Object contains extra field `hasKey`. Object: {TOKEN: "private"}. Validator: v.object('
+      + 'x'.repeat(20000)
+      + ')',
   )
   expect(extractErrorMessage(failure)).toBe(
     'The application could not save these changes. Please report this problem to the developer.',
@@ -56,4 +57,21 @@ test('validation feedback shows the first relevant field instead of a JSON dump'
   expect(
     extractErrorMessage(new SyntaxError('Unexpected token at position 123')),
   ).toContain('Check that its format and syntax are correct')
+})
+
+test('ChatError.from extracts a concise message and status code from a decorated ConvexError', () => {
+  const thrown = new ConvexError({
+    message: 'Compaction is already running',
+    code: 409,
+  })
+  thrown.message =
+    '[CONVEX M(chat:compact)] [Request ID: 951ba867e1ebb10b] Server Error Uncaught ConvexError: '
+    + '{"message":"Compaction is already running","code":409} at error (../../packages/convex/src/errors.ts:7:4) '
+    + 'at invokeCommand (../../packages/convex/src/model/chat/commands.ts:106:24)'
+
+  const resolved = ChatError.from(thrown)
+  expect(resolved).toBeInstanceOf(ChatError)
+  expect(resolved.message).toBe('Compaction is already running')
+  expect(resolved.statusCode).toBe(409)
+  expect(ChatError.from(resolved)).toBe(resolved)
 })

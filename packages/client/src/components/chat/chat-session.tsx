@@ -110,7 +110,9 @@ function ChatSessionContent({
 
   const handleError = useCallback(
     (error: unknown, revealDock = false) => {
-      const resolved = error instanceof Error ? error : new Error(String(error))
+      const resolved = error instanceof ChatWarning
+        ? error
+        : ChatError.from(error)
       setLocalError({ error: resolved, revealDock })
       onError?.(resolved)
     },

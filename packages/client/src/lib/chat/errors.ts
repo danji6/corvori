@@ -1,9 +1,16 @@
 import { extractErrorMessage } from '@/lib/errors'
+import { ConvexError } from 'convex/values'
 
 export const GENERIC_ERROR =
   'An error occurred while processing your request. Please try again later.'
 
 const RATE_LIMIT_PATTERNS = [/429/i, /rate\s*limit/i]
+
+function errorStatusCode(error: unknown): number | undefined {
+  if (!(error instanceof ConvexError)) return undefined
+  const data = error.data as { code?: unknown } | null | undefined
+  return typeof data?.code === 'number' ? data.code : undefined
+}
 
 export class ChatError extends Error {
   constructor(
@@ -17,7 +24,7 @@ export class ChatError extends Error {
 
   static from(error: unknown): ChatError {
     if (error instanceof ChatError) return error
-    return new ChatError(extractErrorMessage(error))
+    return new ChatError(extractErrorMessage(error), errorStatusCode(error))
   }
 }
 
