@@ -14,6 +14,19 @@ async function expectBelowTitlebar(surface: Locator) {
   ).toBe(true)
 }
 
+async function expectInTitlebar(control: Locator) {
+  const drag = control.page().locator('[data-slot="window-title"] > span')
+  await expect.poll(async () => {
+    const box = await control.boundingBox()
+    const dragBox = await drag.boundingBox()
+    if (!box || !dragBox) return false
+    const inBar = box.y >= 0 && box.y + box.height <= TITLEBAR_HEIGHT
+    const clearsDrag = box.x + box.width <= dragBox.x
+      || box.x >= dragBox.x + dragBox.width
+    return inBar && clearsDrag
+  }).toBe(true)
+}
+
 test('notifications clear the title bar across window sizes', async ({ page }) => {
   await page.goto('/?fixture=notifications&id=other-chat')
   await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
@@ -48,6 +61,9 @@ test('standalone sidebar controls stay in the title bar and outside the sidebars
 
   // The left toggle aligns over the collapsed left rail without leaving empty space.
   const openSessions = leftControls.getByRole('button', { name: 'Open sessions' })
+  const notifications = rightControls.getByRole('button', { name: /Notifications/ })
+  await expectInTitlebar(openSessions)
+  await expectInTitlebar(notifications)
   const leftPanelBox = (await leftPanel.boundingBox())!
   const leftToggleBox = (await openSessions.boundingBox())!
   expect(leftToggleBox.x + leftToggleBox.width / 2).toBeCloseTo(
@@ -64,6 +80,8 @@ test('standalone sidebar controls stay in the title bar and outside the sidebars
     const controlsBox = (await leftControls.boundingBox())!
     return controlsBox.x - (panelBox.x + panelBox.width)
   }).toBeCloseTo(8, 0)
+  await expectInTitlebar(closeSessions)
+  await expectInTitlebar(notifications)
   const expandedHeader = leftPanel.locator(
     '[data-slot="sidebar-expanded"] [data-slot="sidebar-header"]',
   )
@@ -90,12 +108,13 @@ test('standalone sidebar controls stay in the title bar and outside the sidebars
   const closeDetails = rightControls.getByRole('button', {
     name: 'Close session details',
   })
-  const notifications = rightControls.getByRole('button', { name: /Notifications/ })
   await expect(closeDetails).toBeVisible()
   await expect.poll(async () => {
     const box = (await rightControls.boundingBox())!
     return (await rightPanel.boundingBox())!.x - box.x - box.width
   }).toBeCloseTo(8, 0)
+  await expectInTitlebar(closeDetails)
+  await expectInTitlebar(notifications)
   const rightExpandedContent = rightPanel.locator(
     '[data-slot="sidebar-expanded"] [data-slot="sidebar-content"]',
   )
