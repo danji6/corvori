@@ -12,6 +12,7 @@ import { invalidateFrontendBuild } from './build-cache'
 import { bunShortfall } from './bun-pin'
 import type { RunnerConfig } from './config'
 import { invalidateDependencies } from './deps'
+import { fetchBytes } from './fetch'
 
 /** Whether startup can continue or needs a restart. */
 export type UpdateOutcome = 'continue' | 'relaunch'
@@ -65,26 +66,27 @@ export async function readInstall(config: RunnerConfig): Promise<InstallInfo> {
  */
 export async function applyUpdateIfRequested(
   config: RunnerConfig,
-  options: { enabled: boolean },
+  options: { enabled: boolean; signal?: AbortSignal },
 ): Promise<UpdateOutcome> {
   if (!options.enabled || config.mode !== 'start') return 'continue'
 
   const install = await readInstall(config)
   if (!install.updatable) {
-    await reportBlockedUpdate(install)
+    await reportBlockedUpdate(install, options.signal)
     return 'continue'
   }
 
-  const release = await fetchLatestRelease()
+  const release = await fetchLatestRelease({ signal: options.signal })
   if (!release || !isNewer(install.version, release.version)) return 'continue'
 
   if (!(await confirmUpdate(install, release))) return 'continue'
 
   try {
-    await applyRelease(config, release)
+    await applyRelease(config, release, options.signal)
     console.log(`Updated to v${release.version}.`)
     return reportRequiredBun(config, release.version) ? 'relaunch' : 'continue'
   } catch (error) {
+    if (options.signal?.aborted) throw error
     console.error(
       `Update to v${release.version} failed: ${message(error)}\n`
         + `Continuing on v${install.version}.`,
@@ -133,9 +135,13 @@ export async function rollbackUpdate(config: RunnerConfig) {
   }
 }
 
-async function applyRelease(config: RunnerConfig, release: ReleaseInfo) {
+async function applyRelease(
+  config: RunnerConfig,
+  release: ReleaseInfo,
+  signal?: AbortSignal,
+) {
   const paths = updatePaths(config)
-  const archive = await download(paths, release)
+  const archive = await download(paths, release, signal)
 
   await rm(paths.staged, { force: true, recursive: true })
   await mkdir(paths.staged, { recursive: true })
@@ -161,7 +167,11 @@ async function applyRelease(config: RunnerConfig, release: ReleaseInfo) {
   await rm(paths.staged, { force: true, recursive: true })
 }
 
-async function download(paths: UpdatePaths, release: ReleaseInfo) {
+async function download(
+  paths: UpdatePaths,
+  release: ReleaseInfo,
+  signal?: AbortSignal,
+) {
   const asset = selectArchiveAsset(release)
   if (!asset) {
     throw new Error(`Release v${release.version} has no archive for this platform`) // prettier-ignore
@@ -172,26 +182,25 @@ async function download(paths: UpdatePaths, release: ReleaseInfo) {
 
   console.log(`Downloading ${asset.name}...`)
   const archivePath = join(paths.download, asset.name)
-  await writeFile(archivePath, await fetchBytes(asset.url))
+  await writeFile(
+    archivePath,
+    await fetchBytes(asset.url, { redirect: 'follow', signal }),
+  )
 
   const checksums = selectChecksumAsset(release)
   if (checksums) {
+    const checksumBytes = await fetchBytes(checksums.url, {
+      redirect: 'follow',
+      signal,
+    })
     const expected = parseChecksums(
-      new TextDecoder().decode(await fetchBytes(checksums.url)),
+      new TextDecoder().decode(checksumBytes),
     ).get(asset.name)
     if (!expected) throw new Error(`No checksum published for ${asset.name}`)
     await verifyChecksum(archivePath, expected)
   }
 
   return archivePath
-}
-
-async function fetchBytes(url: string) {
-  const response = await fetch(url, { redirect: 'follow' })
-  if (!response.ok) {
-    throw new Error(`Failed to download ${url}: ${response.status}`)
-  }
-  return new Uint8Array(await response.arrayBuffer())
 }
 
 async function verifyChecksum(path: string, expected: string) {
@@ -340,8 +349,11 @@ async function confirmUpdate(install: InstallInfo, release: ReleaseInfo) {
   }
 }
 
-async function reportBlockedUpdate(install: InstallInfo) {
-  const release = await fetchLatestRelease()
+async function reportBlockedUpdate(
+  install: InstallInfo,
+  signal?: AbortSignal,
+) {
+  const release = await fetchLatestRelease({ signal })
   if (!release || !isNewer(install.version, release.version)) return
 
   const reason = installBlockReason(install.kind)

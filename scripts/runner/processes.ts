@@ -30,6 +30,7 @@ type SpawnOptions = {
 
 export class ProcessManager {
   private readonly processes = new Map<ManagedProcess, ShutdownOptions>()
+  private readonly stopController = new AbortController()
   private shutdown?: Promise<void>
 
   constructor(
@@ -137,11 +138,18 @@ export class ProcessManager {
     return [...this.processes.keys()].some((child) => child.name === name)
   }
 
+  get signal() {
+    return this.stopController.signal
+  }
+
   get stopping() {
     return this.shutdown !== undefined
   }
 
   stopAll(consoleInterrupted = false) {
+    if (!this.stopController.signal.aborted) {
+      this.stopController.abort(new Error('The launcher is stopping'))
+    }
     this.shutdown ??= this.stopInOrder(consoleInterrupted)
     return this.shutdown
   }
@@ -319,10 +327,17 @@ export function bun(...args: string[]): string[] {
   return [process.execPath, '--no-env-file', ...args]
 }
 
+export type CommandOptions = {
+  cwd: string
+  env?: NodeJS.ProcessEnv
+  signal?: AbortSignal
+}
+
 export async function commandResult(
   cmd: string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv },
+  options: CommandOptions,
 ) {
+  options.signal?.throwIfAborted()
   const child = Bun.spawn({
     cmd,
     cwd: options.cwd,
@@ -331,17 +346,44 @@ export async function commandResult(
     stdout: 'pipe',
     windowsHide: true,
   })
-  const [stdout, stderr] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ])
-  const exitCode = await child.exited
-  return { exitCode, stderr, stdout }
+
+  let killTimer: ReturnType<typeof setTimeout> | undefined
+  const abort = () => {
+    terminateSpawned(child, 'SIGTERM')
+    killTimer ??= setTimeout(() => terminateSpawned(child, 'SIGKILL'), 2_000)
+    killTimer.unref?.()
+  }
+  options.signal?.addEventListener('abort', abort, { once: true })
+  if (options.signal?.aborted) abort()
+
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    options.signal?.throwIfAborted()
+    return { exitCode, stderr, stdout }
+  } finally {
+    clearTimeout(killTimer)
+    options.signal?.removeEventListener('abort', abort)
+  }
+}
+
+function terminateSpawned(
+  child: ReturnType<typeof Bun.spawn>,
+  signal: NodeJS.Signals,
+) {
+  try {
+    child.kill(signal)
+  } catch {
+    // The process may have already exited.
+  }
 }
 
 export async function output(
   cmd: string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv },
+  options: CommandOptions,
 ) {
   const { exitCode, stderr, stdout } = await commandResult(cmd, options)
   if (exitCode !== 0) {

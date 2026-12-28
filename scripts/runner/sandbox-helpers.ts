@@ -6,10 +6,11 @@ import { dirname, join } from 'node:path'
 
 import { extractTar } from './archive'
 import type { RunnerConfig } from './config'
+import { combineSignals, fetchBytes } from './fetch'
 
 export async function ensureSandboxHelpers(
   config: RunnerConfig,
-  options: { enabled: boolean },
+  options: { enabled: boolean; signal?: AbortSignal },
 ) {
   const { arch, platform } = process
   if (platform !== 'linux' || (arch !== 'x64' && arch !== 'arm64')) return
@@ -21,8 +22,9 @@ export async function ensureSandboxHelpers(
   if (linuxSandboxHelpers(vendor, config.dataDir)) return
 
   try {
-    await installLinuxSandboxHelpers(config.dataDir, arch)
+    await installLinuxSandboxHelpers(config.dataDir, arch, options.signal)
   } catch (error) {
+    if (options.signal?.aborted) return
     const detail = error instanceof Error ? error.message : String(error)
     console.warn(`Could not install Linux sandbox helpers. ${detail}`)
   }
@@ -32,12 +34,13 @@ export async function ensureSandboxHelpers(
 export async function installLinuxSandboxHelpers(
   dataDir: string,
   arch: string,
+  signal?: AbortSignal,
 ) {
   const destination = linuxHelperCache(dataDir, arch)
   if (linuxHelpersIn(destination)) return
 
   const assetName = linuxHelperAsset(arch)
-  const archive = await downloadHelpers(assetName)
+  const archive = await downloadHelpers(assetName, signal)
   const parent = dirname(destination)
   await mkdir(parent, { recursive: true })
   const staging = await mkdtemp(join(parent, 'staging-'))
@@ -61,29 +64,31 @@ export async function installLinuxSandboxHelpers(
   }
 }
 
-async function downloadHelpers(name: string) {
+async function downloadHelpers(name: string, signal?: AbortSignal) {
   const release = parseRelease(
-    await (await fetchAsset(DEFAULT_UPDATE_FEED_URL)).json(),
+    await (await fetchAsset(DEFAULT_UPDATE_FEED_URL, signal)).json(),
   )
   const asset = release?.assets.find((asset) => asset.name === name)
   if (!release || !asset) throw new Error(`The current release has no ${name}`)
 
   const checksums = selectChecksumAsset(release)
   const expected = checksums
-    && parseChecksums(await (await fetchAsset(checksums.url)).text()).get(name)
+    && parseChecksums(await (await fetchAsset(checksums.url, signal)).text())
+      .get(name)
   if (!expected) throw new Error(`The release has no checksum for ${name}`)
 
   console.log(`Downloading ${name}...`)
-  const archive = new Uint8Array(
-    await (await fetchAsset(asset.url)).arrayBuffer(),
-  )
+  const archive = await fetchBytes(asset.url, {
+    idleTimeoutMs: 15_000,
+    signal,
+  })
   const actual = createHash('sha256').update(archive).digest('hex')
   if (actual !== expected) throw new Error(`Checksum mismatch for ${name}`)
   return archive
 }
 
-async function fetchAsset(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
+async function fetchAsset(url: string, signal?: AbortSignal) {
+  const response = await fetch(url, { signal: combineSignals(15_000, signal) })
   if (!response.ok) {
     throw new Error(`Sandbox helper request failed (HTTP ${response.status})`)
   }

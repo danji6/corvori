@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ensureConvexBinaries } from './runner/binaries'
 import { checkCompatibility } from './runner/compatibility'
 import { getConfig, profileFor, type RunnerConfig } from './runner/config'
-import { prepareEnvironment, startBackend } from './runner/convex'
+import { convexCliEnvironment, prepareEnvironment, startBackend } from './runner/convex'
 import { loadEnvFile } from './runner/env-file'
 import { lockProfile } from './runner/lock'
 import { waitForHttp } from './runner/main'
@@ -58,7 +58,10 @@ function codegen(manager: ProcessManager, config: RunnerConfig) {
     ],
     // Convex writes through a temporary directory and warns when it lands on
     // another filesystem than the project
-    { cwd: config.convexRoot, env: { CONVEX_TMPDIR: join(config.dataDir, 'tmp') } }, // prettier-ignore
+    {
+      cwd: config.convexRoot,
+      env: convexCliEnvironment({ CONVEX_TMPDIR: join(config.dataDir, 'tmp') }),
+    },
   )
 }
 

@@ -1,19 +1,24 @@
 import type { RunnerEvent, RunnerRequest } from '@cv/core/desktop'
 import type { RunnerConfig } from './config'
-import { convexRunCommand } from './convex'
+import { convexCliEnvironment, convexRunCommand } from './convex'
+import { combineSignals } from './fetch'
 import { commandResult } from './processes'
 
 export function notify(event: RunnerEvent) {
   if (process.connected) process.send?.(event)
 }
 
-async function busy(config: RunnerConfig) {
+async function busy(config: RunnerConfig, signal?: AbortSignal) {
   const [result, response] = await Promise.all([
-    commandResult(convexRunCommand(config, 'desktop:_busy'), { cwd: config.projectRoot }),
+    commandResult(convexRunCommand(config, 'desktop:_busy'), {
+      cwd: config.projectRoot,
+      env: convexCliEnvironment(),
+      signal: combineSignals(5_000, signal),
+    }),
     fetch('http://127.0.0.1:' + config.sidecarPort + '/host/activity', {
       headers: { Authorization: 'Bearer ' + config.sidecarSecret },
       redirect: 'error',
-      signal: AbortSignal.timeout(3000),
+      signal: combineSignals(3_000, signal),
     }),
   ])
   if (result.exitCode || !response.ok) return null
@@ -24,12 +29,18 @@ async function busy(config: RunnerConfig) {
     : null
 }
 
-export function listen(config: RunnerConfig, stop: (snapshot: boolean) => void) {
+export function listen(
+  config: RunnerConfig,
+  stop: (snapshot: boolean) => void,
+  signal?: AbortSignal,
+) {
   if (!process.send) return
   process.on('disconnect', () => stop(false))
   process.on('message', (event: RunnerRequest) => {
     if (event.type === 'activity') {
-      void busy(config).catch(() => null).then(busy => notify({ type: 'activity', busy }))
+      void busy(config, signal)
+        .catch(() => null)
+        .then(busy => notify({ type: 'activity', busy }))
     } else if (event.type === 'stop' || event.type === 'snapshot') {
       stop(event.type === 'snapshot')
     }

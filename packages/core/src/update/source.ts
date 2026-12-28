@@ -46,14 +46,17 @@ export function updateFeedUrl(): string {
 export async function fetchLatestRelease(options?: {
   ttlMs?: number
   now?: number
+  signal?: AbortSignal
 }): Promise<ReleaseInfo | null> {
   const now = options?.now ?? Date.now()
   const ttl = options?.ttlMs ?? CACHE_TTL_MS
 
   if (cache && now - cache.at < ttl) return cache.value
 
-  const value = await loadLatestRelease()
-  cache = { at: now, value }
+  const value = await loadLatestRelease(options?.signal)
+  if (!options?.signal?.aborted) {
+    cache = { at: now, value }
+  }
   return value
 }
 
@@ -61,11 +64,16 @@ export function clearReleaseCache() {
   cache = undefined
 }
 
-async function loadLatestRelease(): Promise<ReleaseInfo | null> {
+async function loadLatestRelease(
+  signal?: AbortSignal,
+): Promise<ReleaseInfo | null> {
+  if (signal?.aborted) return null
+  const timeout = AbortSignal.timeout(10_000)
+  const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout
   try {
     const response = await fetch(updateFeedUrl(), {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(10_000),
+      signal: requestSignal,
     })
     if (!response.ok) return null
     return parseRelease(await response.json())

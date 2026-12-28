@@ -3,8 +3,9 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { fetchBytes } from '~/scripts/runner/fetch'
 import { shouldSuppressLogLine } from '~/scripts/runner/logs'
-import { bun, ProcessManager } from '~/scripts/runner/processes'
+import { bun, commandResult, ProcessManager } from '~/scripts/runner/processes'
 
 let root: string
 let manager: ProcessManager
@@ -344,3 +345,72 @@ test.if(process.platform === 'win32')(
   },
   15_000,
 )
+
+test.skipIf(process.platform === 'win32')(
+  'aborts an in-flight commandResult child when stopAll is called',
+  async () => {
+    const readyFile = join(root, 'cmd-ready')
+    const running = commandResult(
+      bun(
+        '--no-env-file',
+        '-e',
+        `import { writeFileSync } from 'node:fs'
+         writeFileSync(${JSON.stringify(readyFile)}, 'ready')
+         setInterval(() => {}, 1000)`,
+      ),
+      { cwd: root, signal: manager.signal },
+    )
+
+    const deadline = Date.now() + 3_000
+    while (Date.now() < deadline) {
+      try {
+        await readFile(readyFile, 'utf8')
+        break
+      } catch {
+        await Bun.sleep(25)
+      }
+    }
+
+    const started = performance.now()
+    await manager.stopAll()
+    await expect(running).rejects.toThrow('The launcher is stopping')
+    expect(performance.now() - started).toBeLessThan(3_000)
+  },
+)
+
+test('fetchBytes aborts stalled transfers and honours shutdown signals', async () => {
+  const controller = new AbortController()
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url)
+      if (pathname === '/stall') {
+        const stream = new ReadableStream({
+          start(streamController) {
+            streamController.enqueue(new Uint8Array([1, 2, 3]))
+          },
+        })
+        return new Response(stream)
+      }
+      return new Response(new Uint8Array([4, 5]))
+    },
+  })
+
+  try {
+    const base = `http://127.0.0.1:${server.port}`
+    expect(await fetchBytes(`${base}/ok`)).toEqual(new Uint8Array([4, 5]))
+
+    await expect(
+      fetchBytes(`${base}/stall`, { idleTimeoutMs: 100 }),
+    ).rejects.toThrow('Timed out downloading')
+
+    const pending = fetchBytes(`${base}/stall`, {
+      idleTimeoutMs: 10_000,
+      signal: controller.signal,
+    })
+    controller.abort(new Error('shutdown'))
+    await expect(pending).rejects.toThrow('shutdown')
+  } finally {
+    server.stop(true)
+  }
+})

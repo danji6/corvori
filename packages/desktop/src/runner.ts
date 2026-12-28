@@ -2,6 +2,7 @@ import type { RunnerEvent, RunnerRequest } from '@cv/core/desktop'
 import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { scheduleStopFallback, terminateRunner } from './runner-stop'
 
 export type Ready = Extract<RunnerEvent, { type: 'ready' }>
 
@@ -108,15 +109,22 @@ export function startRunner(
     },
     stop(snapshot = false) {
       if (!stopping) {
-        stopping = exit.promise.then((clean) => {
-          if (!clean) {
-            throw (
-              error
-                ?? new Error('Shutdown did not complete. Check local service logs.')
-            )
-          }
-        })
-        if (child.connected) send({ type: snapshot ? 'snapshot' : 'stop' })
+        const cancelFallback = scheduleStopFallback(child, snapshot)
+        stopping = exit.promise
+          .finally(cancelFallback)
+          .then((clean) => {
+            if (!clean) {
+              throw (
+                error
+                  ?? new Error('Shutdown did not complete. Check local service logs.')
+              )
+            }
+          })
+        if (child.connected) {
+          send({ type: snapshot ? 'snapshot' : 'stop' })
+        } else {
+          terminateRunner(child, 'SIGTERM')
+        }
       }
       return stopping
     },

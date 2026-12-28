@@ -7,7 +7,21 @@ import { isAbsolute, join, relative } from 'node:path'
 
 import { browserOrigins, type RunnerConfig } from './config'
 import { loadEnvFile, readEnvFile, updateEnvFile } from './env-file'
+import { combineSignals } from './fetch'
 import { commandResult, green, output, type ProcessManager } from './processes'
+
+const CONVEX_ENV_TIMEOUT_MS = 30_000
+
+/** Disables Convex CLI Sentry telemetry so local commands never block on external flushes. */
+export function convexCliEnvironment(
+  extra: NodeJS.ProcessEnv = {},
+): NodeJS.ProcessEnv {
+  return {
+    ...extra,
+    CI: '1',
+    VERCEL: '',
+  }
+}
 
 // The backend gets the Convex URLs from flags
 const runnerOwnedEnvVars = new Set([
@@ -20,7 +34,10 @@ const runnerOwnedEnvVars = new Set([
   'CORVORI_AUTH_DIR',
 ])
 
-export async function prepareEnvironment(config: RunnerConfig) {
+export async function prepareEnvironment(
+  config: RunnerConfig,
+  signal?: AbortSignal,
+) {
   await loadEnvFile(config.envFile)
 
   const instanceSecret = process.env.INSTANCE_SECRET ?? randomBytes(32).toString('hex')
@@ -28,7 +45,7 @@ export async function prepareEnvironment(config: RunnerConfig) {
     console.log('Generated new instance secret.')
   }
 
-  const adminKey = await deriveAdminKey(config, instanceSecret)
+  const adminKey = await deriveAdminKey(config, instanceSecret, signal)
   const betterAuthSecret = process.env.BETTER_AUTH_SECRET
     ?? randomBytes(32).toString('hex')
 
@@ -55,6 +72,7 @@ export async function prepareEnvironment(config: RunnerConfig) {
 export async function deriveAdminKey(
   config: RunnerConfig,
   instanceSecret: string,
+  signal?: AbortSignal,
 ) {
   return output(
     [
@@ -66,7 +84,7 @@ export async function deriveAdminKey(
       '--instance-secret',
       instanceSecret,
     ],
-    { cwd: config.projectRoot },
+    { cwd: config.projectRoot, signal },
   )
 }
 
@@ -131,7 +149,10 @@ export async function startBackend(
   return backend
 }
 
-export async function setConvexEnvironment(config: RunnerConfig) {
+export async function setConvexEnvironment(
+  config: RunnerConfig,
+  signal?: AbortSignal,
+) {
   if (!config.betterAuthSecret || !config.sidecarSecret) {
     throw new Error('Convex credentials were not prepared')
   }
@@ -152,7 +173,7 @@ export async function setConvexEnvironment(config: RunnerConfig) {
   values.set('SIDECAR_URL', `http://127.0.0.1:${config.sidecarPort}`)
 
   const changes = [...values].map(([name, value]) => ({ name, value }))
-  await convexEnv(config, changes)
+  await convexEnv(config, changes, signal)
   for (const [name, _] of values) {
     console.log(`${green('✔')} Successfully set ${name}`)
   }
@@ -181,7 +202,12 @@ export async function deployConvex(
       '--codegen',
       'disable',
     ],
-    { cwd, env: { CORVORI_CONVEX_PRESERVE_SYMLINKS: crossDrive ? '1' : '0' } },
+    {
+      cwd,
+      env: convexCliEnvironment({
+        CORVORI_CONVEX_PRESERVE_SYMLINKS: crossDrive ? '1' : '0',
+      }),
+    },
   )
 }
 
@@ -251,7 +277,7 @@ export async function deployWithMigrations(
   manager: ProcessManager,
   config: RunnerConfig,
 ) {
-  const state = await readDeployedReleaseState(config)
+  const state = await readDeployedReleaseState(config, manager.signal)
 
   if (migrationBootMode(state) === 'strict') {
     console.log('Schema migrations are current.')
@@ -260,7 +286,7 @@ export async function deployWithMigrations(
   }
 
   await runMigrationDeployment({
-    complete: () => completeRelease(config),
+    complete: () => completeRelease(config, manager.signal),
     deploy: (phase) =>
       phase === 'migration'
         ? deployUnvalidatedSchema(manager, config, 'convex-deploy-migrations')
@@ -290,10 +316,11 @@ export function convexRunCommand(config: RunnerConfig, functionName: string) {
 
 async function readDeployedReleaseState(
   config: RunnerConfig,
+  signal?: AbortSignal,
 ): Promise<SchemaMigrationState | undefined> {
   const result = await commandResult(
     convexRunCommand(config, releaseStateFunction),
-    { cwd: config.convexRoot },
+    { cwd: config.convexRoot, env: convexCliEnvironment(), signal },
   )
   return parseDeployedReleaseState(result)
 }
@@ -331,10 +358,10 @@ function isSchemaMigrationState(value: unknown): value is SchemaMigrationState {
   )
 }
 
-async function completeRelease(config: RunnerConfig) {
+async function completeRelease(config: RunnerConfig, signal?: AbortSignal) {
   const result = await commandResult(
     convexRunCommand(config, 'migrations:_completeRelease'),
-    { cwd: config.convexRoot },
+    { cwd: config.convexRoot, env: convexCliEnvironment(), signal },
   )
   if (result.exitCode !== 0) {
     throw new Error(
@@ -438,7 +465,7 @@ export async function runMigrations(
   await manager.run(
     'convex-migrate',
     convexRunCommand(config, 'migrations:_applyRelease'),
-    { cwd: config.convexRoot },
+    { cwd: config.convexRoot, env: convexCliEnvironment() },
   )
 }
 
@@ -457,7 +484,7 @@ export async function startConvexDev(
       '--admin-key',
       config.convexSelfHostedAdminKey ?? '',
     ],
-    { cwd: config.convexRoot },
+    { cwd: config.convexRoot, env: convexCliEnvironment() },
   )
   await convexDev.waitForLine('functions ready', 120_000)
   return convexDev
@@ -466,6 +493,7 @@ export async function startConvexDev(
 async function convexEnv(
   config: RunnerConfig,
   changes: { name: string; value: string }[],
+  signal?: AbortSignal,
 ) {
   const response = await fetch(
     `${config.convexInternalUrl}/api/update_environment_variables`,
@@ -477,6 +505,7 @@ async function convexEnv(
       },
       method: 'POST',
       redirect: 'error',
+      signal: combineSignals(CONVEX_ENV_TIMEOUT_MS, signal),
     },
   )
 

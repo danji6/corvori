@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline/promises'
 import { ensureConvexBinaries } from './runner/binaries'
 import { checkCompatibility } from './runner/compatibility'
 import { assertCurrentProfile, getConfig, profileFor, projectRoot, type RunnerConfig } from './runner/config'
-import { deriveAdminKey, startBackend } from './runner/convex'
+import { convexCliEnvironment, deriveAdminKey, startBackend } from './runner/convex'
 import { loadEnvFile } from './runner/env-file'
 import { lockProfile, type ProfileLock } from './runner/lock'
 import { assertPorts } from './runner/ports'
@@ -168,6 +168,7 @@ async function runConvex(
       adminKey,
     ],
     cwd: config.convexRoot,
+    env: { ...process.env, ...convexCliEnvironment() },
     stdout: 'inherit',
     stderr: 'inherit',
   })

@@ -4,14 +4,18 @@ import { dirname, join } from 'node:path'
 
 import { extractTar, extractZip } from './archive'
 import { executableName, type RunnerConfig } from './config'
+import { fetchBytes } from './fetch'
 import { output } from './processes'
 
-export async function ensureConvexBinaries(config: RunnerConfig) {
+export async function ensureConvexBinaries(
+  config: RunnerConfig,
+  signal?: AbortSignal,
+) {
   await mkdir(config.binDir, { recursive: true })
 
-  await ensureNode(config)
+  await ensureNode(config, signal)
   prependPath(dirname(config.nodeBinary))
-  await ensureConvex(config)
+  await ensureConvex(config, signal)
 }
 
 function assertProvided(path: string, variable: string) {
@@ -20,23 +24,23 @@ function assertProvided(path: string, variable: string) {
   }
 }
 
-async function ensureNode(config: RunnerConfig) {
+async function ensureNode(config: RunnerConfig, signal?: AbortSignal) {
   if (!config.manageNodeBinary) {
     assertProvided(config.nodeBinary, 'NODE_BINARY')
     return
   }
-  if (!(await hasPinnedNode(config))) {
-    await downloadNode(config)
+  if (!(await hasPinnedNode(config, signal))) {
+    await downloadNode(config, signal)
   }
 }
 
-async function ensureConvex(config: RunnerConfig) {
+async function ensureConvex(config: RunnerConfig, signal?: AbortSignal) {
   if (!config.manageConvexBinary) {
     assertProvided(config.convexBinary, 'CONVEX_BINARY')
     return
   }
   if (!(await hasPinnedConvex(config))) {
-    await downloadBinary(config)
+    await downloadBinary(config, signal)
   }
 }
 
@@ -58,19 +62,21 @@ async function hasPinnedConvex(config: RunnerConfig) {
   }
 }
 
-async function hasPinnedNode(config: RunnerConfig) {
+async function hasPinnedNode(config: RunnerConfig, signal?: AbortSignal) {
   if (!existsSync(config.nodeBinary)) return false
   try {
     const version = await output([config.nodeBinary, '--version'], {
       cwd: config.projectRoot,
+      signal,
     })
     return version.replace(/^v/, '') === config.nodeVersion.replace(/^v/, '')
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     return false
   }
 }
 
-async function downloadNode(config: RunnerConfig) {
+async function downloadNode(config: RunnerConfig, signal?: AbortSignal) {
   const version = config.nodeVersion.startsWith('v')
     ? config.nodeVersion
     : `v${config.nodeVersion}`
@@ -81,31 +87,28 @@ async function downloadNode(config: RunnerConfig) {
 
   console.log(`Downloading Node.js ${version}...`)
   await mkdir(tmp, { recursive: true })
+  try {
+    await writeFile(archivePath, await fetchBytes(url, { signal }))
+    await extractNodeArchive(archivePath, tmp, config.projectRoot)
 
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`Failed to download ${url}: ${response.status}`)
+    const node = await findExtractedBinary(tmp, 'node')
+    const sourceRoot = nodeInstallDir(node)
+    const destinationRoot = nodeInstallDir(config.nodeBinary)
+
+    await rm(destinationRoot, { force: true, recursive: true })
+    await mkdir(dirname(destinationRoot), { recursive: true })
+    await cp(sourceRoot, destinationRoot, { recursive: true })
+    if (process.platform !== 'win32') {
+      await chmod(config.nodeBinary, 0o755)
+    }
+  } finally {
+    await rm(tmp, { force: true, recursive: true })
   }
-
-  await writeFile(archivePath, new Uint8Array(await response.arrayBuffer()))
-  await extractNodeArchive(archivePath, tmp, config.projectRoot)
-
-  const node = await findExtractedBinary(tmp, 'node')
-  const sourceRoot = nodeInstallDir(node)
-  const destinationRoot = nodeInstallDir(config.nodeBinary)
-
-  await rm(destinationRoot, { force: true, recursive: true })
-  await mkdir(dirname(destinationRoot), { recursive: true })
-  await cp(sourceRoot, destinationRoot, { recursive: true })
-  if (process.platform !== 'win32') {
-    await chmod(config.nodeBinary, 0o755)
-  }
-  await rm(tmp, { force: true, recursive: true })
 
   console.log(`Saved Node.js to ${config.nodeBinary}`)
 }
 
-async function downloadBinary(config: RunnerConfig) {
+async function downloadBinary(config: RunnerConfig, signal?: AbortSignal) {
   const asset = 'convex-local-backend'
   const tag = config.releaseTag
   const triple = platformTriple()
@@ -118,22 +121,19 @@ async function downloadBinary(config: RunnerConfig) {
 
   console.log(`Downloading ${asset} (${tag})...`)
   await mkdir(tmp, { recursive: true })
+  try {
+    await writeFile(zipPath, await fetchBytes(url, { signal }))
+    await extractZip(zipPath, tmp, config.projectRoot)
 
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`Failed to download ${url}: ${response.status}`)
+    const binary = await findExtractedBinary(tmp, asset)
+    await cp(binary, destination)
+    if (process.platform !== 'win32') {
+      await chmod(destination, 0o755)
+    }
+    await writeFile(convexVersion(config), `${tag}\n`)
+  } finally {
+    await rm(tmp, { force: true, recursive: true })
   }
-
-  await writeFile(zipPath, new Uint8Array(await response.arrayBuffer()))
-  await extractZip(zipPath, tmp, config.projectRoot)
-
-  const binary = await findExtractedBinary(tmp, asset)
-  await cp(binary, destination)
-  if (process.platform !== 'win32') {
-    await chmod(destination, 0o755)
-  }
-  await writeFile(convexVersion(config), `${tag}\n`)
-  await rm(tmp, { force: true, recursive: true })
 
   console.log(`Saved to ${destination}`)
 }

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseRunnerOptions, projectRoot } from '~/scripts/runner/config'
-import { disableSchemaValidation, linkMigrationDependencies, migrationBootMode, parseDeployedReleaseState, runMigrationDeployment } from '~/scripts/runner/convex'
+import { convexCliEnvironment, disableSchemaValidation, linkMigrationDependencies, migrationBootMode, parseDeployedReleaseState, runMigrationDeployment } from '~/scripts/runner/convex'
 
 test('resolves root and workspace dependencies from an external migration project', async () => {
   const root = await mkdtemp(join(tmpdir(), 'convex-migration-deps-'))
@@ -178,5 +178,17 @@ describe('parseRunnerOptions', () => {
     expect(() => parseRunnerOptions(['--no-schema-validation'])).toThrow(
       '--no-schema-validation is only supported in start mode',
     )
+  })
+})
+
+describe('convexCliEnvironment', () => {
+  test('disables Sentry telemetry while preserving extra variables', () => {
+    expect(
+      convexCliEnvironment({ CORVORI_CONVEX_PRESERVE_SYMLINKS: '1' }),
+    ).toEqual({
+      CI: '1',
+      CORVORI_CONVEX_PRESERVE_SYMLINKS: '1',
+      VERCEL: '',
+    })
   })
 })

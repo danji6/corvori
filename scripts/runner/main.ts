@@ -82,7 +82,7 @@ async function supervise(
   const interrupt = () => stop()
   process.on('SIGINT', interrupt)
   process.on('SIGTERM', interrupt)
-  listen(config, stop)
+  listen(config, stop, manager.signal)
   try {
     await launch(config, manager, options, lock)
   } catch (error) {
@@ -129,17 +129,23 @@ async function launch(
     checkCompatibility(config)
     if (options.rollback) await rollbackUpdate(config)
     else if (
-      await applyUpdateIfRequested(config, { enabled: options.update }) === 'relaunch'
+      await applyUpdateIfRequested(config, {
+        enabled: options.update,
+        signal: manager.signal,
+      }) === 'relaunch'
     ) return
     await ensureDependencies(manager, config, { enabled: options.install })
-    await ensureSandboxHelpers(config, { enabled: options.install })
-    await ensureConvexBinaries(config)
+    await ensureSandboxHelpers(config, {
+      enabled: options.install,
+      signal: manager.signal,
+    })
+    await ensureConvexBinaries(config, manager.signal)
   }
   if (manager.stopping) return
 
   const mark = checkCompatibility(config)
   const setup = !existsSync(join(config.dataDir, 'convex.sqlite3'))
-  await prepareEnvironment(config)
+  await prepareEnvironment(config, manager.signal)
   const origins = browserOrigins(config)
 
   process.env.VITE_CONVEX_URL = origins.convexUrl
@@ -281,7 +287,7 @@ async function readyBackend(
   )
   console.log('Backend ready.')
 
-  await setConvexEnvironment(config)
+  await setConvexEnvironment(config, manager.signal)
   return backend
 }
 
