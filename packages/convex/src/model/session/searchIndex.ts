@@ -4,7 +4,7 @@ import type { WithoutSystemFields } from 'convex/server'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { findOverride, type LiveSender, readLiveProfile } from './authorProfiles'
-import { type EntryKey, MAX_WORD_LENGTH, namePayload, searchPosition, titleWords, wordKeys } from './searchKeys'
+import { type EntryKey, MAX_WORD_LENGTH, namePayload, searchableTitle, searchPosition, titleWords, wordKeys } from './searchKeys'
 import { findName, nameScope, saveName, type SearchName } from './searchNames'
 
 type Entry = WithoutSystemFields<Doc<'sessionSearchEntries'>>
@@ -109,7 +109,6 @@ export async function removeSearchAgent(
 export async function updateSearchTitle(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
-  title: string,
 ) {
   const [session, rows] = await Promise.all([
     ctx.db.get(sessionId),
@@ -121,7 +120,7 @@ export async function updateSearchTitle(
   if (!rows.length || rows.some(row => row.key === 'overflow')) {
     return indexSession(ctx, sessionId)
   }
-  const words = [...new Set(titleWords(title))]
+  const words = [...new Set(titleWords(searchableTitle(session)))]
   if (words.length > MAX_WORDS || words.some(w => w.length > MAX_WORD_LENGTH)) {
     return indexSession(ctx, sessionId)
   }
@@ -201,7 +200,7 @@ async function indexKeys(
   session: Doc<'sessions'>,
   members: Member[],
 ) {
-  const words = [...new Set(titleWords(session.title ?? ''))]
+  const words = [...new Set(titleWords(searchableTitle(session)))]
   if (words.length > MAX_WORDS || words.some(w => w.length > MAX_WORD_LENGTH)) {
     return null
   }

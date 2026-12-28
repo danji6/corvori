@@ -2,6 +2,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { syncDisplayProfile } from '@cv/convex/model/displayProfiles'
 import { syncActivity } from '@cv/convex/model/messages'
 import { grantMembership, revokeMembership } from '@cv/convex/model/session/memberships'
+import { refreshMessagePreviews } from '@cv/convex/model/session/messagePreviews'
 import { indexSession, moveSearchFolder, removeSearchAgent } from '@cv/convex/model/session/searchIndex'
 import { indexFolder } from '@cv/convex/model/session/searchNames'
 import { list } from '@cv/convex/model/session/sessionQueries'
@@ -316,4 +317,36 @@ test('targeted folder move, stopword title lookup, and agent removal keep index 
   expect(rows('sessionSearchNames').some(row => row.key === `agent:${agentId}`)).toBe(
     false,
   )
+})
+
+test('untitled sessions stay searchable by firstMessagePreview until a title replaces it', async () => {
+  const { ctx, search } = fixture()
+  const sessionId = await ctx.db.insert('sessions', {
+    ownerId: ctx.userId,
+    lastMessageAt: 1,
+  })
+  await grantMembership(ctx, {
+    sessionId,
+    userId: ctx.userId,
+    role: 'owner',
+    lastMessageAt: 1,
+  })
+
+  await syncActivity(ctx, sessionId, '$ git init', { now: 2 })
+  expect((await search('git')).page.map(item => item._id)).toEqual([sessionId])
+
+  await ctx.db.patch(sessionId, { title: 'Repo setup' })
+  await syncTitle(ctx, sessionId, 'Repo setup')
+  expect((await search('git')).page).toEqual([])
+  expect((await search('repo')).page.map(item => item._id)).toEqual([sessionId])
+
+  // Clearing the title falls back to firstMessagePreview, matching the sidebar.
+  await ctx.db.patch(sessionId, { title: '' })
+  await syncTitle(ctx, sessionId, '')
+  expect((await search('repo')).page).toEqual([])
+  expect((await search('git')).page.map(item => item._id)).toEqual([sessionId])
+
+  // Removing the opening message clears firstMessagePreview and its word entries.
+  await refreshMessagePreviews(ctx, sessionId)
+  expect((await search('git')).page).toEqual([])
 })

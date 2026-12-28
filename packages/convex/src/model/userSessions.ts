@@ -26,7 +26,7 @@ export async function syncTitle(
   for (const member of members) {
     if (member.title !== title) await ctx.db.patch(member._id, { title })
   }
-  await updateSearchTitle(ctx, sessionId, title)
+  await updateSearchTitle(ctx, sessionId)
 }
 
 export async function list(

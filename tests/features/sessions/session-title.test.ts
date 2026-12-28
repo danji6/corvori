@@ -1,18 +1,11 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx, QueryCtx } from '@cv/convex/_generated/server'
 import { update } from '@cv/convex/model/session/sessionSettings'
-import {
-  _getRegenerateTitleContext,
-  _getTitleContext,
-  _patchTitle,
-  sanitizeTitle,
-} from '@cv/convex/model/session/title'
-import {
-  generateTitle,
-  regenerateTitle,
-} from '@cv/convex/model/session/titleActions'
+import { _getRegenerateTitleContext, _getTitleContext, _patchTitle, resolveTitle, sanitizeTitle } from '@cv/convex/model/session/title'
+import { generateTitle, regenerateTitle } from '@cv/convex/model/session/titleActions'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { DEFAULT_TITLE_SYSTEM_PROMPT } from '@cv/core/title-generation'
+import * as ToolNames from '@cv/core/tool-names'
 import { expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -159,7 +152,7 @@ function titleFixture(baseURL?: string) {
     const cursor = query(table)
     if (table === 'messageContents') {
       const iterate = cursor[Symbol.asyncIterator].bind(cursor)
-      cursor[Symbol.asyncIterator] = async function* () {
+      cursor[Symbol.asyncIterator] = async function*() {
         for await (const row of iterate()) {
           segmentReads.push(row._id)
           yield row
@@ -264,6 +257,42 @@ test('fallback titles find prose beyond a leading code block and the model excer
   expect(await generateTitle(f.action, { sessionId })).toBe(
     'Move the task tool',
   )
+})
+
+test('shell-opened sessions use the command for fallback and model title generation', async () => {
+  const shellPart = {
+    type: ToolNames.SHELL_TOOL_PART_TYPE,
+    toolCallId: 'call-1',
+    state: 'output-available',
+    input: { cmd: 'git init && echo foo_bar\necho second' },
+  }
+
+  expect(resolveTitle(undefined, [{ role: 'user', parts: [shellPart] }])).toBe(
+    '$ git init && echo foo_bar',
+  )
+
+  const fallbackOnly = titleFixture()
+  addMessage(fallbackOnly, 'user', [[shellPart]])
+  expect(await generateTitle(fallbackOnly.action, { sessionId })).toBe(
+    '$ git init && echo foo_bar',
+  )
+  expect(await fallbackOnly.db.get(sessionId)).toMatchObject({
+    title: '$ git init && echo foo_bar',
+  })
+
+  const { server, requests } = startTitleProvider()
+  const withModel = titleFixture(server.url.toString())
+  addMessage(withModel, 'user', [[shellPart]])
+  try {
+    expect(await generateTitle(withModel.action, { sessionId })).toBe(
+      'Un fine settimana romano',
+    )
+    expect(requests[0].messages.at(-1)?.content).toBe(
+      'User: $ git init && echo foo_bar\necho second',
+    )
+  } finally {
+    await server.stop(true)
+  }
 })
 
 test('generated titles remove Markdown', () => {

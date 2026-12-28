@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { isShellToolPart } from '../../lib/userShell'
 import { withParts } from '../messageContents'
 import { messagePreview } from '../messages'
+import { updateSearchTitle } from './searchIndex'
 
 /** Refreshes cached previews after removing messages from the transcript. */
 export async function refreshMessagePreviews(
@@ -17,11 +18,14 @@ export async function refreshMessagePreviews(
     ? await findPreview(ctx, sessionId, 'asc')
     : undefined
 
-  const previewsChanged =
-    lastMessagePreview !== session.lastMessagePreview ||
-    firstMessagePreview !== session.firstMessagePreview
+  const firstChanged = firstMessagePreview !== session.firstMessagePreview
+  const previewsChanged = lastMessagePreview !== session.lastMessagePreview
+    || firstChanged
   if (previewsChanged) {
     await ctx.db.patch(sessionId, { lastMessagePreview, firstMessagePreview })
+  }
+  if (firstChanged && !session.title && !session.parent) {
+    await updateSearchTitle(ctx, sessionId)
   }
 }
 
@@ -37,8 +41,9 @@ async function findPreview(
 
   for await (const message of messages) {
     if (message.hidden || message.type === 'summary') continue
-    if (message.role === 'assistant' && message.status === 'processing')
+    if (message.role === 'assistant' && message.status === 'processing') {
       continue
+    }
 
     const { parts } = await withParts(ctx, message)
     const preview = messagePreview(parts)

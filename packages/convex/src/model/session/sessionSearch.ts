@@ -57,10 +57,10 @@ export function sessionTitleMatcher(text: string) {
   const terms = titleWords(text)
   const prefix = terms.pop()
 
-  return (row: Doc<'userSessions'>) => {
+  return (title?: string) => {
     if (!text) return true
-    if (!prefix || !row.title) return false
-    const words = titleWords(row.title)
+    if (!prefix || !title) return false
+    const words = titleWords(title)
     return words.some((word) => word.startsWith(prefix))
       && terms.every((term) => words.includes(term))
   }

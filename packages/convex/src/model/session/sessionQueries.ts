@@ -11,6 +11,7 @@ import type { ListSessionsArgs } from '../../validators/sessions'
 import { type LiveProfile, type LiveSender, mergeAuthorProfile, readLiveProfile } from './authorProfiles'
 import { getAccess, getMember } from './memberships'
 import { searchCandidates } from './searchCandidates'
+import { searchableTitle } from './searchKeys'
 import { folderSearchMatcher, type FolderTrailReader, participantSearchMatcher, sessionListQuery, sessionTitleMatcher } from './sessionSearch'
 import { getApprovals, getApprovalState, getState } from './state'
 import type { SessionListItem, SessionParticipant, SidebarSessionItem } from './types'
@@ -94,9 +95,11 @@ export async function list(
   const matchesParticipants = participantSearchMatcher(clauses)
 
   const page = await Promise.all(
-    result.page.filter(matchesTitle).map(async (row) => {
+    result.page.map(async (row) => {
+      if (row.title && !matchesTitle(row.title)) return null
       const session = await ctx.db.get(row.sessionId)
       if (!session || session.parent) return null
+      if (!matchesTitle(searchableTitle(session))) return null
       if (matchesFolder) {
         const folderId = session.ownerId === ctx.userId
           ? session.folderId

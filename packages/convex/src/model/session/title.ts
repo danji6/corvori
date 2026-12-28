@@ -1,24 +1,18 @@
-import {
-  DEFAULT_TITLE_SYSTEM_PROMPT,
-  TITLE_EXCERPT_LENGTH,
-  truncateTitleExcerpt,
-} from '@cv/core/title-generation'
-import {
-  limitPreview,
-  readMarkdownPreview,
-} from '@cv/core/utils/markdown-preview'
+import { DEFAULT_TITLE_SYSTEM_PROMPT, TITLE_EXCERPT_LENGTH, truncateTitleExcerpt } from '@cv/core/title-generation'
+import { limitPreview, readMarkdownPreview } from '@cv/core/utils/markdown-preview'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
+import { isShellToolPart } from '../../lib/userShell'
 import { queryMessageSegments } from '../messageContents'
 import { hasMessageScript, hasSavedTitle, isTextPart } from '../messages'
 import { modelSegmentParts } from '../promptEvaluation/messageParts'
 import { resolve as resolveProviders } from '../provider/connections'
 import { findCredentialsForModel } from '../provider/providers'
 import { getByOwnerId as getSettings } from '../settings'
-import { syncTitle } from '../userSessions'
 import { findUserBySubject } from '../users'
+import { syncTitle } from '../userSessions'
 import { getMembership } from './memberships'
 
 export async function _getTitleContext(
@@ -65,13 +59,12 @@ async function readTitleContext(
     ...opening,
     modelId,
     systemPrompt: settings?.titleSystemPrompt ?? DEFAULT_TITLE_SYSTEM_PROMPT,
-    credentials:
-      modelId && opening.exchange
-        ? findCredentialsForModel(
-            await resolveProviders(ctx, session.ownerId),
-            modelId,
-          )
-        : undefined,
+    credentials: modelId && opening.exchange
+      ? findCredentialsForModel(
+        await resolveProviders(ctx, session.ownerId),
+        modelId,
+      )
+      : undefined,
   }
 }
 
@@ -79,12 +72,28 @@ async function readTitleContext(
 function fallbackTitle(parts: unknown[]) {
   let codeTitle = ''
   for (const part of parts) {
-    if (!isTextPart(part)) continue
-    const { prose, code } = openingTitles(part.text)
+    const opening = openingPartText(part)
+    if (!opening) continue
+    if (opening.isShell) {
+      codeTitle ||= shellCommandTitle(opening.text)
+      continue
+    }
+    const { prose, code } = openingTitles(opening.text)
     if (prose) return prose
     codeTitle ||= code
   }
   return codeTitle
+}
+
+function openingPartText(part: unknown) {
+  if (isTextPart(part)) return { text: part.text, isShell: false }
+  if (!isShellToolPart(part)) return null
+  const command = part.input?.cmd?.trim()
+  return command ? { text: `$ ${command}`, isShell: true } : null
+}
+
+function shellCommandTitle(command: string) {
+  return limitPreview(command.split('\n', 1)[0] ?? '', 100)
 }
 
 function openingTitles(text: string) {
@@ -181,21 +190,24 @@ async function readOpening(
     message.selectedVersion,
   )) {
     for (const part of await modelSegmentParts(ctx, segment)) {
-      if (!isTextPart(part)) continue
+      const opening = openingPartText(part)
+      if (!opening) continue
       if (!proseTitle) {
-        const { prose, code } = openingTitles(part.text)
-        proseTitle = prose
-        codeTitle ||= code
+        if (opening.isShell) {
+          codeTitle ||= shellCommandTitle(opening.text)
+        } else {
+          const { prose, code } = openingTitles(opening.text)
+          proseTitle = prose
+          codeTitle ||= code
+        }
       }
       if (includeExcerpt && excerpt.length < TITLE_EXCERPT_LENGTH) {
         if (seenTextPart) excerpt += ' '
-        excerpt += part.text.slice(0, TITLE_EXCERPT_LENGTH - excerpt.length)
+        excerpt += opening.text.slice(0, TITLE_EXCERPT_LENGTH - excerpt.length)
         seenTextPart = true
       }
-      if (
-        proseTitle &&
-        (!includeExcerpt || excerpt.length === TITLE_EXCERPT_LENGTH)
-      ) {
+      const excerptFull = !includeExcerpt || excerpt.length === TITLE_EXCERPT_LENGTH
+      if (proseTitle && excerptFull) {
         return { title: proseTitle, excerpt: truncateTitleExcerpt(excerpt) }
       }
     }

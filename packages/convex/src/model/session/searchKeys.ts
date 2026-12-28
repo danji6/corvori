@@ -9,6 +9,13 @@ const MAX_NAME_LENGTH = 400
 const MAX_SEARCH_TERMS = 16
 const SEARCH_CURSOR_RE = /^\d{16}\.\d{5}:./
 
+/** Effective searchable title matching what the sidebar displays. */
+export function searchableTitle(
+  session: Pick<Doc<'sessions'>, 'title' | 'firstMessagePreview'>,
+) {
+  return session.title || session.firstMessagePreview || ''
+}
+
 export function titleWords(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 }

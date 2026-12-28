@@ -9,7 +9,7 @@ import type { FilterBuilder, NamedTableInfo } from 'convex/server'
 import { internal } from '../_generated/api'
 import type { DataModel, Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { moveSearchEntries } from './session/searchIndex'
+import { moveSearchEntries, updateSearchTitle } from './session/searchIndex'
 
 const PREVIEW_LENGTH = 140
 
@@ -53,7 +53,10 @@ type SyncActivityOptions = {
   keepPreviewIfEmpty?: boolean
   now?: number
   session?:
-    | Pick<Doc<'sessions'>, 'lastMessagePreview' | 'firstMessagePreview' | 'parent'>
+    | Pick<
+      Doc<'sessions'>,
+      'title' | 'lastMessagePreview' | 'firstMessagePreview' | 'parent'
+    >
     | null
   senderMembershipId?: Id<'userSessions'>
   lastSendAt?: number
@@ -77,6 +80,8 @@ export async function syncActivity(
     ? options.session
     : await ctx.db.get(sessionId)
 
+  const setsFirstPreview = Boolean(preview && !session?.firstMessagePreview)
+
   const [members] = await Promise.all([
     ctx.db
       .query('userSessions')
@@ -86,9 +91,7 @@ export async function syncActivity(
       lastMessageAt: now,
       lastMessagePreview: preview
         ?? (keepPreviewIfEmpty ? session?.lastMessagePreview : undefined),
-      ...(preview && !session?.firstMessagePreview
-        ? { firstMessagePreview: preview }
-        : {}),
+      ...(setsFirstPreview ? { firstMessagePreview: preview } : {}),
     }),
   ])
 
@@ -104,7 +107,12 @@ export async function syncActivity(
       })
     ),
   )
-  if (!session?.parent) await moveSearchEntries(ctx, sessionId, now)
+  if (!session?.parent) {
+    await moveSearchEntries(ctx, sessionId, now)
+    if (setsFirstPreview && !session?.title) {
+      await updateSearchTitle(ctx, sessionId)
+    }
+  }
   return members
 }
 
