@@ -2,6 +2,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import type { UIMessage } from 'ai'
 
+import { isHiddenMessage } from './messages'
 import type { ShellReportPart } from './parts'
 import { isShellReportPart } from './parts'
 import type { MessageRow, SegmentGroups, segmentGroupsFor } from './rows'
@@ -46,7 +47,7 @@ export function linkShellReportRows(
       state.rows.push(row)
       continue
     }
-    if (!message || record?.hidden) {
+    if (!message || isHiddenMessage(record)) {
       state.rows.push(row)
       continue
     }

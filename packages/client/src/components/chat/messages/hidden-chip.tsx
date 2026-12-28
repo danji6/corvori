@@ -4,8 +4,9 @@ import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon,
 import { useActiveSession, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import type { MessageRecord } from '@/lib/chat'
-import { canMutateMessage, extractTextFromMessage, messageExtra } from '@/lib/chat'
+import { canMutateMessage, extractTextFromMessage, isUserKilledShellReport, messageExtra } from '@/lib/chat/messages'
 import { noteContentKey } from '@/lib/chat/note-state'
+import { findShellReportPart, shellReportLabel, type ShellReportPart } from '@/lib/chat/parts'
 import type { HiddenChipPlacement } from '@/lib/chat/rows'
 import { writeClipboardText } from '@/lib/clipboard'
 import { toastError } from '@/lib/notifications'
@@ -30,7 +31,11 @@ export type ChipPresentation = {
 /** Returns the icon, label, and action metadata for a hidden note message. */
 export function chipPresentation(
   record: MessageRecord | undefined,
+  message?: UIMessage,
 ): ChipPresentation {
+  const shellReport = message ? findShellReportPart(message.parts) : undefined
+  if (shellReport) return shellReportPresentation(shellReport)
+
   switch (record?.type) {
     case 'reminder': {
       const name = messageExtra(record, 'reminder')?.name
@@ -81,7 +86,26 @@ export function chipPresentation(
     case 'command':
       return commandPresentation(messageExtra(record, 'command'))
     default:
+      if (isUserKilledShellReport(record)) {
+        return {
+          icon: TerminalIcon,
+          label: 'Shell job was killed',
+          noun: 'note',
+        }
+      }
       return { icon: EyeOffIcon, label: 'Hidden message', noun: 'message' }
+  }
+}
+
+function shellReportPresentation(part: ShellReportPart): ChipPresentation {
+  const copyText = part.text.trim()
+    ? `$ ${part.command}\n\n${part.text}`
+    : `$ ${part.command}`
+  return {
+    icon: TerminalIcon,
+    label: shellReportLabel(part),
+    noun: 'note',
+    copyText,
   }
 }
 
@@ -137,7 +161,7 @@ export type HiddenChipProps = {
 
 /** Compact row for a hidden message, styled by its type. */
 export function HiddenChip({ message, record, placement }: HiddenChipProps) {
-  const presentation = chipPresentation(record)
+  const presentation = chipPresentation(record, message)
   const highlightRef = useMessageHighlightRef(message.id)
 
   const chip = (

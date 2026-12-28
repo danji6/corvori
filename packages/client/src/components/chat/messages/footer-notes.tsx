@@ -60,7 +60,7 @@ function SingleFooterNoteTrigger({
   onToggle: () => void
 }) {
   const { message, messageMeta } = useChatMessage(messageId)
-  const presentation = chipPresentation(messageMeta)
+  const presentation = chipPresentation(messageMeta, message ?? undefined)
   const button = (
     <FooterTriggerButton
       icon={presentation.icon}

@@ -87,10 +87,10 @@ test.each(boundaries)(
         id === report.id
           ? report
           : {
-              id,
-              role: 'assistant',
-              parts: [{ type: 'text', text: 'Reply' }],
-            },
+            id,
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'Reply' }],
+          },
       (id) => (id === report.id ? boundaryRecord : record),
       undefined,
       { groupBySender: true },
@@ -103,6 +103,12 @@ test.each(boundaries)(
 
 test('only presents agent shell reports as assistant activity', () => {
   expect(messageDisplayRole(report, record)).toBe('assistant')
+  expect(
+    messageDisplayRole(report, { ...record, hidden: true }),
+  ).toBe('user')
+  expect(
+    messageDisplayRole(report, { ...record, extra: { userKilled: true } }),
+  ).toBe('user')
   expect(messageDisplayRole(report, undefined)).toBe('user')
   expect(
     messageDisplayRole(report, {
@@ -122,6 +128,61 @@ test('only presents agent shell reports as assistant activity', () => {
     ),
   ).toBe('user')
 })
+
+test.each([
+  { label: 'hidden', extra: { userKilled: true }, hidden: true },
+  { label: 'legacy extra-only', extra: { userKilled: true }, hidden: undefined },
+])(
+  'renders a user-killed shell report ($label) as a note instead of an agent turn',
+  ({ extra, hidden }) => {
+    const userMessage = {
+      id: 'user',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Stopped the server' }],
+    } as UIMessage
+    const killedReport = {
+      id: 'killed',
+      role: 'user',
+      parts: [
+        {
+          type: 'shell-report',
+          jobId: 'job',
+          jobNumber: 1,
+          command: 'python3 -m http.server 8090',
+          status: 'killed',
+          text: '(command was killed)',
+        },
+      ],
+    } as unknown as UIMessage
+    const userRecord = { sender: { type: 'user', id: 'human' } } as MessageRecord
+    const killedRecord = {
+      ...record,
+      ...(hidden && { hidden }),
+      extra,
+    } as MessageRecord
+
+    for (const groupBySender of [true, false]) {
+      const rows = buildRows(
+        [userMessage.id, killedReport.id],
+        (id) => (id === userMessage.id ? userMessage : killedReport),
+        (id) => (id === userMessage.id ? userRecord : killedRecord),
+        undefined,
+        { groupBySender },
+      )
+
+      expect(
+        rows.filter((row) => row.kind === 'header').map((row) => row.messageId),
+      ).toEqual(['user'])
+      expect(rows.find((row) => row.kind === 'footer')).toMatchObject({
+        messageId: 'user',
+        notes: { key: 'notes:killed', messageIds: ['killed'] },
+      })
+      expect(
+        rows.some((row) => row.kind === 'group' && row.messageId === 'killed'),
+      ).toBe(false)
+    }
+  },
+)
 
 const childReport = {
   id: 'report',

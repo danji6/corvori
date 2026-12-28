@@ -110,7 +110,7 @@ function truncateReport(text: string): string {
   return `${text.slice(0, REPORT_MAX_CHARS)}\n\n[Output truncated.]`
 }
 
-/** Inserts the report and marks outcomes that should stay in the transcript. */
+/** Inserts the report, hiding user-stopped outcomes as transcript notes. */
 async function insertShellReport(
   ctx: MutationCtx,
   row: Doc<'shellJobs'>,
@@ -130,6 +130,7 @@ async function insertShellReport(
       sender: { type: 'agent', id: row.agentId },
       role: 'user', // no 'system' because some providers complain
       status: 'done',
+      ...(row.userKilled && { hidden: true }),
       ...(!shouldWakeAgent && { extra }),
     },
     [part],

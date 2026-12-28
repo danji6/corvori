@@ -1,20 +1,9 @@
-import {
-  SHELL_REPORT_PREFIX,
-  toShellReportBlock,
-} from '@cv/convex/lib/shellReport'
+import { SHELL_REPORT_PREFIX, toShellReportBlock } from '@cv/convex/lib/shellReport'
 import { INJECTED_BLOCK_PREFIXES } from '@cv/convex/lib/workspace'
 import { _report } from '@cv/convex/model/shell/jobs'
 import type { ShellReportPart } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
-import {
-  agent,
-  agentLink,
-  fakeCtx,
-  output,
-  owner,
-  session,
-  watchRow,
-} from '~/tests/helpers/shell-report'
+import { agent, agentLink, fakeCtx, output, owner, session, watchRow } from '~/tests/helpers/shell-report'
 
 describe('_report', () => {
   test('delivers the output and wakes an idle agent', async () => {
@@ -40,6 +29,7 @@ describe('_report', () => {
       status: 'done',
       sender: { type: 'agent', id: 'agent_coder' },
     })
+    expect(message?.fields.hidden).toBeUndefined()
     const content = inserts.find(({ table }) => table === 'messageContents')
     expect(content?.fields.parts).toEqual([
       {
@@ -240,7 +230,7 @@ describe('_report', () => {
     expect(inserts).toHaveLength(0)
   })
 
-  test('a user-killed job leaves its report but never wakes the agent', async () => {
+  test('a user-killed job leaves a hidden report and never wakes the agent', async () => {
     const { ctx, inserts, scheduled } = fakeCtx({
       docs: [session, agent],
       shellJobs: [watchRow({ userKilled: true, watcherId: undefined })],
@@ -253,8 +243,9 @@ describe('_report', () => {
       output: output({ status: 'killed', exitCode: null }),
     })
 
-    // The report is tagged so turn logic looks past it
+    // The report stays in history as a hidden note and turn logic looks past it
     const message = inserts.find(({ table }) => table === 'messages')
+    expect(message?.fields.hidden).toBe(true)
     expect(message?.fields.extra).toEqual({ userKilled: true })
 
     expect(inserts.some(({ table }) => table === 'streams')).toBe(false)

@@ -93,12 +93,42 @@ export function isSubagentReportPart(
 
 export type { ShellReportPart } from '@cv/core/types/tools'
 
+const SHELL_REPORT_STATUS_LABELS: Record<ShellReportPart['status'], string> = {
+  done: 'finished',
+  killed: 'was killed',
+  timeout: 'timed out',
+  lost: 'could no longer be tracked',
+  failed: 'could not be checked',
+}
+
 export function isShellReportPart(part: unknown): part is ShellReportPart {
   return (
     typeof part === 'object'
     && part !== null
     && (part as { type?: string }).type === 'shell-report'
   )
+}
+
+/** Finds the shell report part on a message, if present. */
+export function findShellReportPart(
+  parts: readonly unknown[],
+): ShellReportPart | undefined {
+  return parts.find(isShellReportPart)
+}
+
+/** Formats the concise label shown for a background shell report. */
+export function shellReportLabel(
+  part: ShellReportPart,
+  jobNumber: number | undefined = part.jobNumber,
+): string {
+  const job = jobNumber === undefined ? 'Shell job' : `Shell job #${jobNumber}`
+  const failed = part.status === 'done'
+    && part.exitCode != null
+    && part.exitCode !== 0
+  const outcome = failed
+    ? `exited with code ${part.exitCode}`
+    : SHELL_REPORT_STATUS_LABELS[part.status]
+  return `${job} ${outcome}`
 }
 
 export function groupParts(parts: UIMessage['parts']): PartGroup[] {

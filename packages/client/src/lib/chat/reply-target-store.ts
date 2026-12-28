@@ -5,6 +5,7 @@ import { isTextUIPart } from './ui-parts'
 
 import { composerDraftStore, updateComposerDraft } from './composer-draft-store'
 import { isOptimisticMessageId } from './message-uploads'
+import { isHiddenMessage } from './messages'
 import { segmentGroupsFor } from './rows'
 import type { MessageRecord, ReplyTarget } from './types'
 import type { GroupAddress } from './work-layout'
@@ -67,7 +68,7 @@ export function canReplyTo(
   message: UIMessage,
   record: MessageRecord | undefined,
 ): record is MessageRecord {
-  if (!record || record.type || record.hidden) return false
+  if (!record || record.type || isHiddenMessage(record)) return false
   if (isOptimisticMessageId(message.id)) return false
   return (message as { status?: string }).status !== 'processing'
 }

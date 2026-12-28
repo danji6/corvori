@@ -5,10 +5,13 @@ import { useMathMode } from '@/hooks/chat/resolved-settings'
 import type { MathMode } from '@/lib/chat'
 import { extractTextFromMessage, messageExtra } from '@/lib/chat/messages'
 import { type NoteBlockTag, type NoteSegment, parseNoteBlocks } from '@/lib/chat/note-blocks'
+import { findShellReportPart } from '@/lib/chat/parts'
 import type { MessageRecord } from '@/lib/chat/types'
 import type { MessageExtra } from '@cv/convex/model/chat/types'
 import type { UIMessage } from 'ai'
 import { useMemo } from 'react'
+
+import { ShellTextOutput } from './tools/shell-terminal'
 
 type HiddenNoteContentProps = {
   message: UIMessage
@@ -40,6 +43,16 @@ export function HiddenNoteContent({ message, record }: HiddenNoteContentProps) {
   const text = extractTextFromMessage(message)
   const segments = useMemo(() => parseNoteBlocks(text), [text])
   const command = messageExtra(record, 'command')
+
+  const shellReport = findShellReportPart(message.parts)
+  if (shellReport) {
+    return (
+      <ShellTextOutput
+        command={shellReport.command}
+        text={shellReport.text}
+      />
+    )
+  }
 
   if (command?.source === 'contextWindow') {
     return <p>The estimated input reached the model’s compaction threshold.</p>

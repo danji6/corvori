@@ -5,7 +5,7 @@ import { useChatStatus, useStreamProcessingMessageId, useStreamStore } from '@/h
 import { createUsableContext } from '@/hooks/context'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
 import { createMessageStore, type MessageStore, type MessageStoreInput, type MessageWindowMetadata, type WindowControls } from '@/lib/chat/message-store'
-import { convertMessages, isVisibleMessage, runningShellSender } from '@/lib/chat/messages'
+import { convertMessages, isHiddenMessage, isVisibleMessage, runningShellSender } from '@/lib/chat/messages'
 import { projectNoteRows } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
 import type { MessageRow } from '@/lib/chat/rows'
@@ -306,7 +306,7 @@ export function useIsAwaitingVisibleContinuation(messageId: string): boolean {
     for (let index = ids.length - 1; index >= 0; index--) {
       const id = ids[index]
       const record = store.getMessageMetadata(id)
-      if (!record?.hidden || isTranscriptDivider(record)) {
+      if (!isHiddenMessage(record) || isTranscriptDivider(record)) {
         return id === messageId
       }
     }

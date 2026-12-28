@@ -1,7 +1,7 @@
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
-import { isPendingMessage } from './messages'
+import { isHiddenMessage, isPendingMessage } from './messages'
 import { isShellReportPart, isSubagentReportPart } from './parts'
 import type { MessageRow } from './rows'
 import type { MessageRecord, PartMetadata } from './types'
@@ -11,7 +11,8 @@ function isAgentShellReport(
   message: UIMessage,
   record: MessageRecord | undefined,
 ) {
-  return message.role === 'user'
+  return !isHiddenMessage(record)
+    && message.role === 'user'
     && record?.sender.type === 'agent'
     && message.parts.some(isShellReportPart)
 }
@@ -122,7 +123,7 @@ export function senderGroupFooters({
     if (!message) continue
     const record = getMetadata(id)
     if (isTranscriptDivider(record)) previousKey = null
-    if (record?.hidden) continue
+    if (isHiddenMessage(record)) continue
 
     const key = messageSenderKey(message, record, previousKey)
     const grouped = groupBySender && key !== null && key === previousKey

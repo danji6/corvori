@@ -5,7 +5,7 @@ import { dequal } from 'dequal'
 
 import type { CombinedWork } from './adjacent-work'
 import { foldAdjacentWork, workForMessage } from './adjacent-work'
-import { messageExtra } from './messages'
+import { isHiddenMessage, messageExtra } from './messages'
 import { groupNoteRows } from './note-rows'
 import { groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
 import type { SenderGroupFooter } from './sender-groups'
@@ -267,7 +267,7 @@ export function buildRows(
     const renderId = clientSendId === undefined ? id : `send:${clientSendId}`
 
     // Hidden messages render as a single compact chip (styled by type).
-    if (meta?.hidden) {
+    if (isHiddenMessage(meta)) {
       const grouped = groupBySender && previousSenderKey !== null
       rows.push({
         kind: 'hidden',

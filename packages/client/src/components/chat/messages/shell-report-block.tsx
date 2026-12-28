@@ -1,6 +1,6 @@
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useToolExpansion } from '@/hooks/chat/tool-expansion'
-import type { ShellReportPart } from '@/lib/chat/parts'
+import { shellReportLabel, type ShellReportPart } from '@/lib/chat/parts'
 import { reportBlockKey } from '@/lib/chat/tool-expansion'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -13,14 +13,6 @@ import { useMessageSeek } from './message-seek-context'
 import { DeferredShellOutput } from './tools/deferred-shell-output'
 import { ShellTerminalPlaceholder, ShellTextOutput } from './tools/shell-terminal'
 import { ToolIcon } from './tools/tool-icon'
-
-const STATUS_LABELS: Record<ShellReportPart['status'], string> = {
-  done: 'finished',
-  killed: 'was killed',
-  timeout: 'timed out',
-  lost: 'could no longer be tracked',
-  failed: 'could not be checked',
-}
 
 /** A background shell job's result, shown after its tool call settled. */
 export const ShellReportBlock = memo(function ShellReportBlock({
@@ -62,7 +54,7 @@ export const ShellReportBlock = memo(function ShellReportBlock({
       surface='inset'
       dense
       leadingIcon={<ToolIcon name={ToolNames.SHELL_TOOL_NAME} />}
-      label={reportLabel(part, jobNumber)}
+      label={shellReportLabel(part, jobNumber)}
     >
       {!openOriginal && hasText && (
         <DeferredShellOutput fallback={<ShellTerminalPlaceholder />}>
@@ -72,13 +64,3 @@ export const ShellReportBlock = memo(function ShellReportBlock({
     </CollapsibleBlock>
   )
 })
-
-function reportLabel(part: ShellReportPart, jobNumber: number | undefined) {
-  const job = jobNumber === undefined ? 'Shell job' : `Shell job #${jobNumber}`
-  const failed = part.status === 'done' && part.exitCode != null
-    && part.exitCode !== 0
-  const outcome = failed
-    ? `exited with code ${part.exitCode}`
-    : STATUS_LABELS[part.status]
-  return `${job} ${outcome}`
-}

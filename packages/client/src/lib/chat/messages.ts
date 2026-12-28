@@ -112,6 +112,24 @@ export function messageExtra<T extends keyof MessageExtra>(
   return record?.type === type ? (record.extra as MessageExtra[T]) : undefined
 }
 
+/** Whether a message carries the user-killed shell report marker. */
+export function isUserKilledShellReport(
+  record: Pick<MessageRecord, 'extra'> | undefined,
+): boolean {
+  return Boolean(
+    record?.extra
+      && 'userKilled' in record.extra
+      && record.extra.userKilled,
+  )
+}
+
+/** Whether a transcript message renders as a compact hidden note chip. */
+export function isHiddenMessage(
+  record: Pick<MessageRecord, 'hidden' | 'extra'> | undefined,
+): boolean {
+  return Boolean(record?.hidden || isUserKilledShellReport(record))
+}
+
 function pickMessageMetadata(
   metadata: Doc<'messages'>['metadata'],
 ): MessageRecord['metadata'] {

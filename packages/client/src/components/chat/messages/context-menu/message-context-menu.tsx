@@ -4,6 +4,7 @@ import { ArrowReloadHorizontalIcon, ReplyIcon, SparklesIcon } from '@/components
 import { readTerminalSelection } from '@/components/ui/terminal'
 import { useMessageStore, useRetryMessage } from '@/hooks/chat'
 import type { MessageRecord } from '@/lib/chat'
+import { isHiddenMessage } from '@/lib/chat/messages'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import type { ReplySelection } from '@cv/convex/validators/messages'
 import type { UIMessage } from 'ai'
@@ -135,7 +136,7 @@ export function MessageContextMenu({
       quote: range && record
         ? captureQuoteSelection(message.id, record.selectedVersion, range)
         : undefined,
-      reword: canMutate && !editingMessageId && !record?.hidden
+      reword: canMutate && !editingMessageId && !isHiddenMessage(record)
         ? captureRewordSelection({ messageId: message.id, record, slices, range })
         : undefined,
     })
