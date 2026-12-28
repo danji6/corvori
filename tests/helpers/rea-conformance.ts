@@ -23,7 +23,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { mcpBackendFixture } from './mcp-backend'
+import { type McpConnectRequest, mcpBackendFixture } from './mcp-backend'
 import { untilOperation } from './mcp-operations'
 
 type Backend = Awaited<ReturnType<typeof mcpBackendFixture>>
@@ -134,13 +134,14 @@ function mountSidecar(f: Backend) {
     mcpOperationRoutes(() => f.sidecar.operations),
   )
   app.post('/mcp-ext/connect', async (c) => {
-    const input = await c.req.json()
+    const input = await c.req.json<McpConnectRequest>()
     return c.json(
       await f.sidecar.registry.connect(input.scope, input.connection, input),
     )
   })
   app.post('/mcp-ext/disconnect', async (c) => {
-    await f.sidecar.registry.disconnect((await c.req.json()).scope)
+    const { scope } = await c.req.json<Pick<McpConnectRequest, 'scope'>>()
+    await f.sidecar.registry.disconnect(scope)
     return c.json({ ok: true })
   })
   globalThis.fetch = Object.assign(

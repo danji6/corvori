@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { useRipples } from '@/hooks/ripples'
 import { afterEach, beforeAll, expect, jest, test } from 'bun:test'
-import { MotionConfig } from 'framer-motion'
+import { MotionConfig } from 'motion/react'
 import { act, useRef } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
 import { setupReactDom } from '~/tests/setup/dom'

@@ -72,14 +72,16 @@ export function TranscriptWindow({
   const totalSize = store.$getTotalSize()
 
   useLayoutEffect(() => {
-    store.$subscribe(UPDATE_VIRTUAL_STATE, (sync) => {
-      if (sync) flushSync(rerender)
-      else rerender()
+    const unsubscribe = store.$subscribe((events, sync) => {
+      if (events & UPDATE_VIRTUAL_STATE) {
+        if (sync) flushSync(rerender)
+        else rerender()
+      }
+      if (events & UPDATE_SIZE_EVENT) reportResize()
     })
-    store.$subscribe(UPDATE_SIZE_EVENT, () => reportResize())
     driver.$observe(root.current!)
     return () => {
-      store.$dispose()
+      unsubscribe()
       driver.$dispose()
     }
   }, [driver, store])
@@ -100,7 +102,7 @@ export function TranscriptWindow({
       get viewportSize() {
         return store.$getViewportSize()
       },
-      findItemIndex: (offset) => layout.$findIndex(offset - store.$getStartSpacerSize()),
+      findItemIndex: (offset) => layout.$findIndex(offset - store.$getBaseOffset()),
       getItemOffset: store.$getItemOffset,
       getItemSize: layout.$getItemSize,
       scrollToIndex: driver.$scroll,

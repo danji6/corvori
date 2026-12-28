@@ -32,7 +32,10 @@ import { Hono } from 'hono'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mcpBackendFixture } from '~/tests/helpers/mcp-backend'
+import {
+  type McpConnectRequest,
+  mcpBackendFixture,
+} from '~/tests/helpers/mcp-backend'
 import { mcpText } from '~/tests/helpers/mcp-result'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
 
@@ -60,7 +63,7 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     mcpOperationRoutes(() => f.sidecar.operations),
   )
   app.post('/mcp-ext/connect', async (c) => {
-    const input = await c.req.json()
+    const input = await c.req.json<McpConnectRequest>()
     const { args, cwd, env } = input.connection
     launches.push({ args, cwd, env })
     return c.json(

@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'motion/react'
 import { LoaderCircleIcon as Loader2Icon } from '@/components/ui/icons'
 import { useState } from 'react'
 

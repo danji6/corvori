@@ -1,5 +1,5 @@
 import { useRender } from '@base-ui/react/use-render'
-import { animate, motion, useMotionValue } from 'framer-motion'
+import { animate, motion, useMotionValue } from 'motion/react'
 import { RefreshCwIcon } from '@/components/ui/icons'
 import { useRef } from 'react'
 

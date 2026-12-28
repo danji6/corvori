@@ -25,7 +25,10 @@ import { getFunctionName } from 'convex/server'
 import { Hono } from 'hono'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { mcpBackendFixture } from '~/tests/helpers/mcp-backend'
+import {
+  type McpConnectRequest,
+  mcpBackendFixture,
+} from '~/tests/helpers/mcp-backend'
 import { mcpText } from '~/tests/helpers/mcp-result'
 
 const originalFetch = globalThis.fetch
@@ -45,7 +48,7 @@ async function fixture(drop?: string) {
     mcpOperationRoutes(() => result.sidecar.operations),
   )
   app.post('/mcp-ext/connect', async (c) => {
-    const input = await c.req.json()
+    const input = await c.req.json<McpConnectRequest>()
     return c.json(
       await result.sidecar.registry.connect(input.scope, input.connection, input),
     )

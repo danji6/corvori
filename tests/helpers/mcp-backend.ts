@@ -14,12 +14,20 @@ import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { trackStreamOutputArgsValidator } from '@cv/convex/validators/streams'
 import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
-import { mcpConnectionSchema } from '@cv/core/types'
+import { type McpConnection, mcpConnectionSchema, type McpRuntimeScope } from '@cv/core/types'
 import { validate } from 'convex-helpers/validators'
 import { getFunctionName } from 'convex/server'
 
 import { operationInput, operationServices } from './mcp-operations'
 import { skillsDatabase } from './skills-db'
+
+export type McpConnectRequest = {
+  scope: McpRuntimeScope
+  connection: McpConnection
+  bootId?: string
+  generation?: string
+  expiresAt?: number
+}
 
 export async function mcpBackendFixture(fixture?: URL) {
   const sidecar = await operationServices(fixture)

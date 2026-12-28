@@ -1,7 +1,6 @@
 import { authClient } from '@/lib/auth/client'
 import { getConvexClientUrl } from '@/lib/auth/site-url'
 import { ConvexBetterAuthProvider } from '@convex-dev/better-auth/react'
-import type { AuthClient } from '@convex-dev/better-auth/react'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexReactClient } from 'convex/react'
 
@@ -20,7 +19,7 @@ export function ConvexClientProvider({
   return (
     <ConvexBetterAuthProvider
       client={convex}
-      authClient={authClient as unknown as AuthClient} // TODO temporary versioning fix
+      authClient={authClient}
     >
       <ConvexQueryCacheProvider>{children}</ConvexQueryCacheProvider>
     </ConvexBetterAuthProvider>

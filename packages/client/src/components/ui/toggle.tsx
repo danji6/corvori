@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react/merge-props'
 import { Toggle as TogglePrimitive } from '@base-ui/react/toggle'
-import { useReducedMotion } from 'framer-motion'
+import { useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'

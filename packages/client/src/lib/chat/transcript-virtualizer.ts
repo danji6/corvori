@@ -35,11 +35,10 @@ type WindowStore = {
   $getScrollOffset: () => number
   $isScrolling: () => boolean
   $getViewportSize: () => number
-  $getStartSpacerSize: () => number
+  $getBaseOffset: () => number
   $getTotalSize: () => number
   $update: StoreUpdate
-  $subscribe: (event: number, callback: (sync?: boolean) => void) => () => void
-  $dispose: () => void
+  $subscribe: (callback: (events: number, sync?: boolean) => void) => () => void
 }
 
 type WindowDriver = {

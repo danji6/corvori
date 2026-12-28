@@ -1,5 +1,5 @@
 import type { ButtonProps, ButtonVariant } from '@/components/ui/button'
-import { motion, PresenceContext } from 'framer-motion'
+import { motion, PresenceContext } from 'motion/react'
 import * as React from 'react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 

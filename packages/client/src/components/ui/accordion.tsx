@@ -1,7 +1,7 @@
 import { useElementHeight } from '@/hooks/measure'
 import { cn } from '@/lib/utils'
 import { Accordion as AccordionPrimitive } from '@base-ui/react/accordion'
-import { AnimatePresence, type HTMLMotionProps, motion } from 'framer-motion'
+import { AnimatePresence, type HTMLMotionProps, motion } from 'motion/react'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'
 

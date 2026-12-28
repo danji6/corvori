@@ -160,9 +160,9 @@ export function markdownEditorProps({
       }
       return slice
     },
-    handlePaste: (view, event, slice) => {
+    handlePaste: (view, event, slice, forcedPlain) => {
       if (plainTextPastes.delete(slice)) return pastePlainText(view, event, slice)
-      if (handlePaste?.(view, event, slice)) return true
+      if (handlePaste?.(view, event, slice, forcedPlain)) return true
       // The text fallback can turn HTML list indentation into Markdown code.
       if (containsList(slice)) return false
       const { editor } = view.dom as HTMLElement & { editor?: Editor }

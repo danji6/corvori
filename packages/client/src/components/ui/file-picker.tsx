@@ -1,7 +1,7 @@
 import { createUsableContext } from '@/hooks'
 import { cn } from '@/lib/utils'
 import { truncateToExtension } from '@cv/core/utils/strings'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'motion/react'
 import {
   CheckIcon,
   CircleOffIcon,

@@ -13,7 +13,7 @@ import { resolveAliases, resolveAliasesSchema } from '@cv/sidecar/mcp/workspace/
 import { mock } from 'bun:test'
 import { Hono } from 'hono'
 
-import { mcpBackendFixture } from './mcp-backend'
+import { type McpConnectRequest, mcpBackendFixture } from './mcp-backend'
 
 export async function mcpCatalogBackend() {
   const f = await mcpBackendFixture(
@@ -36,7 +36,7 @@ export async function mcpCatalogBackend() {
     mcpOperationRoutes(() => f.sidecar.operations),
   )
   app.post('/mcp-ext/connect', async (c) => {
-    const input = await c.req.json()
+    const input = await c.req.json<McpConnectRequest>()
     return c.json(
       await f.sidecar.registry.connect(input.scope, input.connection, input),
     )
