@@ -253,6 +253,22 @@ test('can navigate the directory approval menu and allow once on mobile', async 
   await resolveApproval(page)
 })
 
+test('pending shell approval leaves terminal expansion to the user', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 1100 })
+  await page.goto('/?fixture=subagent-approvals&id=parent&localApproval&hostRequest')
+  await expect(picker(page)).toContainText('Download Electron')
+
+  await page.getByRole('button', { name: /Expand work/ }).click()
+  const shell = page.locator('[data-slot="shell-block"][data-tool-call-id="local"]')
+  const toggle = shell.locator('[data-block-trigger]')
+  await expect(shell).toHaveAttribute('data-open', 'false')
+  await toggle.click()
+  await expect(shell).toHaveAttribute('data-open', 'true')
+  await toggle.click()
+  await expect(shell).toHaveAttribute('data-open', 'false')
+  await expect(picker(page)).toBeVisible()
+})
+
 test('reviews the exact host command, directory and reason for direct and exec calls', async ({ page }) => {
   for (const exec of [false, true]) {
     await page.goto(

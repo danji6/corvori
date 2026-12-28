@@ -18,7 +18,7 @@ export function NewSessionButton({
 
   function handleClick(ev: MouseEvent<HTMLButtonElement>) {
     onClick?.(ev)
-    sidebar?.close()
+    sidebar?.dismiss()
   }
 
   return (

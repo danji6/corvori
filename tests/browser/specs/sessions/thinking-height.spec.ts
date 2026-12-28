@@ -239,8 +239,11 @@ test('the thinking timeline appears only while the text overflows', async ({ pag
   const reader = page.getByRole('region', { name: 'Reasoning' })
   const inset = async () => (await reader.boundingBox())!.x - (await header.boundingBox())!.x
   const dots = (await timeline.boundingBox())!
-  expect(dots.x + dots.width).toBeCloseTo((await reader.boundingBox())!.x, 0)
-  expect(await inset()).toBeCloseTo(6, 0)
+  const content = (await reader.boundingBox())!
+  const leftGap = content.x - (dots.x + dots.width / 2)
+  const card = (await page.locator('[data-slot="reasoning-surface"]').boundingBox())!
+  const rightGap = card.x + card.width - (content.x + content.width)
+  expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(3)
   const second = timeline.getByRole('button', { name: /^Thought 2 / })
   await second.click()
   await expect(second).toHaveAttribute('aria-current', 'true')

@@ -1,5 +1,5 @@
-import { cn } from '@/lib/utils'
 import { UserIcon } from '@/components/ui/icons'
+import { cn } from '@/lib/utils'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 export type AvatarProps = {
@@ -51,7 +51,7 @@ export function Avatar({
   return (
     <div
       ref={ref}
-      data-slot="avatar"
+      data-slot='avatar'
       className={cn(
         'border-input bg-muted focus-visible:border-ring focus-visible:ring-ring relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border outline-0 transition-all focus-visible:ring-1',
         !noHover && 'hover:scale-105',
@@ -63,32 +63,33 @@ export function Avatar({
       role={onClick ? 'button' : undefined}
       aria-label={onClick ? label : undefined}
       tabIndex={onClick ? 0 : undefined}
-      onKeyDown={
-        onClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onClick()
-              }
-            }
-          : undefined
-      }
+      onKeyDown={onClick
+        ? (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClick()
+          }
+        }
+        : undefined}
     >
-      <FallbackIcon
-        fallbackIcon={fallbackIcon}
-        iconSize={iconSizeClasses[size]}
-      />
+      {(!src || !loaded) && (
+        <FallbackIcon
+          fallbackIcon={fallbackIcon}
+          iconSize={iconSizeClasses[size]}
+        />
+      )}
       {src && (
         <img
           ref={imgRef}
           src={src}
           alt={alt ?? ''}
-          decoding="sync"
+          decoding='sync'
           className={cn(
             'absolute inset-0 size-full object-cover',
-            loaded ? 'opacity-100' : 'opacity-0',
+            !loaded && 'invisible',
           )}
           onLoad={() => setLoaded(true)}
+          onError={() => setLoaded(false)}
         />
       )}
     </div>

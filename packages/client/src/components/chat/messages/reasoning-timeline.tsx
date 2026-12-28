@@ -47,7 +47,7 @@ export function ReasoningTimeline({ thoughts, active, jump }: TimelineProps) {
   return (
     <div
       data-slot='reasoning-timeline'
-      className='relative -ml-(--message-background-padding-inline) w-[calc(var(--message-background-padding-inline)+6px)] shrink-0'
+      className='relative -ml-(--message-background-padding-inline) mr-2 w-[calc(var(--message-background-padding-inline)+6px)] shrink-0'
     >
       <NavigationRail
         side='left'

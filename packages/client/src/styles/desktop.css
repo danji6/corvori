@@ -33,16 +33,6 @@ html[data-desktop] {
   &[data-desktop='darwin'] {
     --bar-left: env(titlebar-area-x, 88px);
     --bar-right: 0px;
-
-    /* The native inset already includes space after the traffic lights. */
-    [data-side='left']
-      [data-slot='sidebar-collapsed']
-      [data-slot='sidebar-toggle']
-      button {
-      align-self: flex-start;
-      width: 28px;
-      height: 28px;
-    }
   }
 
   /* Sign-in, profile setup and error screens have no sidebars. */
@@ -54,15 +44,12 @@ html[data-desktop] {
     app-region: drag;
   }
 
-  [data-slot='window-title'],
-  [data-slot='sidebar-toggle'] {
+  [data-slot='window-title'] {
     height: var(--bar-height);
     padding-block: 0;
     user-select: none;
-  }
-
-  [data-slot='window-title'] {
-    padding-inline: var(--bar-left) var(--bar-right);
+    padding-inline: var(--title-left, calc(var(--bar-left) + 56px))
+      var(--title-right, calc(var(--bar-right) + 136px));
 
     /* A drag region behind a sibling button can swallow native mouse clicks. */
     > span {
@@ -73,73 +60,41 @@ html[data-desktop] {
     }
   }
 
-  [data-slot='sidebar-toggle'] {
-    justify-content: center;
-    app-region: drag;
-
-    > div {
-      margin-bottom: 0;
-    }
-
-    button {
-      app-region: no-drag;
-    }
-  }
-
-  /* The collapsed toggle can extend beyond its narrow icon column. */
+  /* Clear the title bar inside desktop sidebars; docked panels only reserve it
+     on the side that holds the OS window buttons (left on macOS, right elsewhere). */
   [data-slot='sidebar-panel'][data-side] {
-    z-index: 31;
+    --sidebar-floating-top: var(--bar-height);
 
     [data-slot='sidebar-collapsed'] {
-      [data-slot='sidebar-header'] {
-        padding-top: var(--bar-height);
-      }
+      padding-top: var(--bar-height);
+    }
+  }
 
-      [data-slot='sidebar-toggle'] {
-        position: fixed;
-        top: 0;
-        width: var(--sidebar-collapsed-width);
-        align-items: center;
-      }
+  &:not([data-desktop='darwin']) [data-slot='sidebar-panel'][data-side='right'],
+  &[data-desktop='darwin'] [data-slot='sidebar-panel'][data-side='left'] {
+    &[data-surface-mode='docked'] [data-slot='sidebar-expanded'] {
+      padding-top: var(--bar-height);
     }
 
-    &[data-side='left'] [data-slot='sidebar-toggle'] {
+    &[data-docked] [data-slot='sidebar-expanded']::before {
+      content: '';
+      position: absolute;
+      top: 0;
       left: var(--bar-left);
-    }
-
-    &[data-side='right'] [data-slot='sidebar-toggle'] {
       right: var(--bar-right);
-    }
-
-    &[data-side='left']
-      [data-slot='sidebar-expanded']
-      [data-slot='sidebar-toggle'] {
-      padding-left: var(--bar-left);
-    }
-
-    &[data-side='right']
-      [data-slot='sidebar-expanded']
-      [data-slot='sidebar-toggle'] {
-      padding-right: var(--bar-right);
+      height: var(--bar-height);
+      app-region: drag;
     }
   }
 
-  [data-slot='chat-area']:has([data-side='left'][data-collapsed='false']) main {
-    --bar-left: calc(4 * var(--spacing));
-  }
-
-  [data-slot='chat-area']:has([data-side='right'][data-collapsed='false'])
-    main {
-    --bar-right: 0px;
-  }
-
-  /* Narrow desktop windows use the existing drawer controls. */
+  /* Standalone nav toggles live in the title bar strip. */
   [data-slot='mobile-nav-toggle'] {
     top: 0;
     height: var(--bar-height);
     display: flex;
     align-items: center;
     padding-inline: 4px;
+    transition: left 200ms ease-in-out, right 200ms ease-in-out;
     app-region: no-drag;
 
     button {
@@ -147,18 +102,53 @@ html[data-desktop] {
     }
 
     &[data-side='left'] {
-      left: var(--bar-left);
+      left: var(--control-left, var(--bar-left));
     }
 
     &[data-side='right'] {
-      right: var(--bar-right);
+      right: var(--control-right, var(--bar-right));
     }
   }
 
-  @media (width < 1024px) {
-    [data-slot='window-title'] {
-      padding-inline: calc(var(--bar-left) + 56px)
-        calc(var(--bar-right) + 136px);
+  /* Align the left toggle with the collapsed rail (after OS traffic lights on macOS),
+     and push it into <main> when expanded to match the right controls. */
+  [data-slot='sidebar-controls'][data-side='left'] {
+    --control-left: calc(
+      max(2px, var(--bar-left)) - var(--sidebar-collapsed-width, 52px)
+    );
+
+    &[data-expanded='true'] {
+      --control-left: 8px;
+    }
+  }
+
+  [data-slot='sidebar-controls'][data-side='right'] {
+    --control-right: max(8px, var(--bar-right));
+
+    &[data-expanded='true'] {
+      --control-right: 8px;
+    }
+  }
+
+  /* Match WindowTitle padding to the standalone controls inside <main>. */
+  @media (width >= 768px) {
+    [data-slot='chat-area'] main {
+      --title-left: max(16px, calc(max(2px, var(--bar-left)) - 52px + 56px));
+      --title-right: calc(max(8px, var(--bar-right)) + 136px);
+    }
+
+    [data-slot='chat-area']:has(
+        [data-slot='sidebar-controls'][data-side='left'][data-expanded='true']
+      )
+      main {
+      --title-left: 64px;
+    }
+
+    [data-slot='chat-area']:has(
+        [data-slot='sidebar-controls'][data-side='right'][data-expanded='true']
+      )
+      main {
+      --title-right: 144px;
     }
   }
 

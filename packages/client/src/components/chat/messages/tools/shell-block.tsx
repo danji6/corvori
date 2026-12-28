@@ -226,6 +226,7 @@ function ShellCommandBlock({
       messageId={messageId}
       forceError={forceError}
       autoExpand={interactive || alwaysExpand}
+      expandOnApproval={false}
       shimmer={false}
       noErrorText={showTerminal || Boolean(fallbackText)}
       dense={dense}

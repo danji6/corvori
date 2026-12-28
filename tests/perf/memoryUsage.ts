@@ -1,30 +1,16 @@
 import { APP_ID } from '@cv/core/const'
-import { type Page, chromium, expect } from '@playwright/test'
+import { chromium, expect, type Page } from '@playwright/test'
 import { strict as assert } from 'node:assert'
 import { versions } from '~/scripts/runner/config'
 
-import { type Provider, type User, makeUsers } from './activeStreaming'
+import { makeUsers, type Provider, type User } from './activeStreaming'
 import { observeTurn, verifyText } from './activeStreamingObserver'
 import { startProvider, streamScript } from './activeStreamingProvider'
 import { intervalsFor, overlap } from './activeStreamingReport'
 import { type SessionId, withAccounts } from './clients'
-import {
-  type Deployment,
-  withBrowserClient,
-  withDeployment,
-} from './deployment'
-import {
-  type MemorySnapshot,
-  memoryProbe,
-  memorySampleIntervalMs,
-  sampleWhile,
-} from './memoryProcesses'
-import {
-  checkpointWorkload,
-  createMemoryWorkspaces,
-  memoryWorkspaceSize,
-  withMemorySidecar,
-} from './memorySidecar'
+import { type Deployment, withBrowserClient, withDeployment } from './deployment'
+import { memoryProbe, memorySampleIntervalMs, type MemorySnapshot, sampleWhile } from './memoryProcesses'
+import { checkpointWorkload, createMemoryWorkspaces, memoryWorkspaceSize, withMemorySidecar } from './memorySidecar'
 import { createReport } from './report'
 
 const sessionCount = 4
@@ -175,9 +161,8 @@ async function profileCycle(
   record: RecordRun,
   index: number,
 ) {
-  const { peak, samples, result } = await sampleWhile(probe, () =>
-    runCycle(input, index + warmups),
-  )
+  const { peak, samples, result } = await sampleWhile(probe,
+    () => runCycle(input, index + warmups))
   await Bun.sleep(settleMs)
   record({
     phase: 'cycle',
@@ -208,7 +193,7 @@ async function withMemoryPage(
       localStorage.setItem(
         storageKey,
         JSON.stringify({
-          sidebar: { left: { collapsed: false, pinned: true } },
+          sidebar: { left: { collapsed: false } },
         }),
       )
     }, `${APP_ID}-ui-settings:${user.account.userId}`)
@@ -235,30 +220,30 @@ async function profileDeployment(
       deployment.dir,
       sessionCount,
     )
-    await withMemorySidecar(deployment, (sidecar) =>
-      withBrowserClient(deployment, (frontend) =>
-        withMemoryPage(frontend, users[0], async (browser, page) => {
-          const probe = await memoryProbe(
-            browser,
-            page,
-            deployment.backendPid,
-            sidecar.pid,
-          )
-          await profileCycles(
-            {
-              deployment,
-              page,
-              provider,
-              users,
-              workspaces,
-              beginCheckpoint: checkpointWorkload(sidecar),
-            },
-            probe,
-            record,
-          )
-        }),
-      ),
-    )
+    await withMemorySidecar(deployment,
+      (sidecar) =>
+        withBrowserClient(deployment,
+          (frontend) =>
+            withMemoryPage(frontend, users[0], async (browser, page) => {
+              const probe = await memoryProbe(
+                browser,
+                page,
+                deployment.backendPid,
+                sidecar.pid,
+              )
+              await profileCycles(
+                {
+                  deployment,
+                  page,
+                  provider,
+                  users,
+                  workspaces,
+                  beginCheckpoint: checkpointWorkload(sidecar),
+                },
+                probe,
+                record,
+              )
+            })))
   })
 }
 

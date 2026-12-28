@@ -60,7 +60,7 @@ export const FolderHeader = memo(function FolderHeader({
     if (!folder) return
     selectFolder()
     navigate(startPath(folder._id))
-    sidebar?.close()
+    sidebar?.dismiss()
   }
 
   const menu = { ...actions, pending, pinned: folder?.pinned }

@@ -1,8 +1,9 @@
+import { SIDEBAR_MOBILE_BREAKPOINT } from '@/components/ui/sidebar-shell'
 import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { useBreakpoint } from './breakpoint'
 
 export function useNavPadding() {
-  const mobile = useBreakpoint('lg')
+  const mobile = useBreakpoint(SIDEBAR_MOBILE_BREAKPOINT)
   // Transcript padding and scroll anchors both use spacing units.
   if (desktopPlatform) return 14
   return getNavPaddingPx(mobile ? 5 : 2)

@@ -366,9 +366,11 @@ function resolveChatError(
   dismissedKeys?: ReadonlySet<string>,
 ): Error | null {
   if (rawStatus === 'retrying' && retryAt !== undefined) {
-    return new RateLimitError(0, attempt ?? 0, 0, retryAt)
-  }
-  if (retryError) {
+    const key = `countdown:${streamId}:${retryAt}`
+    if (!dismissedKeys?.has(key)) {
+      return new RateLimitError(0, attempt ?? 0, 0, retryAt, key)
+    }
+  } else if (retryError) {
     const key = `retry:${streamId}:${retryError}`
     if (!dismissedKeys?.has(key)) {
       return new ChatError(retryError, 500, key)

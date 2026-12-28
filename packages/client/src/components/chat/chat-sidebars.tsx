@@ -1,8 +1,9 @@
 import { BouncyButton, FadingGradient, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
 import { CalendarClockIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
-import { SessionStoreProvider, useActiveSession } from '@/hooks/chat'
+import { SessionStoreProvider, useActiveSession, useLinkedAgents } from '@/hooks/chat'
 import { useNewSession } from '@/hooks/chat/new-session'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { isTasksPath } from '@/lib/chat/paths'
 import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
@@ -10,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { truncate } from '@cv/core/utils/strings'
 import { useQuery } from 'convex/react'
-import { memo, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { useLocation } from 'wouter'
 
 import type { SidebarShellProps } from '../ui/sidebar'
@@ -18,7 +19,7 @@ import { ManageAgentsButton } from './entities/agent/agent-settings'
 import { ChatSettingsButton } from './entities/user/user-settings'
 import { NotificationInboxButton } from './notifications/notification-inbox'
 import { RightSidebarPanel } from './right-sidebar-panel'
-import { SearchHistoryButton, useChatSearch } from './search'
+import { useChatSearch } from './search'
 import { AgentsStrip, JoinSessionButton, NewSessionButton, SessionListView, SessionPanel } from './sessions'
 import { UpdateButton } from './update-button'
 
@@ -78,9 +79,11 @@ function WindowTitle() {
 
 function ChatSidebar({
   side,
+  collapsedWidth,
   children,
 }: {
   side: SidebarSide
+  collapsedWidth?: number
   children: React.ReactNode
 }) {
   const userId = useAccountId()
@@ -90,19 +93,19 @@ function ChatSidebar({
     <Sidebar
       side={side}
       width={80}
-      defaultPinned={state.pinned}
-      onPinnedChange={(pinned) => setSidebarState(userId, side, { pinned })}
+      collapsedWidth={collapsedWidth}
       defaultCollapsed={state.collapsed ?? true}
       onCollapsedChange={(collapsed) => setSidebarState(userId, side, { collapsed })}
     >
-      <MobileToggle side={side} />
+      {side === 'right' && <SidebarNavigation side={side} />}
       {children}
+      {side === 'left' && <SidebarNavigation side={side} />}
     </Sidebar>
   )
 }
 
 function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
-  const { isMobile, close } = useSidebar()
+  const { dismiss } = useSidebar()
   const [path, navigate] = useLocation()
 
   return (
@@ -120,7 +123,7 @@ function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
         onClick?.(event)
         if (event.defaultPrevented) return
         navigate('/tasks')
-        if (isMobile) close()
+        dismiss()
       }}
     >
       <CalendarClockIcon />
@@ -133,12 +136,9 @@ const LeftSidebar = memo(function LeftSidebar() {
 
   return (
     <ChatSidebar side='left'>
-      <Sidebar.Panel>
+      <Sidebar.Panel className='[--sidebar-floating-top:var(--bar-height,4.5rem)]'>
         <Sidebar.Collapsed>
-          <Sidebar.Header className='items-center'>
-            <QuickTooltip text='Expand' side='right'>
-              <Sidebar.Toggle className='text-muted-foreground' />
-            </QuickTooltip>
+          <Sidebar.Header className={cn('items-center', !desktopPlatform && 'pt-3')}>
             <QuickTooltip text='New Session' side='right'>
               <NewSessionButton collapsed onClick={newSession} />
             </QuickTooltip>
@@ -146,7 +146,7 @@ const LeftSidebar = memo(function LeftSidebar() {
               <JoinSessionButton collapsed />
             </QuickTooltip>
           </Sidebar.Header>
-          <Sidebar.Footer className='items-center'>
+          <Sidebar.Footer className='items-center pb-3'>
             <Tooltip.Provider delay={200}>
               <UpdateButton side='right' />
               <QuickTooltip text='Tasks' side='right'>
@@ -162,8 +162,7 @@ const LeftSidebar = memo(function LeftSidebar() {
           </Sidebar.Footer>
         </Sidebar.Collapsed>
         <Sidebar.Expanded>
-          <Sidebar.Header>
-            <Sidebar.Toggle />
+          <Sidebar.Header className='px-3 pt-5.5'>
             <div className='grid grid-cols-[1fr_--spacing(18)] gap-2'>
               <NewSessionButton onClick={newSession} />
               <JoinSessionButton />
@@ -172,7 +171,7 @@ const LeftSidebar = memo(function LeftSidebar() {
           <Sidebar.Content scrollable={false}>
             <LeftSidebarSessions />
           </Sidebar.Content>
-          <Sidebar.Footer className='flex-row items-center gap-1'>
+          <Sidebar.Footer className='flex-row items-center gap-1 px-3 pb-3'>
             <Tooltip.Provider delay={200}>
               <QuickTooltip text='Settings' side='top'>
                 <ChatSettingsButton />
@@ -193,25 +192,39 @@ const LeftSidebar = memo(function LeftSidebar() {
 })
 
 function LeftSidebarSessions() {
-  const { isOpen } = useSidebar()
+  const { isExpanded } = useSidebar()
   return (
     <SessionStoreProvider>
-      <SessionListView streamingEnabled={isOpen} />
+      <SessionListView streamingEnabled={isExpanded} />
     </SessionStoreProvider>
   )
 }
 
 const RightSidebar = memo(function RightSidebar() {
+  const sessionId = useActiveSessionId()
+  if (sessionId) return <SessionSidebar />
+
+  return (
+    <Sidebar side='right' collapsedWidth={0}>
+      <SidebarNavigation side='right' expandable={false} />
+    </Sidebar>
+  )
+})
+
+function SessionSidebar() {
   const account = useAccountId()
   const session = useActiveSession()
   const defaultWidth = window.corvori?.browserView
     ? Math.round(window.innerWidth / 2)
     : undefined
-  const grant = useQuery(api.sessions.browserAccess,
-    session ? { sessionId: session._id } : 'skip')
+  const grant = useQuery(
+    api.sessions.browserAccess,
+    session ? { sessionId: session._id } : 'skip',
+  )
 
   return (
-    <ChatSidebar side='right'>
+    <ChatSidebar side='right' collapsedWidth={0}>
+      <FloatingAgentsStrip />
       <RightSidebarPanel
         resize={{
           initial: getSidebarState(account, 'right').width ?? defaultWidth,
@@ -220,76 +233,131 @@ const RightSidebar = memo(function RightSidebar() {
         session={<SessionPanel />}
         key={grant ? grant.sessionId + grant.userId + grant.access : 'session'}
         grant={grant ?? undefined}
-        collapsed={<RightSidebarRail />}
-        headerActions={<RightSidebarActions side='bottom' />}
       />
     </ChatSidebar>
   )
-})
-
-function RightSidebarActions({ side }: { side: 'left' | 'bottom' }) {
-  const { isOpen, isMobile, close } = useSidebar()
-  const { available: canSearch } = useChatSearch()
-  const active = side === 'bottom' ? isOpen : !isOpen
-
-  return (
-    <Tooltip.Provider delay={200}>
-      {canSearch && (
-        <QuickTooltip text='Search (Ctrl+Shift+F)' side={side}>
-          <SearchHistoryButton
-            collapsed
-            onClick={() => {
-              if (isMobile) close()
-            }}
-          />
-        </QuickTooltip>
-      )}
-      <NotificationInboxButton side={side} active={active} />
-    </Tooltip.Provider>
-  )
 }
 
-function RightSidebarRail() {
+const AGENTS_STRIP_GAP = 16
+
+function FloatingAgentsStrip() {
+  const { isOpen, isMobile } = useSidebar()
+  const linked = useLinkedAgents()
+  if (isMobile || isOpen || !linked.length) return null
+  return <FloatingAgentsStripContent />
+}
+
+/** Keeps the floating agents strip clear of the right window edge and reports its bottom inset to the message rail. */
+function FloatingAgentsStripContent() {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    const chatArea = el?.closest<HTMLElement>('[data-slot="chat-area"]')
+    if (!el || !chatArea) return
+
+    const update = () => {
+      const height = el.getBoundingClientRect().height
+      if (height <= 0) {
+        chatArea.style.removeProperty('--chat-agents-strip-bottom')
+        return
+      }
+      chatArea.style.setProperty(
+        '--chat-agents-strip-bottom',
+        `${Math.ceil(el.offsetTop + height + AGENTS_STRIP_GAP)}px`,
+      )
+    }
+
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      chatArea.style.removeProperty('--chat-agents-strip-bottom')
+    }
+  }, [])
+
   return (
-    <>
-      <Sidebar.Header className='items-center'>
-        <QuickTooltip text='Expand' side='left'>
-          <Sidebar.Toggle className='text-muted-foreground' />
-        </QuickTooltip>
-      </Sidebar.Header>
-      <Sidebar.Content className='items-center'>
+    <div className='pointer-events-none sticky top-0 z-20 h-0 w-0 shrink-0'>
+      <div
+        ref={ref}
+        data-slot='agents-strip'
+        className='no-scrollbar pointer-events-auto absolute top-[calc(var(--bar-height,4.25rem)+0.5rem-var(--spacing)*1.5)] right-[calc(var(--spacing)*2.5+8px-var(--spacing)*1.5)] flex max-h-[min(14rem,35dvh)] flex-col items-center overflow-y-auto p-1.5'
+      >
         <AgentsStrip />
-      </Sidebar.Content>
-      <Sidebar.Footer className='items-center'>
-        <RightSidebarActions side='left' />
-      </Sidebar.Footer>
-    </>
+      </div>
+    </div>
   )
 }
 
-function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
-  const { open, isOpen, isMobile } = useSidebar()
+type NavigationToggleProps = {
+  side: SidebarSide
+  expandable?: boolean
+}
+
+function SidebarNavigation({
+  side,
+  expandable = true,
+}: NavigationToggleProps) {
+  const { isMobile, isOpen, isDocked, collapsedWidth } = useSidebar()
+  if (isMobile) {
+    return isOpen ? null : <NavigationToggle side={side} expandable={expandable} />
+  }
+
+  return (
+    <div
+      data-slot='sidebar-controls'
+      data-side={side}
+      data-expanded={isDocked ? 'true' : 'false'}
+      style={{
+        '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
+      } as React.CSSProperties}
+      className='sticky top-0 z-45 h-0 w-0 shrink-0'
+    >
+      <NavigationToggle side={side} expandable={expandable} />
+    </div>
+  )
+}
+
+function NavigationToggle({
+  side,
+  expandable = true,
+}: NavigationToggleProps) {
+  const { toggle, close, isOpen, isMobile, hoverTriggerHandlers } = useSidebar()
   const { open: openSearch, available: canSearch } = useChatSearch()
   const containerRef = useRef<HTMLDivElement>(null)
 
-  if (!isMobile || isOpen) return null
+  const sessionsLabel = isOpen ? 'Close sessions' : 'Open sessions'
+  const detailsLabel = isOpen ? 'Close session details' : 'Open session details'
 
   const Container = desktopPlatform ? 'div' : Pill
+  const navButtonClass = 'text-muted-foreground relative h-10 min-w-15'
+
   return (
     <Container
       ref={containerRef}
       data-slot='mobile-nav-toggle'
       data-side={side}
-      className={cn('fixed top-2 z-50', side === 'left' ? 'left-2' : 'right-2')}
+      className={cn(
+        'top-2 z-45',
+        isMobile ? 'fixed' : 'absolute w-max',
+        side === 'left' ? 'left-2' : 'right-2',
+      )}
     >
       <Tooltip.Provider delay={200}>
         {side === 'right' && canSearch && (
           <QuickTooltip text='Search (Ctrl+Shift+F)' side='bottom'>
             <BouncyButton
-              onClick={openSearch}
+              aria-label='Search'
+              onClick={() => {
+                if (isMobile && isOpen) {
+                  close()
+                }
+                openSearch()
+              }}
               variant='ghost'
               size='icon'
-              className='relative h-10 min-w-15'
+              className={navButtonClass}
             >
               <SearchIcon />
             </BouncyButton>
@@ -302,17 +370,21 @@ function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
             className='h-10 min-w-15'
           />
         )}
-        <QuickTooltip text='Expand' side='bottom'>
-          <BouncyButton
-            aria-label={side === 'left' ? 'Open sessions' : 'Open session details'}
-            onClick={open}
-            variant='ghost'
-            size='icon'
-            className='relative h-10 min-w-15'
-          >
-            {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
-          </BouncyButton>
-        </QuickTooltip>
+        {expandable && (
+          <QuickTooltip text={isOpen ? 'Collapse' : 'Expand'} side='bottom'>
+            <BouncyButton
+              aria-label={side === 'left' ? sessionsLabel : detailsLabel}
+              aria-expanded={isOpen}
+              onClick={toggle}
+              variant='ghost'
+              size='icon'
+              className={navButtonClass}
+              {...hoverTriggerHandlers}
+            >
+              {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
+            </BouncyButton>
+          </QuickTooltip>
+        )}
       </Tooltip.Provider>
     </Container>
   )

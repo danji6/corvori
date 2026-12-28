@@ -1,30 +1,57 @@
-import { PanelLeftIcon, PanelRightIcon, PinUprightIcon } from '@/components/ui/icons'
+import { PanelLeftIcon, PanelRightIcon } from '@/components/ui/icons'
 import { useBreakpoint } from '@/hooks/breakpoint'
 import { cn } from '@/lib/utils'
-import { motion } from 'motion/react'
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-
 import { SIDEBAR_COLLAPSED_WIDTH } from '@cv/core/desktop'
+import { motion } from 'motion/react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+
 import type { CollapsibleRootProps } from './collapsible'
 import { Collapsible } from './collapsible'
 import { Drawer } from './drawer'
 import { OverlayScrollArea } from './overlay-scroll-area'
 import { RippleButton, type RippleButtonProps } from './ripple-button'
+import { type SidebarHoverPanelHandlers, type SidebarHoverTriggerHandlers, useFloatingShrinkLatch, useSidebarHover, useSidebarOverlayDismiss } from './sidebar-hover'
 import { type SidebarResize, useSidebarResize } from './sidebar-resize'
-import { Surface } from './surface'
+import { type ShellBudget, SIDEBAR_MIN_MAIN_WIDTH, SIDEBAR_MOBILE_BREAKPOINT, SidebarShellProvider, spacingToPx, useSidebarShell } from './sidebar-shell'
 
 type SidebarContextValue = {
   side: 'left' | 'right'
   isMobile: boolean
+  /** Permanently expanded (docked on desktop, overlay when tight, or drawer on mobile). */
   isOpen: boolean
+  /** Expanded and docked in layout flow, pushing `<main>` aside. */
+  isDocked: boolean
+  /** Expanded on desktop as a pinned floating overlay when `<main>` cannot spare docked space. */
+  isOverlay: boolean
+  /** Temporarily expanded on desktop toggle hover without shifting layout. */
+  isFloating: boolean
+  /** Visually expanded, either permanently or floating on hover. */
+  isExpanded: boolean
   width: number
   collapsedWidth: number
+  budget?: ShellBudget
   toggle: () => void
-  pinned: boolean
-  togglePinned: () => void
   open: () => void
-  close: (ignorePin?: boolean) => void
-  rootRef: React.RefObject<HTMLDivElement | null>
+  close: () => void
+  /** Closes transient states (mobile drawer, overlay, or floating hover), leaving docked sidebars open. */
+  dismiss: () => void
+  surfaceRef: React.RefObject<HTMLDivElement | null>
+  hoverTriggerHandlers: SidebarHoverTriggerHandlers
+  panelHoverHandlers: SidebarHoverPanelHandlers
+  latchFloatingShrink: () => void
+  finishFloatingShrink: () => void
+}
+
+type SurfaceMode = 'docked' | 'floating'
+
+type SidebarPanelContextValue = {
+  dragging: boolean
+  animateWidth: boolean
+  onWidthTransitionEnd: (event: React.TransitionEvent) => void
+  handle: React.ReactNode
+  surfaceMode: SurfaceMode
+  dockingFromFloat: boolean
+  surfaceClassName?: string
 }
 
 type SidebarShellProps = React.ComponentProps<'div'>
@@ -34,11 +61,9 @@ type SidebarRootProps = {
   side?: 'left' | 'right'
   width?: number
   collapsedWidth?: number
-  pinned?: boolean
-  defaultPinned?: boolean
-  onPinnedChange?: (pinned: boolean) => void
   defaultCollapsed?: boolean
   onCollapsedChange?: (collapsed: boolean) => void
+  hoverExpand?: boolean
 }
 
 type SidebarPanelProps = {
@@ -48,27 +73,29 @@ type SidebarPanelProps = {
 }
 
 const SidebarContext = createContext<SidebarContextValue | null>(null)
+const SidebarPanelContext = createContext<SidebarPanelContextValue | null>(null)
 
-type ShellRef = React.RefObject<HTMLDivElement | null>
+const FLOATING_OFFSET_PX = 12
+const WIDTH_TRANSITION_TIMEOUT_MS = 240
+const DEFAULT_FLOATING_RESERVED_PX = 24
 
-const SidebarShellContext = createContext<ShellRef | null>(null)
-
-type SidebarLayer = 'collapsed' | 'expanded'
-
-const SidebarLayerContext = createContext<SidebarLayer | null>(null)
-
-const STATE_LAYER_TRANSITION = {
-  duration: 0,
-  ease: 'easeInOut',
+const FLOATING_ENTER_TRANSITION = {
+  duration: 0.18,
+  ease: [0.2, 0, 0, 1],
 } as const
 
-const STATE_LAYER_EXIT_TRANSITION = {
+const FLOATING_EXIT_TRANSITION = {
+  duration: 0.15,
+  ease: [0.4, 0, 1, 1],
+} as const
+
+const DOCKED_TRANSITION = {
   duration: 0.2,
   ease: 'easeInOut',
 } as const
 
-const COLLAPSED_ENTER_TRANSITION = {
-  duration: 0,
+const COLLAPSED_TRANSITION = {
+  duration: 0.15,
   ease: 'easeInOut',
 } as const
 
@@ -82,33 +109,18 @@ function useOptionalSidebar() {
   return useContext(SidebarContext)
 }
 
-function useLayerActive() {
-  const { isOpen } = useSidebar()
-  const layer = useContext(SidebarLayerContext)
-  if (!layer) return true
-  return layer === 'expanded' ? isOpen : !isOpen
-}
-
 /**
  * Compose example:
  *
  *   <Sidebar side="left" width={64}>
  *     <Sidebar.Panel>
  *       <Sidebar.Collapsed>
- *         <Sidebar.Header className="items-center">
- *           <Sidebar.Toggle />
- *         </Sidebar.Header>
- *         <Sidebar.Content className="items-center">
- *            ...
- *         </Sidebar.Content>
- *         <Sidebar.Footer className="items-center">
- *            ...
- *         </Sidebar.Footer>
+ *         <Sidebar.Header className="items-center">...</Sidebar.Header>
+ *         <Sidebar.Content className="items-center">...</Sidebar.Content>
+ *         <Sidebar.Footer className="items-center">...</Sidebar.Footer>
  *       </Sidebar.Collapsed>
  *       <Sidebar.Expanded>
- *         <Sidebar.Header>
- *           <Sidebar.Toggle />
- *         </Sidebar.Header>
+ *         <Sidebar.Header>...</Sidebar.Header>
  *         <Sidebar.Content>
  *           <Sidebar.Section>...</Sidebar.Section>
  *         </Sidebar.Content>
@@ -123,62 +135,118 @@ function SidebarShell({ className, children, ...props }: SidebarShellProps) {
   const shellRef = useRef<HTMLDivElement>(null)
 
   return (
-    <SidebarShellContext.Provider value={shellRef}>
+    <SidebarShellProvider shellRef={shellRef}>
       <div ref={shellRef} className={cn('flex flex-row', className)} {...props}>
         {children}
       </div>
-    </SidebarShellContext.Provider>
+    </SidebarShellProvider>
   )
 }
 
 function SidebarRoot({
   side = 'left',
-  pinned,
-  defaultPinned = false,
-  onPinnedChange,
   defaultCollapsed = true,
   onCollapsedChange,
+  hoverExpand = true,
   width = 64,
   collapsedWidth = SIDEBAR_COLLAPSED_WIDTH,
   children,
 }: SidebarRootProps) {
-  const isMobile = useBreakpoint('lg')
-  const [isOpen, setIsOpen] = useState(!defaultCollapsed)
-  const [internalPinned, setInternalPinned] = useState(defaultPinned)
-  const localRef = useRef<HTMLDivElement>(null)
-  const rootRef = useContext(SidebarShellContext) ?? localRef
+  const isMobile = useBreakpoint(SIDEBAR_MOBILE_BREAKPOINT)
+  const shell = useSidebarShell()
+  const minExpandedPx = spacingToPx(width)
+  const collapsedPx = spacingToPx(collapsedWidth)
+  const budget = shell?.getBudget(side, minExpandedPx)
+  const canDock = !isMobile && (budget?.canDock ?? true)
+  const [initiallySuppressed] = useState(
+    () => Boolean(shell && !defaultCollapsed && !canDock),
+  )
+  const [isOpen, setIsOpen] = useState(!defaultCollapsed && !initiallySuppressed)
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  const hover = useSidebarHover({
+    enabled: !isMobile && hoverExpand,
+    isOpen,
+    surfaceRef,
+  })
 
-  const isPinned = !isMobile && (pinned !== undefined ? pinned : internalPinned)
-
-  const togglePinned = useCallback(() => {
-    const next = !isPinned
-    if (pinned === undefined) {
-      setInternalPinned(next)
-    }
-    onPinnedChange?.(next)
-  }, [isPinned, pinned, onPinnedChange])
+  const isDocked = !isMobile && isOpen && canDock
+  const isOverlay = !isMobile && isOpen && !canDock
+  const { cancel: cancelHover, dismiss: dismissHover } = hover
+  const register = shell?.register
+  const unregister = shell?.unregister
+  const notifyOpen = shell?.notifyOpen
+  const notifyClose = shell?.notifyClose
 
   const open = useCallback(() => {
+    cancelHover()
     setIsOpen(true)
     onCollapsedChange?.(false)
-  }, [onCollapsedChange])
+    notifyOpen?.(side)
+  }, [cancelHover, onCollapsedChange, notifyOpen, side])
 
-  const close = useCallback(
-    (ignorePin?: boolean) => {
-      if (!ignorePin && isPinned) return
+  const close = useCallback(() => {
+    cancelHover(true)
+    setIsOpen(false)
+    onCollapsedChange?.(true)
+    notifyClose?.(side)
+  }, [cancelHover, onCollapsedChange, notifyClose, side])
+
+  const collapseFromShell = useCallback(
+    (persist: boolean) => {
+      cancelHover(false)
       setIsOpen(false)
-      onCollapsedChange?.(true)
+      if (persist) onCollapsedChange?.(true)
     },
-    [isPinned, onCollapsedChange],
+    [cancelHover, onCollapsedChange],
   )
 
+  const restoreFromShell = useCallback(() => {
+    cancelHover(false)
+    setIsOpen(true)
+  }, [cancelHover])
+
   const toggle = useCallback(() => {
-    setIsOpen((prev) => {
-      const next = !prev
-      onCollapsedChange?.(!next)
-      return next
+    if (isOpen) close()
+    else open()
+  }, [isOpen, close, open])
+
+  const dismiss = useCallback(() => {
+    if (isMobile || isOverlay) close()
+    else dismissHover()
+  }, [isMobile, isOverlay, close, dismissHover])
+
+  useSidebarOverlayDismiss({
+    active: isOverlay,
+    surfaceRef,
+    onDismiss: close,
+  })
+
+  useLayoutEffect(() => {
+    if (!register) return
+    register(side, {
+      open: isOpen,
+      minExpandedPx,
+      collapsedPx,
+      openedAt: 0,
+      initiallySuppressed,
+      collapse: collapseFromShell,
+      restore: restoreFromShell,
     })
-  }, [onCollapsedChange])
+  }, [
+    register,
+    side,
+    isOpen,
+    minExpandedPx,
+    collapsedPx,
+    initiallySuppressed,
+    collapseFromShell,
+    restoreFromShell,
+  ])
+
+  useLayoutEffect(() => {
+    if (!unregister) return
+    return () => unregister(side)
+  }, [unregister, side])
 
   return (
     <SidebarContext.Provider
@@ -186,14 +254,22 @@ function SidebarRoot({
         side,
         isMobile,
         isOpen,
+        isDocked,
+        isOverlay,
+        isFloating: hover.isFloating,
+        isExpanded: isOpen || hover.isFloating,
         width,
         collapsedWidth,
-        pinned: isPinned,
-        togglePinned,
+        budget,
         toggle,
         open,
         close,
-        rootRef,
+        dismiss,
+        surfaceRef,
+        hoverTriggerHandlers: hover.triggerHandlers,
+        panelHoverHandlers: hover.panelHandlers,
+        latchFloatingShrink: hover.latchShrink,
+        finishFloatingShrink: hover.finishShrink,
       }}
     >
       {children}
@@ -205,92 +281,170 @@ function getSidebarStyle(
   width: number,
   collapsedWidth: number,
   pixels?: number,
+  reservedPx?: number,
 ): React.CSSProperties {
+  const maxWidth = `100vw - ${reservedPx ?? SIDEBAR_MIN_MAIN_WIDTH}px`
   return {
     '--sidebar-width': pixels
-      ? `clamp(320px, ${pixels}px, 100vw - 560px)`
+      ? `clamp(320px, ${pixels}px, ${maxWidth})`
       : `calc(var(--spacing) * ${width})`,
     '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
-    '--sidebar-inset': 'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
+    '--sidebar-inset': collapsedWidth > 0
+      ? 'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)'
+      : 'calc(var(--spacing) * 2)',
   } as React.CSSProperties
 }
 
-function SidebarPanelInner({
-  children,
-  dragging,
-}: {
-  children: React.ReactNode
-  dragging?: boolean
-}) {
-  return (
-    <div
-      className={cn(
-        'relative flex h-full w-(--sidebar-width) max-w-full shrink-0 flex-col transition-[width] duration-200 ease-in-out',
-        dragging && 'transition-none',
-      )}
-    >
-      {children}
-    </div>
-  )
+/** Enables a width transition only for deliberate open/close or tab-width changes, not window resizes. */
+function useWidthTransition(key: string, disabled: boolean) {
+  const [state, setState] = useState({ key, animating: false })
+
+  if (disabled && state.animating) {
+    setState({ key, animating: false })
+  } else if (state.key !== key) {
+    setState({ key, animating: !disabled })
+  }
+
+  useEffect(() => {
+    if (!state.animating) return
+    const timer = setTimeout(() => {
+      setState((current) =>
+        current.animating ? { ...current, animating: false } : current
+      )
+    }, WIDTH_TRANSITION_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [state.animating, state.key])
+
+  const onTransitionEnd = useCallback((event: React.TransitionEvent) => {
+    if (event.target !== event.currentTarget || event.propertyName !== 'width') {
+      return
+    }
+    setState((current) => current.animating ? { ...current, animating: false } : current)
+  }, [])
+
+  return { animating: state.animating && !disabled, onTransitionEnd }
+}
+
+function useSurfaceState(
+  isDocked: boolean,
+  isFloatingOrOverlay: boolean,
+  isExpanded: boolean,
+) {
+  const [state, setState] = useState<{
+    mode: SurfaceMode
+    dockingFromFloat: boolean
+    wasExpanded: boolean
+    wasFloating: boolean
+  }>({
+    mode: isDocked ? 'docked' : 'floating',
+    dockingFromFloat: false,
+    wasExpanded: isExpanded,
+    wasFloating: isFloatingOrOverlay,
+  })
+
+  if (state.wasExpanded !== isExpanded || state.wasFloating !== isFloatingOrOverlay) {
+    setState({
+      mode: isDocked ? 'docked' : isFloatingOrOverlay ? 'floating' : state.mode,
+      dockingFromFloat: isDocked && state.wasFloating,
+      wasExpanded: isExpanded,
+      wasFloating: isFloatingOrOverlay,
+    })
+  }
+
+  return state
 }
 
 function SidebarPanelDesktop({
-  isOpen,
   resize,
   children,
   className,
-}: SidebarPanelProps & { isOpen: boolean }) {
-  const { side, close, rootRef, pinned, width, collapsedWidth } = useSidebar()
-  const sidebarRef = useRef<HTMLDivElement>(null)
-  const { pixels, dragging, handle } = useSidebarResize(side, sidebarRef, resize)
+}: SidebarPanelProps) {
+  const {
+    side,
+    isOpen,
+    isDocked,
+    isOverlay,
+    isFloating,
+    isExpanded,
+    width,
+    collapsedWidth,
+    budget,
+    surfaceRef,
+    latchFloatingShrink,
+    finishFloatingShrink,
+  } = useSidebar()
+  const floatingOrOverlay = isFloating || isOverlay
+  const surfaceState = useSurfaceState(isDocked, floatingOrOverlay, isExpanded)
+  const isFloatingSurface = surfaceState.mode === 'floating'
+  const reservedPx = isFloatingSurface
+    ? (budget?.floatingReservedPx ?? DEFAULT_FLOATING_RESERVED_PX)
+    : (budget?.dockedReservedPx ?? SIDEBAR_MIN_MAIN_WIDTH)
+  const maxResizePx = isFloatingSurface
+    ? (budget?.maxFloatingPx
+      ?? Math.max(320, window.innerWidth - DEFAULT_FLOATING_RESERVED_PX))
+    : budget?.maxExpandedPx
+  const { pixels, dragging, handle } = useSidebarResize(
+    side,
+    surfaceRef,
+    resize,
+    maxResizePx,
+  )
+  const widthTransition = useWidthTransition(
+    `${isDocked}:${Boolean(resize)}:${reservedPx}`,
+    dragging,
+  )
+  const defaultWidthPx = spacingToPx(width)
+  const desiredWidthPx = resize
+    ? Math.max(defaultWidthPx, pixels ?? defaultWidthPx)
+    : defaultWidthPx
 
-  useEffect(() => {
-    if (!isOpen || pinned) return
-
-    const listener = (event: MouseEvent | TouchEvent) => {
-      const sidebar = sidebarRef.current
-      const root = rootRef.current
-      const target = event.target as Node
-
-      if (!sidebar || !root) return
-      if (sidebar.contains(target)) return
-
-      // Don't close if clicking on another sidebar
-      if ((target as HTMLElement).closest?.('[data-slot="sidebar-panel"]')) {
-        return
-      }
-
-      if (root.contains(target)) close()
-    }
-
-    document.addEventListener('mousedown', listener)
-    document.addEventListener('touchstart', listener)
-
-    return () => {
-      document.removeEventListener('mousedown', listener)
-      document.removeEventListener('touchstart', listener)
-    }
-  }, [isOpen, close, rootRef, pinned])
+  useFloatingShrinkLatch({
+    active: isFloating && !dragging,
+    desiredWidthPx,
+    animatingWidth: widthTransition.animating,
+    latchShrink: latchFloatingShrink,
+    finishShrink: finishFloatingShrink,
+  })
 
   return (
-    <Surface
-      ref={sidebarRef}
+    <div
       data-slot='sidebar-panel'
       data-side={side}
       data-collapsed={!isOpen}
+      data-docked={isDocked ? '' : undefined}
+      data-overlay={isOverlay ? '' : undefined}
+      data-floating={isFloating ? '' : undefined}
+      data-surface-mode={surfaceState.mode}
+      data-expanded={isExpanded ? '' : undefined}
       data-resizing={dragging ? '' : undefined}
-      style={getSidebarStyle(width, collapsedWidth, resize ? pixels : undefined)}
+      onTransitionEnd={widthTransition.onTransitionEnd}
+      style={getSidebarStyle(
+        width,
+        collapsedWidth,
+        resize ? pixels : undefined,
+        reservedPx,
+      )}
       className={cn(
-        'group/sidebar sticky top-0 flex h-dvh shrink-0 flex-col self-start overflow-clip rounded-none border-0 px-0 py-0 transition-[width,background-color] duration-200 ease-in-out',
-        dragging && 'transition-none',
-        isOpen && (side === 'left' ? 'border-r' : 'border-l'),
-        !isOpen ? 'w-(--sidebar-collapsed-width) bg-transparent' : 'w-(--sidebar-width)',
-        className,
+        'group/sidebar sticky top-0 h-dvh shrink-0 self-start',
+        widthTransition.animating && 'transition-[width] duration-200 ease-in-out',
+        isDocked ? 'w-(--sidebar-width)' : 'w-(--sidebar-collapsed-width)',
+        floatingOrOverlay ? 'z-42' : 'z-31',
       )}
     >
-      <SidebarPanelInner dragging={dragging}>{children}</SidebarPanelInner>
-      {isOpen && handle}
-    </Surface>
+      <SidebarPanelContext.Provider
+        value={{
+          dragging,
+          animateWidth: widthTransition.animating,
+          onWidthTransitionEnd: widthTransition.onTransitionEnd,
+          handle,
+          surfaceMode: surfaceState.mode,
+          dockingFromFloat: surfaceState.dockingFromFloat,
+          surfaceClassName: className,
+        }}
+      >
+        {children}
+      </SidebarPanelContext.Provider>
+    </div>
   )
 }
 
@@ -323,7 +477,7 @@ function SidebarPanelMobile({
           className,
         )}
       >
-        <SidebarPanelInner>{children}</SidebarPanelInner>
+        {children}
       </Drawer.Content>
     </Drawer.Root>
   )
@@ -341,36 +495,90 @@ function SidebarPanel({ children, className, resize }: SidebarPanelProps) {
   }
 
   return (
-    <SidebarPanelDesktop resize={resize} isOpen={isOpen} className={className}>
+    <SidebarPanelDesktop resize={resize} className={className}>
       {children}
     </SidebarPanelDesktop>
   )
 }
 
 function SidebarExpanded({ children, className }: React.ComponentProps<'div'>) {
-  const { isOpen, isMobile } = useSidebar()
+  const {
+    side,
+    isExpanded,
+    isMobile,
+    surfaceRef,
+    panelHoverHandlers,
+  } = useSidebar()
+  const panel = useContext(SidebarPanelContext)
+
+  if (isMobile) {
+    return (
+      <div
+        data-slot='sidebar-expanded'
+        className={cn('flex h-full w-full flex-col overflow-clip', className)}
+      >
+        {children}
+      </div>
+    )
+  }
+
+  const isFloatingSurface = panel?.surfaceMode === 'floating'
+  const docking = Boolean(panel?.dockingFromFloat && !panel.dragging)
+  const animateFloatingWidth = Boolean(
+    isFloatingSurface && !docking && panel?.animateWidth,
+  )
+  const hiddenX = side === 'left' ? -FLOATING_OFFSET_PX : FLOATING_OFFSET_PX
+  const animateX = isFloatingSurface && !isExpanded ? hiddenX : 0
+  const transition = isFloatingSurface
+    ? isExpanded ? FLOATING_ENTER_TRANSITION : FLOATING_EXIT_TRANSITION
+    : DOCKED_TRANSITION
 
   return (
     <motion.div
-      data-slot='sidebar-expanded'
-      inert={!isOpen}
+      ref={surfaceRef}
+      data-slot='sidebar-surface'
+      inert={!isExpanded}
       initial={false}
       animate={{
-        opacity: isOpen ? 1 : 0,
-        visibility: isOpen ? 'visible' : 'hidden',
+        opacity: isExpanded ? 1 : 0,
+        x: animateX,
+        visibility: isExpanded ? 'visible' : 'hidden',
       }}
-      transition={isOpen ? STATE_LAYER_TRANSITION : STATE_LAYER_EXIT_TRANSITION}
+      transition={transition}
+      onTransitionEnd={animateFloatingWidth
+        ? panel?.onWidthTransitionEnd
+        : undefined}
       className={cn(
-        'flex flex-col overflow-clip',
-        isMobile
-          ? 'h-full w-full'
-          : 'absolute inset-y-0 left-0 w-(--sidebar-width) transition-[width] duration-200 ease-in-out group-data-resizing/sidebar:transition-none',
-        className,
+        'bg-m3-surface-container-low absolute z-10 flex flex-col overflow-clip',
+        side === 'left' ? 'items-start' : 'items-end',
+        !isExpanded && 'pointer-events-none',
+        docking && 'transition-[inset,border-radius,box-shadow] duration-200 ease-in-out',
+        animateFloatingWidth && 'transition-[width] duration-200 ease-in-out',
+        isFloatingSurface
+          ? cn(
+            'top-(--sidebar-floating-top,0.5rem) bottom-2 w-(--sidebar-width) rounded-2xl border shadow-xl',
+            side === 'left' ? 'left-2' : 'right-2',
+          )
+          : cn(
+            'inset-y-0 rounded-none border-0',
+            panel?.dockingFromFloat ? 'w-(--sidebar-width)' : 'w-full',
+            side === 'left' ? 'left-0 border-r' : 'right-0 border-l',
+          ),
+        panel?.surfaceClassName,
       )}
+      {...panelHoverHandlers}
     >
-      <SidebarLayerContext.Provider value='expanded'>
+      <div
+        data-slot='sidebar-expanded'
+        className={cn(
+          'relative flex h-full w-(--sidebar-width) max-w-full shrink-0 flex-col overflow-clip',
+          docking && 'transition-[padding-top] duration-200 ease-in-out',
+          className,
+        )}
+      >
         {children}
-      </SidebarLayerContext.Provider>
+      </div>
+      {isExpanded && panel?.handle}
     </motion.div>
   )
 }
@@ -379,28 +587,27 @@ function SidebarCollapsed({
   children,
   className,
 }: React.ComponentProps<'div'>) {
-  const { isOpen, isMobile } = useSidebar()
+  const { isExpanded, isMobile, side } = useSidebar()
 
   if (isMobile) return null
 
   return (
     <motion.div
       data-slot='sidebar-collapsed'
-      inert={isOpen}
+      inert={isExpanded}
       initial={false}
       animate={{
-        opacity: isOpen ? 0 : 1,
-        visibility: isOpen ? 'hidden' : 'visible',
+        opacity: isExpanded ? 0 : 1,
+        visibility: isExpanded ? 'hidden' : 'visible',
       }}
-      transition={isOpen ? STATE_LAYER_EXIT_TRANSITION : COLLAPSED_ENTER_TRANSITION}
+      transition={COLLAPSED_TRANSITION}
       className={cn(
-        'absolute inset-y-0 left-0 flex w-(--sidebar-collapsed-width) flex-col overflow-clip',
+        'absolute inset-y-0 z-0 flex w-(--sidebar-collapsed-width) flex-col overflow-clip',
+        side === 'right' ? 'right-0' : 'left-0',
         className,
       )}
     >
-      <SidebarLayerContext.Provider value='collapsed'>
-        {children}
-      </SidebarLayerContext.Provider>
+      {children}
     </motion.div>
   )
 }
@@ -428,7 +635,7 @@ function SidebarLabel({ children, className }: React.ComponentProps<'div'>) {
   return (
     <Sidebar.Item
       data-slot='sidebar-label'
-      className={cn('font-bold lg:px-4', className)}
+      className={cn('font-bold md:px-4', className)}
     >
       {children}
     </Sidebar.Item>
@@ -443,89 +650,25 @@ function SidebarToggle({
   variant = 'stealth',
   size = 'icon',
   className,
-  children,
   ...props
 }: SidebarToggleProps) {
-  const { toggle, isMobile, side, pinned, togglePinned, isOpen } = useSidebar()
-  const layer = useContext(SidebarLayerContext)
-  // Keep each layer's geometry stable while it fades out
-  const isExpanded = layer ? layer === 'expanded' : isOpen
+  const { toggle, isMobile, side, isOpen, hoverTriggerHandlers } = useSidebar()
 
-  if (isMobile) {
-    if (!children) return null
-    return (
-      <Sidebar.Item {...props} data-slot='sidebar-toggle'>
-        <div
-          className={cn(
-            'mb-1 flex items-center gap-1',
-            side === 'right' && 'justify-end',
-          )}
-        >
-          {children}
-        </div>
-      </Sidebar.Item>
-    )
-  }
-
-  const toggleButton = (
-    <RippleButton
-      onClick={toggle}
-      aria-label={side === 'left' ? 'Toggle sessions' : 'Toggle session details'}
-      aria-expanded={isOpen}
-      variant={variant}
-      size={size}
-      className={className}
-    >
-      {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
-    </RippleButton>
-  )
-
-  if (!isExpanded) {
-    return (
-      <Sidebar.Item {...props} data-slot='sidebar-toggle' className='w-auto'>
-        {toggleButton}
-      </Sidebar.Item>
-    )
-  }
-
-  const pinButton = (
-    <RippleButton
-      onClick={togglePinned}
-      aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar'}
-      variant='stealth'
-      size='icon'
-      className={cn(
-        'size-9 opacity-50 hover:opacity-100',
-        pinned && 'text-primary opacity-100',
-      )}
-    >
-      <PinUprightIcon
-        className={cn(
-          'transition-transform',
-          pinned && (side === 'left' ? 'rotate-45' : '-rotate-45'),
-        )}
-      />
-    </RippleButton>
-  )
+  if (isMobile) return null
 
   return (
-    <Sidebar.Item {...props} data-slot='sidebar-toggle'>
-      <div
-        className={cn(
-          'mb-1 flex items-center justify-between',
-          side === 'right' && 'flex-row-reverse',
-        )}
+    <Sidebar.Item {...props} data-slot='sidebar-toggle' className='w-auto'>
+      <RippleButton
+        onClick={toggle}
+        aria-label={side === 'left' ? 'Toggle sessions' : 'Toggle session details'}
+        aria-expanded={isOpen}
+        variant={variant}
+        size={size}
+        className={className}
+        {...hoverTriggerHandlers}
       >
-        {children
-          ? (
-            <div className='flex items-center gap-1'>
-              {children}
-              {pinButton}
-            </div>
-          )
-          : pinButton}
-        {toggleButton}
-      </div>
+        {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
+      </RippleButton>
     </Sidebar.Item>
   )
 }
@@ -557,13 +700,9 @@ function SidebarSection({
 }
 
 function SidebarHeader({ children, className }: React.ComponentProps<'div'>) {
-  const active = useLayerActive()
-
   return (
     <div
       data-slot='sidebar-header'
-      inert={!active}
-      style={{ opacity: active ? undefined : 0 }}
       className={cn('flex w-full flex-col gap-2 px-(--sidebar-inset,0.5rem)', className)}
     >
       {children}
@@ -604,13 +743,9 @@ function SidebarContent({
 }
 
 function SidebarFooter({ children, className }: React.ComponentProps<'div'>) {
-  const active = useLayerActive()
-
   return (
     <div
       data-slot='sidebar-footer'
-      inert={!active}
-      style={{ opacity: active ? undefined : 0 }}
       className={cn(
         'mt-auto flex w-full flex-col gap-2 px-(--sidebar-inset,0.5rem) pb-(--sidebar-inset,0.5rem)',
         className,

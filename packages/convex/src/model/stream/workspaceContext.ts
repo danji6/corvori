@@ -62,7 +62,7 @@ export function buildWorkspaceNoteContent(
     lines.push(`- Use \`session://tasks/${taskDirectory}/\` for your task files.`)
   }
 
-  if (project) lines.push(...linkedSources(project))
+  if (project) lines.push('', ...linkedSources(project))
   return lines.join('\n')
 }
 

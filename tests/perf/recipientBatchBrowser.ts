@@ -45,7 +45,7 @@ export async function verifyNotificationNavigation(
         localStorage.setItem(
           storageKey,
           JSON.stringify({
-            sidebar: { left: { collapsed: false, pinned: true } },
+            sidebar: { left: { collapsed: false } },
           }),
         )
       }, `${APP_ID}-ui-settings:${recipient.userId}`)
@@ -53,10 +53,10 @@ export async function verifyNotificationNavigation(
       page.on('websocket', (socket) =>
         socket.on('framesent', ({ payload }) => {
           const message = JSON.parse(payload.toString())
-          if (message.type === 'Mutation')
+          if (message.type === 'Mutation') {
             actions.push(message.udfPath + ':' + message.args[0]?.sessionId)
-        }),
-      )
+          }
+        }))
       await page.goto(`${frontend}/?id=${source}`)
       await page.bringToFront()
       const badge = page
@@ -75,9 +75,7 @@ export async function verifyNotificationNavigation(
         assert.equal((await queue('_queueState', { recipientId })).pending, 1)
       } else {
         await expect
-          .poll(() =>
-            actions.includes(`notifications:discardSession:${source}`),
-          )
+          .poll(() => actions.includes(`notifications:discardSession:${source}`))
           .toBe(true)
         await expect(badge).toBeVisible()
         await expect
@@ -114,8 +112,8 @@ export async function verifyNotificationNavigation(
           .poll(async () => {
             toastShown = (await toast.count()) > 0
             return (
-              toastShown ||
-              actions.includes(`notifications:discardSession:${source}`)
+              toastShown
+              || actions.includes(`notifications:discardSession:${source}`)
             )
           })
           .toBe(true)

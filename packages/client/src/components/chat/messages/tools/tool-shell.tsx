@@ -25,6 +25,7 @@ export type ToolShellProps =
     /** Fallback error message rendered in the error block when part.errorText is absent. */
     errorMessage?: string
     autoExpand?: boolean
+    expandOnApproval?: boolean
     noErrorText?: boolean
     dense?: boolean
     className?: string
@@ -42,6 +43,7 @@ export function ToolShell({
   footer,
   collapsible = true,
   autoExpand = false,
+  expandOnApproval = true,
   surface = 'inset',
   noErrorText = false,
   dense = true,
@@ -66,7 +68,7 @@ export function ToolShell({
   const failed = hasToolFailed(part, forceError)
   const open = failed
     ? userOpen === true
-    : isAwaitingApproval || (userOpen ?? autoExpand)
+    : (expandOnApproval && isAwaitingApproval) || (userOpen ?? autoExpand)
   const isOpen = hasBody && open
   const resolvedActions = typeof actions === 'function' ? actions(isOpen) : actions
 

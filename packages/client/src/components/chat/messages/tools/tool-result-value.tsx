@@ -260,7 +260,7 @@ function JsonTable({
 }) {
   return (
     <div className='overflow-x-auto px-0.5'>
-      <table className='w-full text-left text-xs select-text'>
+      <table className='w-full text-left text-xs wrap-break-word select-text'>
         <thead className='text-muted-foreground'>
           <tr>
             {columns.map((key) => (

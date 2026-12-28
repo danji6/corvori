@@ -1,20 +1,41 @@
 .message-navigation-gutter {
+  display: none;
   container: rail-gutter / inline-size;
   width: calc((100% - var(--chat-dock-width, 100%)) / 2);
 }
 
+@media (width >= 48rem) {
+  @container chat-pane (width >= 42rem) {
+    .message-navigation-gutter {
+      display: block;
+    }
+  }
+}
+
 [data-slot='message-navigation'] {
-  --rail-edge: max(20dvh, var(--rail-top));
+  --rail-min-top: max(var(--rail-top), var(--chat-agents-strip-bottom, 0px));
+  --rail-min-bottom: 20dvh;
 
   /* Mirror the dock clearance only when the rail cannot fit beside it. */
   @container rail-gutter (width < 4.25rem) {
-    --rail-edge: max(20dvh, var(--rail-top), var(--rail-bottom));
+    --rail-min-bottom: max(20dvh, var(--rail-bottom));
   }
 
-  /* Let a tall dock push the rail up only when centering leaves under 6rem. */
-  --rail-start: clamp(var(--rail-top), 100dvh - var(--rail-edge) - 6rem, var(--rail-edge));
+  --rail-edge: max(20dvh, var(--rail-min-top), var(--rail-min-bottom));
+
+  /* Keep the rail centered when at least 6rem fits; otherwise release the opposite edge first. */
+  --rail-start: clamp(
+    var(--rail-min-top),
+    100dvh - var(--rail-min-bottom) - 6rem,
+    var(--rail-edge)
+  );
+  --rail-end: clamp(
+    var(--rail-min-bottom),
+    100dvh - var(--rail-start) - 6rem,
+    var(--rail-edge)
+  );
   top: var(--rail-start);
-  height: max(0px, 100dvh - var(--rail-start) - var(--rail-edge));
+  height: max(0px, 100dvh - var(--rail-start) - var(--rail-end));
 }
 
 [data-slot='message-navigation-preview'] {

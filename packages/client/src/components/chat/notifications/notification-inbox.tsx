@@ -34,7 +34,7 @@ export function NotificationInboxButton({
         variant='ghost'
         size='icon'
         aria-label={ariaLabel}
-        className={cn('relative overflow-visible', className)}
+        className={cn('text-muted-foreground relative overflow-visible', className)}
       />
     )
     : (

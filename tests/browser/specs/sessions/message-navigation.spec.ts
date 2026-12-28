@@ -182,6 +182,35 @@ test('message rail holds still until scrolling takes the active line past an edg
   expect(gap).toBeCloseTo(0, 0)
 })
 
+test('message rail hides when the chat pane or viewport is narrow', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1000, height: 720 })
+  await page.goto('/?fixture=notes&id=notes&composer')
+  const rail = page.getByRole('toolbar', { name: 'Jump to message' })
+  const transcript = page.locator('.chat-transcript-column')
+  await expect(rail).toBeVisible()
+
+  // Narrowing the chat pane below 42rem hides the rail and re-centers the transcript.
+  const styleTag = await page.addStyleTag({
+    content: '[data-slot="chat-layout"] { width: 620px; margin-inline: auto; }',
+  })
+  await expect(rail).toBeHidden()
+  const pane = (await page.locator('[data-slot="chat-layout"]').boundingBox())!
+  const column = (await transcript.boundingBox())!
+  const leftGap = column.x - pane.x
+  const rightGap = pane.x + pane.width - (column.x + column.width)
+  expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(2)
+
+  // Mobile viewports below 48rem also keep the rail hidden.
+  await styleTag.evaluate((el) => el.parentNode?.removeChild(el))
+  await page.setViewportSize({ width: 700, height: 720 })
+  await expect(rail).toBeHidden()
+
+  // Widening back above both thresholds restores the rail.
+  await page.setViewportSize({ width: 800, height: 720 })
+  await expect(rail).toBeVisible()
+})
+
 test.describe('touch navigation', () => {
   test.use({ hasTouch: true })
 

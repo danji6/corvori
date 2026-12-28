@@ -64,7 +64,6 @@ export function ChatAlert({ error, onDismiss, ...props }: ChatAlertProps) {
       <AlertMessage
         onDismiss={onDismiss}
         variant={variant}
-        dismissible={false}
         childrenClassName="flex items-center"
         {...props}
       >

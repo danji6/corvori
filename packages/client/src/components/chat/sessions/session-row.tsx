@@ -75,7 +75,7 @@ export const SessionRow = memo(function SessionRow({
   function handleSelect() {
     setSelectedSessionFolder(userId, item?.folderId ?? null)
     navigate(sessionPath(id))
-    sidebar?.close()
+    sidebar?.dismiss()
   }
 
   async function handleDelete() {
@@ -89,7 +89,7 @@ export const SessionRow = memo(function SessionRow({
         sessionId: id as Id<'sessions'>,
       })
       navigate(sessionPath(sessionId))
-      sidebar?.close()
+      sidebar?.dismiss()
     } catch (err) {
       toastError(err, 'Could not duplicate session')
     }

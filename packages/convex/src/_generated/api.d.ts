@@ -273,6 +273,10 @@ import type * as model_session_messagePreviews from "../model/session/messagePre
 import type * as model_session_models from "../model/session/models.js";
 import type * as model_session_personalFolders from "../model/session/personalFolders.js";
 import type * as model_session_presence from "../model/session/presence.js";
+import type * as model_session_searchCandidates from "../model/session/searchCandidates.js";
+import type * as model_session_searchIndex from "../model/session/searchIndex.js";
+import type * as model_session_searchKeys from "../model/session/searchKeys.js";
+import type * as model_session_searchNames from "../model/session/searchNames.js";
 import type * as model_session_sessionAccess from "../model/session/sessionAccess.js";
 import type * as model_session_sessionDuplicate from "../model/session/sessionDuplicate.js";
 import type * as model_session_sessionFiles from "../model/session/sessionFiles.js";
@@ -585,6 +589,7 @@ import type * as validators_sessionArchives from "../validators/sessionArchives.
 import type * as validators_sessionAuthors from "../validators/sessionAuthors.js";
 import type * as validators_sessionFiles from "../validators/sessionFiles.js";
 import type * as validators_sessionModes from "../validators/sessionModes.js";
+import type * as validators_sessionSearch from "../validators/sessionSearch.js";
 import type * as validators_sessions from "../validators/sessions.js";
 import type * as validators_settings from "../validators/settings.js";
 import type * as validators_shell from "../validators/shell.js";
@@ -870,6 +875,10 @@ declare const fullApi: ApiFromModules<{
   "model/session/models": typeof model_session_models;
   "model/session/personalFolders": typeof model_session_personalFolders;
   "model/session/presence": typeof model_session_presence;
+  "model/session/searchCandidates": typeof model_session_searchCandidates;
+  "model/session/searchIndex": typeof model_session_searchIndex;
+  "model/session/searchKeys": typeof model_session_searchKeys;
+  "model/session/searchNames": typeof model_session_searchNames;
   "model/session/sessionAccess": typeof model_session_sessionAccess;
   "model/session/sessionDuplicate": typeof model_session_sessionDuplicate;
   "model/session/sessionFiles": typeof model_session_sessionFiles;
@@ -1182,6 +1191,7 @@ declare const fullApi: ApiFromModules<{
   "validators/sessionAuthors": typeof validators_sessionAuthors;
   "validators/sessionFiles": typeof validators_sessionFiles;
   "validators/sessionModes": typeof validators_sessionModes;
+  "validators/sessionSearch": typeof validators_sessionSearch;
   "validators/sessions": typeof validators_sessions;
   "validators/settings": typeof validators_settings;
   "validators/shell": typeof validators_shell;

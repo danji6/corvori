@@ -149,6 +149,7 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+const retryAt = params.has('retrying') ? Date.now() + 60_000 : undefined
 
 function rewordSelection() {
   return params.has('shortReword') ? 'Change this. '.repeat(32).trimEnd() : 'Change this.'
@@ -1577,6 +1578,16 @@ function query(name: string, args: Record<string, unknown>) {
   if (name === 'promptEvaluations:active') {
     const start = sessionStorage.getItem('fixture-evaluation-started-at')
     return start ? Number(start) : null
+  }
+  if (name === 'chat:getActiveStream' && retryAt !== undefined) {
+    return {
+      _id: 'stream',
+      status: 'retrying',
+      invokedBy: 'owner',
+      retryAt,
+      retryError: 'Too many requests',
+      attempt: 1,
+    }
   }
   const active = continuationActive || bufferedWorkActive || liveThinking
   if (name === 'chat:getActiveStream' && active) {

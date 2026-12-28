@@ -11,17 +11,16 @@ import { BrowserTabBar, nextTabAfterClose, resolveSelectedTab, sidebarPanelId, s
 const emptyIds: readonly string[] = []
 
 type RightSidebarPanelProps = {
-  collapsed: ReactNode
-  headerActions?: ReactNode
+  collapsed?: ReactNode
   session: ReactNode
   grant?: Grant
   resize: SidebarResize
 }
 
 export function RightSidebarPanel(
-  { collapsed, headerActions, session, grant, resize }: RightSidebarPanelProps,
+  { collapsed, session, grant, resize }: RightSidebarPanelProps,
 ) {
-  const { isOpen, open } = useSidebar()
+  const { isExpanded, open } = useSidebar()
   const { state, epoch, image, clearFrame, send } = useBrowser(grant)
   const [intentState, setIntentState] = useState<TabSelectionIntent & { epoch: number }>()
   const [closing, setClosing] = useState<{ epoch: number; ids: string[] }>()
@@ -42,8 +41,8 @@ export function RightSidebarPanel(
   })
 
   useLayoutEffect(() => {
-    if (connected) send({ action: 'visibility', visible: isOpen })
-  }, [connected, send, isOpen])
+    if (connected) send({ action: 'visibility', visible: isExpanded })
+  }, [connected, send, isExpanded])
 
   useEffect(() => {
     if (connected && control) syncColorScheme(colorScheme)
@@ -116,12 +115,12 @@ export function RightSidebarPanel(
   const activeTab = visibleTabs.find(tab => tab.id === selected)
 
   return (
-    <Sidebar.Panel resize={!connected || selected === 'session' ? undefined : resize}>
-      <Sidebar.Collapsed>{collapsed}</Sidebar.Collapsed>
+    <Sidebar.Panel
+      className='[--sidebar-floating-top:var(--bar-height,4.5rem)]'
+      resize={!connected || selected === 'session' ? undefined : resize}
+    >
+      {collapsed && <Sidebar.Collapsed>{collapsed}</Sidebar.Collapsed>}
       <Sidebar.Expanded>
-        <Sidebar.Header>
-          <Sidebar.Toggle>{headerActions}</Sidebar.Toggle>
-        </Sidebar.Header>
         {grant && state
           ? (
             <div className='flex min-h-0 flex-1 flex-col'>
@@ -131,7 +130,7 @@ export function RightSidebarPanel(
                 selected={selected}
                 draft={draft}
                 control={control}
-                isOpen={isOpen}
+                isOpen={isExpanded}
                 onSelect={select}
                 onClose={close}
                 onReorder={(tabId, index) => send({ action: 'reorder', tabId, index })}
@@ -169,7 +168,7 @@ export function RightSidebarPanel(
                   <AddressBar active={control} send={send} />
                 </div>
               )}
-              {activeTab && isOpen && (
+              {activeTab && isExpanded && (
                 <div
                   role='tabpanel'
                   id={sidebarPanelId(idPrefix, activeTab.id)}

@@ -27,8 +27,9 @@ export class RateLimitError extends ChatError {
     public readonly attempt: number,
     public readonly nextRetryDelay: number,
     public readonly retryAt?: number,
+    key?: string,
   ) {
-    super('Rate limited, retrying…')
+    super('Rate limited, retrying…', undefined, key)
     this.name = 'RateLimitError'
   }
 }

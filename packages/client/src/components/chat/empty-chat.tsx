@@ -3,8 +3,8 @@ import { PlusIcon } from '@/components/ui/icons'
 import { useKeyboardInset } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
 import { useIsAdmin, useSettings, useWorkspaceFileIndexByFolder } from '@/hooks/chat'
-import { useDraftSkillIndex } from '@/hooks/chat/composer-skills'
 import { useOwnedAgent, useSelectAgent } from '@/hooks/chat/agent'
+import { useDraftSkillIndex } from '@/hooks/chat/composer-skills'
 import { useModelProviders } from '@/hooks/chat/connections'
 import { NO_SESSION_DRAFT_KEY, type PendingMessage } from '@/lib/chat'
 import type { SessionMode } from '@/lib/chat/modes'
@@ -199,9 +199,9 @@ export function EmptyChat({
       scrollbar
       bottomInset={keyboardInset}
       mainContent={(bottomPadding) => (
-        <ChatScrollArea className='mx-auto w-full flex-1 pt-18 lg:pt-(--bar-height,0px)'>
+        <ChatScrollArea className='mx-auto w-full flex-1 pt-(--bar-height,4.5rem)'>
           <div
-            className='mx-auto flex min-h-full w-full shrink-0 flex-col lg:pt-2'
+            className='mx-auto flex min-h-full w-full shrink-0 flex-col md:pt-2'
             style={{
               width: chatBoxWidth,
               maxWidth: '100%',

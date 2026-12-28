@@ -1,5 +1,5 @@
 import { APP_ID } from '@cv/core/const'
-import { type Locator, type Page, chromium, expect } from '@playwright/test'
+import { chromium, expect, type Locator, type Page } from '@playwright/test'
 
 import type { SessionId } from './clients'
 import { timings } from './report'
@@ -28,25 +28,19 @@ export async function browserScenario(scenario: BrowserScenario) {
       localStorage.setItem(
         storageKey,
         JSON.stringify({
-          sidebar: { left: { collapsed: false, pinned: true } },
+          sidebar: { left: { collapsed: false } },
         }),
       )
     }, `${APP_ID}-ui-settings:${scenario.accounts[0].userId}`)
     page.setDefaultTimeout(10_000)
     await page.goto(scenario.frontend)
-    const left = page.locator('[data-slot="sidebar-panel"][data-side="left"]')
     const recents = page.locator('[data-session-page="recents"]')
     const row = recents.getByRole('button', { name: /Perf chat 000/ })
     await expect(row).toBeVisible({ timeout: 20_000 })
     await expect.poll(() => subscribed().length).toBe(10)
     await measureIndicator(row, scenario)
     await checkNavigation(page, recents, subscribed, scenario)
-    await left
-      .locator(
-        '[data-slot="sidebar-expanded"] [data-slot="sidebar-toggle"] button',
-      )
-      .last()
-      .click()
+    await page.getByRole('button', { name: 'Close sessions' }).click()
     await expect.poll(subscribed).toEqual([])
     scenario.record({
       scenario: 'navigation',
@@ -150,11 +144,11 @@ async function checkFolder(
 
 type Modification =
   | {
-      type: 'Add'
-      queryId: number
-      udfPath: string
-      args: [{ sessionIds: SessionId[] }]
-    }
+    type: 'Add'
+    queryId: number
+    udfPath: string
+    args: [{ sessionIds: SessionId[] }]
+  }
   | { type: 'Remove'; queryId: number }
 
 /** Reads query subscriptions from the app's Convex WebSocket. */

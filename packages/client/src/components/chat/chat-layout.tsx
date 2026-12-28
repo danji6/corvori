@@ -45,6 +45,7 @@ export function ChatLayout({
       )}
       {/* Isolate main content so inner z-10 rows stay under the top/bottom fades. */}
       <div
+        data-slot='chat-pane'
         className='isolate flex min-w-0 flex-1 flex-col'
         style={{ '--chat-dock-width': dockWidth } as React.CSSProperties}
       >

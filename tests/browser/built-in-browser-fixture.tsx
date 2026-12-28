@@ -15,7 +15,7 @@ export default function BrowserFixture() {
         <main className='flex-1' data-slot='message-row'>
           Chat <a href='https://example.test/'>Test link</a>
         </main>
-        <Sidebar side='right' width={80} defaultPinned defaultCollapsed={false}>
+        <Sidebar side='right' width={80} defaultCollapsed={false}>
           <RightSidebarPanel
             resize={{ initial: 520, save: () => {} }}
             collapsed={null}

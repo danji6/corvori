@@ -67,20 +67,66 @@
     --message-summary-padding-y: --spacing(2.5);
   }
 
-  [data-slot='message-list'][data-navigation] {
-    --chat-rail-inset: calc(var(--chat-scrollbar-inset) + var(--chat-scrollbar-width) + 8px);
-    --chat-rail-width: 38px;
-    --chat-rail-margin: calc(var(--chat-rail-inset) + var(--chat-rail-width) + 8px);
-    --chat-rail-clearance: var(--chat-rail-margin);
-    --chat-rail-edge-clearance: --spacing(3);
+  [data-slot='chat-pane'] {
+    container: chat-pane / inline-size;
   }
 
-  [data-slot='message-list'][data-navigation][data-message-backgrounds] {
-    --chat-rail-clearance: calc(
-      var(--chat-rail-margin) + var(--message-background-padding-inline)
+  /* Keep desktop message cards clear of docked sidebar dividers even when narrow. */
+  @media (width >= 48rem) {
+    [data-slot='message-list'] {
+      --chat-rail-edge-clearance: --spacing(4);
+    }
+
+    [data-slot='message-list'][data-message-backgrounds] {
+      --chat-rail-edge-clearance: calc(
+        var(--message-background-padding-inline) + --spacing(4)
+      );
+      --chat-rail-clearance: var(--chat-rail-edge-clearance);
+    }
+
+    /* Show and reserve space for the message rail only when the chat pane has room. */
+    @container chat-pane (width >= 42rem) {
+      [data-slot='message-list'][data-navigation] {
+        --chat-rail-inset: calc(
+          var(--chat-scrollbar-inset) + var(--chat-scrollbar-width) + 8px
+        );
+        --chat-rail-width: 38px;
+        --chat-rail-margin: calc(
+          var(--chat-rail-inset) + var(--chat-rail-width) + 8px
+        );
+        --chat-rail-clearance: max(
+          var(--chat-rail-margin, 0px),
+          var(--chat-strip-margin, 0px)
+        );
+      }
+
+      [data-slot='message-list'][data-navigation][data-message-backgrounds] {
+        --chat-rail-clearance: calc(
+          max(var(--chat-rail-margin, 0px), var(--chat-strip-margin, 0px)) +
+            var(--message-background-padding-inline)
+        );
+      }
+    }
+  }
+
+  [data-slot='chat-area']:has([data-slot='agents-strip'])
+    [data-slot='message-list'] {
+    /* Keep narrow-viewport messages clear of the floating 44px (+2px ring) agents strip. */
+    --chat-strip-margin: calc(
+      var(--chat-scrollbar-inset) + var(--chat-scrollbar-width) + 8px +
+        --spacing(11) + 2px + --spacing(4)
     );
-    --chat-rail-edge-clearance: calc(
-      var(--message-background-padding-inline) + var(--message-background-edge-inset)
+    --chat-rail-clearance: max(
+      var(--chat-rail-margin, 0px),
+      var(--chat-strip-margin, 0px)
+    );
+  }
+
+  [data-slot='chat-area']:has([data-slot='agents-strip'])
+    [data-slot='message-list'][data-message-backgrounds] {
+    --chat-rail-clearance: calc(
+      max(var(--chat-rail-margin, 0px), var(--chat-strip-margin, 0px)) +
+        var(--message-background-padding-inline)
     );
   }
 

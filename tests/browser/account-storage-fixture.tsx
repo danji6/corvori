@@ -1,10 +1,7 @@
 import { AccountScope, useAccountId } from '@/hooks/account-scope'
 import { useComposerAttachments } from '@/hooks/chat/composer-attachments'
 import { useComposerDraft } from '@/lib/chat/composer-draft-store'
-import {
-  getSavedScroll,
-  setSavedScroll,
-} from '@/lib/chat/scroll-position-store'
+import { getSavedScroll, setSavedScroll } from '@/lib/chat/scroll-position-store'
 import type { SharedAttachment } from '@/lib/chat/types'
 import { setSidebarState, uiSettingsStore } from '@/lib/ui-settings'
 import type { Editor } from '@tiptap/react'
@@ -42,9 +39,9 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
     editorRef,
   })
   const settings = uiSettingsStore(userId)
-  const pinned = useSyncExternalStore(
+  const expanded = useSyncExternalStore(
     settings.subscribe,
-    () => settings.get().sidebar?.left?.pinned ?? false,
+    () => settings.get().sidebar?.left?.collapsed === false,
   )
   const [offset, setOffset] = useState(
     () => getSavedScroll(userId, SESSION_ID)?.offset ?? 0,
@@ -71,7 +68,7 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
 
   return (
     <main>
-      <output aria-label="Account">{userId}</output>
+      <output aria-label='Account'>{userId}</output>
       <button onClick={switchAccount}>Switch account</button>
       <button
         onClick={() => {
@@ -82,13 +79,13 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
         Schedule draft and switch
       </button>
       <button
-        aria-pressed={pinned}
-        onClick={() => setSidebarState(userId, 'left', { pinned: !pinned })}
+        aria-pressed={expanded}
+        onClick={() => setSidebarState(userId, 'left', { collapsed: expanded })}
       >
-        Pin sidebar
+        Expand sidebar
       </button>
       <textarea
-        aria-label="Composer draft"
+        aria-label='Composer draft'
         defaultValue={savedText}
         onChange={(event) => saveDraft(event.currentTarget.value)}
       />
@@ -98,11 +95,11 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
       >
         Attach draft file
       </button>
-      <output aria-label="Draft attachments">
+      <output aria-label='Draft attachments'>
         {attachments.fileParts.map((part) => part.filename).join(', ')}
       </output>
       <button onClick={saveScroll}>Save scroll position</button>
-      <output aria-label="Scroll offset">{offset}</output>
+      <output aria-label='Scroll offset'>{offset}</output>
     </main>
   )
 }

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('switching browser accounts isolates preferences, draft text and files, and shared-chat scroll', async ({ page }) => {
   await page.goto('/?fixture=account-storage')
   const account = page.getByLabel('Account', { exact: true })
-  const pinned = page.getByRole('button', { name: 'Pin sidebar' })
+  const expanded = page.getByRole('button', { name: 'Expand sidebar' })
   const draft = page.getByRole('textbox', { name: 'Composer draft' })
   const attachments = page.getByLabel('Draft attachments')
   const scroll = page.getByLabel('Scroll offset')
@@ -11,7 +11,7 @@ test('switching browser accounts isolates preferences, draft text and files, and
     page.evaluate(() => localStorage.getItem('corvori-ui-settings:alice'))
 
   await expect(account).toHaveText('alice')
-  await pinned.click()
+  await expanded.click()
   await page.getByRole('button', { name: 'Save scroll position' }).click()
   const savedSettings = await aliceSettings()
   expect(savedSettings).toBeTruthy()
@@ -53,7 +53,7 @@ test('switching browser accounts isolates preferences, draft text and files, and
 
   await page.getByRole('button', { name: 'Schedule draft and switch' }).click()
   await expect(account).toHaveText('bob')
-  await expect(pinned).toHaveAttribute('aria-pressed', 'false')
+  await expect(expanded).toHaveAttribute('aria-pressed', 'false')
   await expect(draft).toHaveValue('')
   await expect(
     page.getByRole('button', { name: 'Attach draft file' }),
@@ -70,7 +70,7 @@ test('switching browser accounts isolates preferences, draft text and files, and
     .getByRole('button', { name: 'Switch account', exact: true })
     .click()
   await expect(account).toHaveText('alice')
-  await expect(pinned).toHaveAttribute('aria-pressed', 'true')
+  await expect(expanded).toHaveAttribute('aria-pressed', 'true')
   // Layout cleanup flushes the last edit to Alice before mounting Bob.
   await expect(draft).toHaveValue('Pending before switch')
   await expect(attachments).toHaveText('Draft.png')

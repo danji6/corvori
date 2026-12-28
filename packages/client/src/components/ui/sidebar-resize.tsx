@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { type RefObject, useState } from 'react'
+import { type RefObject, useRef, useState } from 'react'
 
 export type SidebarResize = { initial?: number; save: (width: number) => void }
 
@@ -7,10 +7,13 @@ export function useSidebarResize(
   side: 'left' | 'right',
   sidebarRef: RefObject<HTMLDivElement | null>,
   resize?: SidebarResize,
+  maxWidth?: number,
 ) {
   const [pixels = resize?.initial, setPixels] = useState<number>()
   const [dragging, setDragging] = useState(false)
-  const limit = (w: number) => Math.max(320, Math.min(w, window.innerWidth - 560))
+  const latestRef = useRef<number | undefined>(undefined)
+  const limit = (w: number) =>
+    Math.round(Math.max(320, Math.min(w, maxWidth ?? window.innerWidth - 560)))
 
   const handle = resize && (
     <button
@@ -27,20 +30,23 @@ export function useSidebarResize(
       )}
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
+        latestRef.current = undefined
         setDragging(true)
       }}
       onPointerMove={event => {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
         const box = sidebarRef.current!.getBoundingClientRect()
-        setPixels(
-          limit(
-            side === 'right' ? box.right - event.clientX : event.clientX - box.left,
-          ),
+        const next = limit(
+          side === 'right' ? box.right - event.clientX : event.clientX - box.left,
         )
+        latestRef.current = next
+        setPixels(next)
       }}
       onLostPointerCapture={() => {
         setDragging(false)
-        if (pixels) resize.save(pixels)
+        const finalWidth = latestRef.current ?? pixels
+        latestRef.current = undefined
+        if (finalWidth) resize.save(finalWidth)
       }}
       onKeyDown={event => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
