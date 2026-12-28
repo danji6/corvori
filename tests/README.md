@@ -418,10 +418,11 @@ arrive. Timing is report-only.
 
 ## CI
 
-PRs run smoke, lint, typecheck, and build. Manual CI dispatch selects a Bun suite
-(`smoke`, a feature, or `all`) and can independently enable all browser tests.
-Only browser runs install Chromium/WebKit dependencies. Tagged releases run
-`test:all` before publishing.
+PRs and pushes to `main` run `test:all`, lint, typecheck, and client build in
+parallel. Manual CI dispatch selects a Bun suite (`smoke`, a feature, or `all`)
+and can independently enable all browser tests. Only browser runs install
+Chromium/WebKit dependencies. Tagged releases run verification, `test:all`, and
+desktop packaging/smoke checks in parallel before publishing.
 
 The **Native shell sandbox** workflow runs on PRs that change the sandbox, its
 tests, or its build and release inputs. It checks the native backends and Docker

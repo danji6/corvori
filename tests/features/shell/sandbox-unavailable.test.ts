@@ -2,6 +2,7 @@ import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { reviewSandboxLaunch } from '@cv/convex/model/tool/shellLaunchPolicy'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { MIXED_PIPELINE_VERSION } from '@cv/core/shell/job-protocol'
+import { windowsProbeUnsupported } from '@cv/sidecar/shell/sandbox/readiness'
 import { expect, mock, spyOn, test } from 'bun:test'
 
 const sessionId = 'session' as WorkspaceToolContext['sessionId']
@@ -142,4 +143,51 @@ test.each([
   } finally {
     fetch.mockRestore()
   }
+})
+
+test('treats a validated MXC probe without BaseContainer as unsupported even when tier is omitted', () => {
+  const probes = {
+    baseContainerApiPresent: false,
+    nativeCaptureAvailable: false,
+    guardedCaptureAvailable: false,
+    bfscfgPresent: false,
+    bfsCompiledIn: false,
+    baseContainerSupportsDenyPaths: false,
+    baseContainerSupportsEnumeratePaths: false,
+    baseContainerSupportsIngressHostLoopbackAllow: false,
+    baseContainerSupportsIdentitylessLoopbackProxy: false,
+    isolationSessionAvailable: false,
+    hyperlightAvailable: false,
+    uiCapabilities: {
+      canBlockClipboardRead: false,
+      canBlockClipboardWrite: false,
+      canBlockInputInjection: false,
+      canBlockInputMethodChanges: false,
+      canBlockExternalUiObjects: false,
+      canBlockGlobalUiNamespace: false,
+      canBlockDesktopSwitching: false,
+      canBlockLogoffOrShutdown: false,
+      canBlockSystemParameterChanges: false,
+      canBlockDisplaySettingsChanges: false,
+    },
+  }
+
+  expect(
+    windowsProbeUnsupported({
+      error: 'Windows ProcessContainer is unavailable: PSEC is not enabled',
+      warnings: [],
+      probes,
+    }),
+  ).toEqual({
+    status: 'unsupported',
+    detail: 'The Windows BaseContainer API is absent on this system',
+  })
+
+  expect(
+    windowsProbeUnsupported({
+      error: 'Windows ProcessContainer requires native PSEC denied-path support',
+      warnings: [],
+      probes: { ...probes, baseContainerApiPresent: true },
+    }),
+  ).toBeUndefined()
 })

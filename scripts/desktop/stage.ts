@@ -114,13 +114,7 @@ export async function stageSources() {
   await buildSidecar(stage)
 }
 
-async function main() {
-  await rm(stage, { recursive: true, force: true })
-  await dependencies()
-  const node = await runtimes()
-  await prepareNodePty(node)
-  await stageSources()
-  await pruneStagedRuntime(stage)
+async function buildClient(node: string) {
   await output([
     node,
     join(projectRoot, 'node_modules/vite/bin/vite.js'),
@@ -131,6 +125,19 @@ async function main() {
     cwd: join(projectRoot, 'packages/client'),
     env: { CORVORI_STATIC: '1' },
   })
+}
+
+async function main() {
+  await rm(stage, { recursive: true, force: true })
+  const [, node] = await Promise.all([
+    dependencies(),
+    runtimes(),
+    stageSources(),
+  ])
+  await Promise.all([
+    prepareNodePty(node).then(() => pruneStagedRuntime(stage)),
+    buildClient(node),
+  ])
   console.log('Staged', stage)
 }
 if (import.meta.main) await main()

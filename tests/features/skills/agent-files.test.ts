@@ -1,29 +1,11 @@
 import { managedHomePath } from '@cv/core/skills/home-path'
-import {
-  lockAgent,
-  unlockAgent,
-  withAgentFiles,
-} from '@cv/sidecar/agent-files/access'
+import { lockAgent, unlockAgent, withAgentFiles } from '@cv/sidecar/agent-files/access'
 import { publishTree } from '@cv/sidecar/agent-files/merge'
 import { readSkillMetadata } from '@cv/sidecar/agent-files/metadata'
 import { homeInfo, runFileOperation } from '@cv/sidecar/agent-files/operations'
-import {
-  libraryRoot,
-  managedHome,
-  operationRoot,
-} from '@cv/sidecar/agent-files/storage'
+import { libraryRoot, managedHome, operationRoot } from '@cv/sidecar/agent-files/storage'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import {
-  chmod,
-  mkdir,
-  open,
-  readFile,
-  rename,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
 
@@ -35,17 +17,28 @@ const previousData = process.env.CHAT_SIDECAR_DATA_DIR
 const metadata =
   '---\nname: code-review\ndescription: Review code changes.\n---\nFollow the checklist.\n'
 
+async function createSkillSource(directory: string) {
+  await mkdir(path.join(directory, 'scripts'), { recursive: true })
+  await writeFile(path.join(directory, 'SKILL.md'), metadata)
+  await writeFile(
+    path.join(directory, 'scripts', 'check.sh'),
+    '#!/bin/sh\necho check\n',
+  )
+  await chmod(path.join(directory, 'scripts', 'check.sh'), 0o755)
+}
+
 beforeAll(async () => {
   root = await createTempDirectory('agent-files-')
   process.env.CHAT_SIDECAR_DATA_DIR = path.join(root, 'data')
   source = path.join(root, 'source')
-  await mkdir(path.join(source, 'scripts'), { recursive: true })
-  await writeFile(path.join(source, 'SKILL.md'), metadata)
-  await writeFile(
-    path.join(source, 'scripts', 'check.sh'),
-    '#!/bin/sh\necho check\n',
-  )
-  await chmod(path.join(source, 'scripts', 'check.sh'), 0o755)
+  await createSkillSource(source)
+  await runFileOperation({
+    id: 'install-base',
+    kind: 'install',
+    ownerId: owner,
+    skillId,
+    source,
+  })
 })
 afterAll(async () => {
   if (previousData === undefined) {
@@ -58,23 +51,30 @@ afterAll(async () => {
 
 describe('personal homes and independent skills', () => {
   test('installs complete bundles including binaries exceeding the former file cap', async () => {
-    const binary = await open(path.join(source, 'model.bin'), 'w')
+    const largeSource = path.join(root, 'large-source')
+    const largeSkillId = 'large-review'
+    await createSkillSource(largeSource)
+    const binary = await open(path.join(largeSource, 'model.bin'), 'w')
     await binary.truncate(26 * 1024 * 1024)
     await binary.close()
-    for (let i = 0; i < 501; i++)
-      await writeFile(path.join(source, `resource-${i}`), 'resource')
+    for (let i = 0; i < 501; i++) {
+      await writeFile(path.join(largeSource, `resource-${i}`), 'resource')
+    }
     const result = await runFileOperation({
-      id: 'install',
+      id: 'install-large',
       kind: 'install',
       ownerId: owner,
-      skillId,
-      source,
+      skillId: largeSkillId,
+      source: largeSource,
     })
     expect(result).toEqual({
       name: 'code-review',
       description: 'Review code changes.',
     })
-    const installed = path.join(libraryRoot(owner, skillId), 'code-review')
+    const installed = path.join(
+      libraryRoot(owner, largeSkillId),
+      'code-review',
+    )
     expect((await stat(path.join(installed, 'model.bin'))).size).toBe(
       26 * 1024 * 1024,
     )
@@ -83,17 +83,17 @@ describe('personal homes and independent skills', () => {
     ).not.toBe(0)
     expect(
       await runFileOperation({
-        id: 'install',
+        id: 'install-large',
         kind: 'install',
         ownerId: owner,
-        skillId,
-        source,
+        skillId: largeSkillId,
+        source: largeSource,
       }),
     ).toEqual(result)
   })
 
   test('copies are independent and delete/reassign restores all pristine files', async () => {
-    for (const agentId of ['a', 'b'])
+    for (const agentId of ['a', 'b']) {
       await runFileOperation({
         id: `assign-${agentId}`,
         kind: 'assign',
@@ -102,6 +102,7 @@ describe('personal homes and independent skills', () => {
         skillId,
         name: 'code-review',
       })
+    }
     const a = path.join(managedHome(owner, 'a'), 'skills', 'code-review')
     const b = path.join(managedHome(owner, 'b'), 'skills', 'code-review')
     await writeFile(path.join(a, 'SKILL.md'), 'customized')
@@ -370,8 +371,7 @@ test('interrupted home publishes reconcile their journal and preserve unrelated 
 
 test('availability checks never create missing folders, and managed selections stay missing until preparation', async () => {
   const { inspectHome } = await import('@cv/sidecar/agent-files/home-state')
-  const { resolveDestination } =
-    await import('@cv/sidecar/agent-files/destination')
+  const { resolveDestination } = await import('@cv/sidecar/agent-files/destination')
   const input = { ownerId: owner, agentId: 'uninitialized', revision: 0 }
   expect((await inspectHome(input)).exists).toBe(false)
   const destination = await resolveDestination(input)

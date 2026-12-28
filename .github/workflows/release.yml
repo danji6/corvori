@@ -8,7 +8,44 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches package.json
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(jq -r .version package.json)"
+          if [ "$tag" != "$version" ]; then
+            echo "Tag v$tag does not match package.json version $version" >&2
+            exit 1
+          fi
+
+      - uses: ./.github/actions/setup-bun
+
+      - run: bun run typecheck
+      - run: bun run lint
+
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun
+
+      - run: bun run test:all
+
   desktop:
+    needs: [verify, test]
     uses: ./.github/workflows/desktop-verification.yml
     permissions:
       contents: read
@@ -16,36 +53,18 @@ jobs:
       release: true
     secrets: inherit
 
-  release:
-    needs: desktop
+  publish:
+    needs: [verify, test, desktop]
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v5
-
-      # Keeps CI on the same Bun a release runs on
-      - name: Read the pinned Bun version
-        id: pins
-        run: echo "bun=$(jq -r .bun versions.json)" >> "$GITHUB_OUTPUT"
-
-      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: ${{ steps.pins.outputs.bun }}
+          persist-credentials: false
 
-      - name: Check the tag matches package.json
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          version="$(bun --print 'require("./package.json").version')"
-          if [ "$tag" != "$version" ]; then
-            echo "Tag v$tag does not match package.json version $version" >&2
-            exit 1
-          fi
-
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run typecheck
-      - run: bun run test:all
-      - run: bun run build
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: 'false'
 
       - uses: actions/download-artifact@v4
         with:

@@ -1,0 +1,33 @@
+name: Setup pinned Bun
+description: Installs the pinned Bun version from versions.json and optionally restores cache and installs dependencies.
+
+inputs:
+  install:
+    description: Run bun install --frozen-lockfile after setup
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # Keeps CI on the same Bun a release runs on
+    - name: Read the pinned Bun version
+      id: pins
+      shell: bash
+      run: echo "bun=$(jq -r .bun versions.json)" >> "$GITHUB_OUTPUT"
+
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: ${{ steps.pins.outputs.bun }}
+
+    - uses: actions/cache@v4
+      if: inputs.install == 'true'
+      with:
+        path: ~/.bun/install/cache
+        key: bun-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          bun-v1-${{ runner.os }}-${{ runner.arch }}-
+
+    - if: inputs.install == 'true'
+      shell: bash
+      run: bun install --frozen-lockfile

@@ -18,11 +18,9 @@ import type { Viewer } from '@cv/sidecar/browser/stream'
 import { Tab } from '@cv/sidecar/browser/tab'
 import { expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type WebSocket as WsSocket, WebSocketServer } from 'ws'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 test('browser membership grants are scoped to a session and invalidate live access', async () => {
@@ -697,36 +695,41 @@ test('connectBrowser reconnects automatically after drops and stops after close'
   expect(defaultReconnectDelay(1)).toBe(1000)
   expect(defaultReconnectDelay(10)).toBe(15_000)
 
-  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
-  await once(server, 'listening')
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Missing port')
-  const url = `ws://127.0.0.1:${address.port}`
-
   let connections = 0
   let offlineCount = 0
   const states: BrowserState[] = []
   const wait = () => Promise.withResolvers<void>()
   const firstState = wait()
   const secondState = wait()
-  let firstSocket: WsSocket | undefined
+  let firstSocket: Bun.ServerWebSocket<{ id: number }> | undefined
 
-  server.on('connection', ws => {
-    const id = ++connections
-    if (id === 1) firstSocket = ws
-    ws.on('message', raw => {
-      const msg = JSON.parse(String(raw))
-      if (!msg.ticket) return
-      const payload: BrowserState = {
-        tabs: [],
-        url: '',
-        revision: id,
-        width: 1280,
-        height: 800,
-      }
-      ws.send(JSON.stringify(payload))
-    })
+  const server = Bun.serve<{ id: number }>({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(req, srv) {
+      if (srv.upgrade(req, { data: { id: 0 } })) return
+      return new Response(null, { status: 400 })
+    },
+    websocket: {
+      open(ws) {
+        ws.data.id = ++connections
+        if (ws.data.id === 1) firstSocket = ws
+      },
+      message(ws, raw) {
+        const msg = JSON.parse(String(raw))
+        if (!msg.ticket) return
+        const payload: BrowserState = {
+          tabs: [],
+          url: '',
+          revision: ws.data.id,
+          width: 1280,
+          height: 800,
+        }
+        ws.send(JSON.stringify(payload))
+      },
+    },
   })
+  const url = `ws://127.0.0.1:${server.port}`
 
   const delays: number[] = []
   const client = connectBrowser({
@@ -765,6 +768,7 @@ test('connectBrowser reconnects automatically after drops and stops after close'
     expect(offlineCount).toBe(1)
   } finally {
     client.close()
-    await new Promise<void>(resolve => server.close(() => resolve()))
+    // Bun 1.3.14 leaks pendingWebSockets after server-side terminate(), so awaiting stop() hangs.
+    void server.stop(true)
   }
 })

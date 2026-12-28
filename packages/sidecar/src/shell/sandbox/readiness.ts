@@ -1,4 +1,5 @@
 import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
+import type { ProbeOutput } from '@microsoft/mxc-sdk/v1'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -102,16 +103,26 @@ export async function probeSandbox() {
   }
 }
 
+/** Report unsupported when a validated Windows host probe confirms BaseContainer is absent. */
+export function windowsProbeUnsupported(
+  facts: ProbeOutput,
+): SandboxAvailability | undefined {
+  // MXC 1.3+ omits `tier` and sets `error` when BaseContainer is absent instead
+  // of falling back to an AppContainer tier; `probe()` throws on FFI or schema
+  // failures, so `probes.baseContainerApiPresent === false` is authoritative.
+  if (facts.probes.baseContainerApiPresent === false) {
+    return {
+      status: 'unsupported',
+      detail: 'The Windows BaseContainer API is absent on this system',
+    }
+  }
+}
+
 async function qualifySandbox(): Promise<SandboxAvailability> {
   if (process.platform === 'win32') {
     const { probe } = await import('@microsoft/mxc-sdk/v1')
-    const facts = probe()
-    if (!facts.error && facts.tier && !facts.probes.baseContainerApiPresent) {
-      return {
-        status: 'unsupported',
-        detail: 'The Windows BaseContainer API is absent on this system',
-      }
-    }
+    const unsupported = windowsProbeUnsupported(probe())
+    if (unsupported) return unsupported
   }
   await probeSandbox()
   return { status: 'available' }

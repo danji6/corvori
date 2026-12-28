@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -11,23 +13,34 @@ on:
         options:
           - smoke
           - all
-          - runtime
-          - toolkits
-          - mcp
-          - skills
-          - shell
-          - providers
-          - sessions
-          - editor
-          - notifications
           - auth
-          - updates
-          - ui
+          - built-in-browser
           - core
+          - desktop
+          - editor
+          - mcp
+          - memories
+          - notifications
+          - providers
+          - runtime
+          - sessions
+          - shell
+          - skills
+          - task-scheduler
+          - toolkits
+          - ui
+          - updates
       browsers:
         description: Also run all Chromium and WebKit tests
         type: boolean
         default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
 
 jobs:
   checks:
@@ -35,32 +48,41 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
-
-      # Keeps CI on the same Bun a release runs on
-      - name: Read the pinned Bun version
-        id: pins
-        run: echo "bun=$(jq -r .bun versions.json)" >> "$GITHUB_OUTPUT"
-
-      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: ${{ steps.pins.outputs.bun }}
-
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run --cwd packages/client build
+
+  tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Run selected Bun tests
         env:
-          TEST_SUITE: ${{ inputs.suite || 'smoke' }}
+          TEST_SUITE: ${{ inputs.suite || 'all' }}
         run: bun run tests "$TEST_SUITE"
-      - run: bun run build
+
+  browsers:
+    if: github.event_name == 'workflow_dispatch' && inputs.browsers
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Install browser dependencies
-        if: github.event_name == 'workflow_dispatch' && inputs.browsers
         run: bun x playwright install --with-deps chromium webkit
       - name: Run browser tests
-        if: github.event_name == 'workflow_dispatch' && inputs.browsers
         run: bun run test:browser
       - name: Upload browser failure artifacts
-        if: failure() && github.event_name == 'workflow_dispatch' && inputs.browsers
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: browser-test-results

@@ -1,0 +1,136 @@
+name: Build and verify desktop app
+description: Stages, packages, and smoke-tests the desktop application on the current runner.
+
+inputs:
+  release:
+    description: Upload verified release artifacts when true
+    required: false
+    default: 'false'
+  matrix-os:
+    description: GitHub runner label used for platform-specific diagnostics
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+
+    - id: pins
+      shell: bash
+      run: echo "bun=$(node -p 'require("./versions.json").bun')" >> "$GITHUB_OUTPUT"
+
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: ${{ steps.pins.outputs.bun }}
+
+    - name: Exclude build directories from Windows Defender
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        try {
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:LOCALAPPDATA, "$env:USERPROFILE\.bun"
+        } catch {
+          Write-Warning "Skipping Windows Defender exclusion: $_"
+        }
+
+    - uses: actions/cache@v4
+      with:
+        path: ~/.bun/install/cache
+        key: bun-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          bun-v1-${{ runner.os }}-${{ runner.arch }}-
+
+    - uses: actions/cache@v4
+      with:
+        path: bin
+        key: runtime-bins-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json') }}
+        restore-keys: |
+          runtime-bins-v1-${{ runner.os }}-${{ runner.arch }}-
+
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/electron
+          ~/.cache/electron-builder
+          ~/Library/Caches/electron
+          ~/Library/Caches/electron-builder
+          ~/AppData/Local/electron/Cache
+          ~/AppData/Local/electron-builder/Cache
+        key: electron-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          electron-v1-${{ runner.os }}-${{ runner.arch }}-
+
+    - uses: actions/download-artifact@v4
+      if: runner.os == 'Linux'
+      with:
+        name: sandbox-helpers-x64
+        path: .data/sandbox-helpers
+
+    - shell: bash
+      run: bun install --frozen-lockfile
+
+    - shell: bash
+      run: bun run desktop:stage
+
+    - name: Package native app
+      shell: bash
+      run: bun run desktop:package --staged
+
+    - name: Test disk image
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        mount="$RUNNER_TEMP/corvori-dmg"
+        hdiutil attach build/desktop/release/*.dmg -readonly -nobrowse -mountpoint "$mount"
+        trap 'hdiutil detach "$mount"' EXIT
+        runtime="$mount/Corvori.app/Contents/Resources/runtime"
+        node scripts/desktop/native.mjs "$runtime"
+        node scripts/desktop/verify-smoke.mjs "$runtime" node scripts/desktop/window-smoke.mjs bun "$mount/Corvori.app/Contents/MacOS/Corvori"
+        # Older Windows launchers choose the first lowercase .zip.
+        cd build/desktop/release
+        for archive in *.zip; do
+          [ -f "$archive" ] || continue
+          mv "$archive" "${archive%.zip}.ZIP"
+          if [ -f "$archive.blockmap" ]; then mv "$archive.blockmap" "${archive%.zip}.ZIP.blockmap"; fi
+          sed -i '' 's/\.zip/.ZIP/g' latest-mac.yml
+        done
+
+    - name: Test executable AppImage
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        image=$(realpath build/desktop/release/*.AppImage)
+        chmod +x "$image"
+        (cd "$RUNNER_TEMP" && "$image" --appimage-extract >/dev/null)
+        runtime="$RUNNER_TEMP/squashfs-root/resources/runtime"
+        node scripts/desktop/native.mjs "$runtime"
+        APPIMAGE_EXTRACT_AND_RUN=1 node scripts/desktop/verify-smoke.mjs "$runtime" xvfb-run -a node scripts/desktop/window-smoke.mjs bun "$image"
+
+    - name: Test installed Windows executable
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $installer = (Get-ChildItem build/desktop/release/*.exe).FullName
+        $target = Join-Path $env:RUNNER_TEMP 'Corvori'
+        $install = Start-Process $installer -ArgumentList "/S /D=$target" -Wait -PassThru
+        if ($install.ExitCode) { throw 'Installation failed' }
+        $runtime = "$target/resources/runtime"
+        node scripts/desktop/native.mjs $runtime
+        if ($LASTEXITCODE -eq 78 -and '${{ inputs.matrix-os }}' -eq 'windows-2022') {
+          Write-Output '::notice::Windows Server lacks BaseContainer. Checking unsupported-host behavior.'
+          bun --no-env-file test --path-ignore-patterns '**/browser/**' ./tests/features/shell/sandbox-unavailable.test.ts
+        }
+        if ($LASTEXITCODE) { throw 'Native verification failed' }
+        node scripts/desktop/verify-smoke.mjs $runtime node scripts/desktop/window-smoke.mjs bun "$target/Corvori.exe"
+        if ($LASTEXITCODE) { throw 'Desktop smoke verification failed' }
+
+    - uses: actions/upload-artifact@v4
+      if: inputs.release == 'true'
+      with:
+        name: desktop-${{ runner.os }}
+        if-no-files-found: error
+        path: |
+          build/desktop/release/Corvori-*
+          build/desktop/release/latest*.yml

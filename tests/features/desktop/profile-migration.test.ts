@@ -102,7 +102,13 @@ test('accepts an empty profile folder selected directly or through its parent', 
   mkdirSync(plan.target)
   const direct = await planProfileMove(source, plan.target)
   expect(direct.target).toBe(plan.target)
-  expect(await planProfileMove(source, drive)).toEqual(direct)
+  // Free disk space from statfs can shift between calls under concurrent I/O.
+  const viaParent = await planProfileMove(source, drive)
+  const { available: directAvailable, ...directPlan } = direct
+  const { available: parentAvailable, ...parentPlan } = viaParent
+  expect(parentPlan).toEqual(directPlan)
+  expect(directAvailable).toBeGreaterThanOrEqual(directPlan.size)
+  expect(parentAvailable).toBeGreaterThanOrEqual(parentPlan.size)
   await moveProfile(direct)
   expect(regularProfile()).toBe(plan.target)
   expect(readFileSync(profilePaths().envFile, 'utf8')).toBe(credentials)

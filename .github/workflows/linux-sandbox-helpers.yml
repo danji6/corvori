@@ -1,6 +1,12 @@
 name: Build Linux sandbox helpers
 
-on: workflow_call
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: Target Linux architecture to build (all, x64, or arm64)
+        type: string
+        default: all
 
 permissions:
   contents: read
@@ -10,26 +16,44 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-22.04
-            arch: x64
-          - runner: ubuntu-24.04-arm
-            arch: arm64
+        include: >-
+          ${{ fromJSON(
+            inputs.arch == 'x64' && '[{"runner":"ubuntu-22.04","arch":"x64"}]' ||
+            inputs.arch == 'arm64' && '[{"runner":"ubuntu-24.04-arm","arch":"arm64"}]' ||
+            '[{"runner":"ubuntu-22.04","arch":"x64"},{"runner":"ubuntu-24.04-arm","arch":"arm64"}]'
+          ) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/cache@v4
+        id: helpers-cache
+        with:
+          path: .data/sandbox-helpers/linux-${{ matrix.arch }}.tar.gz
+          key: sandbox-helpers-v1-${{ matrix.arch }}-${{ hashFiles('scripts/sandbox/linux-helpers.nix') }}
       - uses: cachix/install-nix-action@v31
-      - run: nix-build scripts/sandbox/linux-helpers.nix -o "$RUNNER_TEMP/helpers"
+        if: steps.helpers-cache.outputs.cache-hit != 'true'
+      - if: steps.helpers-cache.outputs.cache-hit != 'true'
+        run: nix-build scripts/sandbox/linux-helpers.nix -o "$RUNNER_TEMP/helpers"
       - name: Verify and pack standalone helpers
+        if: steps.helpers-cache.outputs.cache-hit != 'true'
         run: |
+          mkdir -p .data/sandbox-helpers
           cd "$RUNNER_TEMP/helpers"
           sha256sum --check SHA256SUMS
           ./bwrap --version
-          tar -czf "$RUNNER_TEMP/linux-${{ matrix.arch }}.tar.gz" .
+          tar -czf "$GITHUB_WORKSPACE/.data/sandbox-helpers/linux-${{ matrix.arch }}.tar.gz" .
+      - name: Verify cached helpers
+        if: steps.helpers-cache.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/helpers-verify"
+          tar -xzf ".data/sandbox-helpers/linux-${{ matrix.arch }}.tar.gz" -C "$RUNNER_TEMP/helpers-verify"
+          cd "$RUNNER_TEMP/helpers-verify"
+          sha256sum --check SHA256SUMS
+          ./bwrap --version
       - uses: actions/upload-artifact@v4
         with:
           name: sandbox-helpers-${{ matrix.arch }}
-          path: ${{ runner.temp }}/linux-${{ matrix.arch }}.tar.gz
+          path: .data/sandbox-helpers/linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
