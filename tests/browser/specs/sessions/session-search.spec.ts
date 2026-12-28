@@ -52,31 +52,21 @@ test('handles quoted commas, escaped quotes, and unfinished input', async ({
   await expect.poll(async () => (await loadedPages(page)).search).toBe(3)
 })
 
-test('automatically fills sparse results and loads twenty more matches', async ({
-  page,
-}) => {
+test('continues a sparse search only on request, even after an empty page', async ({ page }) => {
   await page.goto('/?fixture=session-folders&searchFixtures&manySessions')
   await search(page).fill('agent:"Rare Agent"')
-  await expect
-    .poll(async () => (await loadedPages(page)).search)
-    .toBeGreaterThanOrEqual(20)
-  const first = (await loadedPages(page)).search
-  const loadMore = results(page).getByRole('button', { name: 'Show more' })
-  await expect(loadMore).toBeEnabled()
-  const firstTitle = await results(page)
-    .getByRole('button')
-    .first()
-    .textContent()
-  await loadMore.click()
-  await expect
-    .poll(async () => (await loadedPages(page)).search)
-    .toBeGreaterThanOrEqual(first + 20)
-  await expect(loadMore).toBeEnabled()
-  await expect(results(page).getByRole('button').first()).toHaveText(
-    firstTitle!,
-  )
-  await results(page).getByRole('button', { name: 'Show less' }).click()
-  await expect.poll(async () => (await loadedPages(page)).search).toBe(first)
+  const more = results(page).getByRole('button', { name: 'Search more' })
+  await expect(more).toBeEnabled()
+  await expect.poll(async () => (await loadedPages(page)).search).toBe(2)
+  await more.click()
+  await expect.poll(async () => (await loadedPages(page)).search).toBe(4)
+
+  await search(page).fill('agent:Later')
+  await expect.poll(async () => (await loadedPages(page)).search).toBe(0)
+  await expect(more).toBeEnabled()
+  await expect(results(page)).not.toContainText('No matching sessions')
+  await more.click()
+  await expect(results(page)).toContainText('a session 23')
 })
 
 test('changes a sparse query during loading and restores the tree when cleared', async ({

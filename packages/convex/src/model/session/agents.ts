@@ -8,6 +8,7 @@ import { getByOwnerId } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
 import { getAccess, requireEnabled, requireMember, requireNonBlockingStream } from './memberships'
 import { announcePresence } from './presence'
+import { indexSession } from './searchIndex'
 
 type Args = {
   sessionId: Id<'sessions'>
@@ -62,6 +63,7 @@ export async function link(ctx: AuthMutationCtx, args: Args) {
   if (existing) return
 
   await ctx.db.insert('sessionAgents', { ...args, addedBy: ctx.userId })
+  await indexSession(ctx, args.sessionId)
   await announcePresence(ctx, {
     sessionId: args.sessionId,
     participant: { type: 'agent', id: args.agentId },
@@ -90,6 +92,7 @@ export async function unlink(ctx: AuthMutationCtx, args: Args) {
   }
 
   await ctx.db.delete(link._id)
+  await indexSession(ctx, args.sessionId)
   await announcePresence(ctx, {
     sessionId: args.sessionId,
     participant: { type: 'agent', id: args.agentId },

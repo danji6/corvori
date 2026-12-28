@@ -7,6 +7,7 @@ import type { MutationCtx } from '../../_generated/server'
 import { sweep as sweepAttachmentTransfers } from '../attachments/transfers'
 import { findUserBySubject } from '../users'
 import { getMembership } from './memberships'
+import { indexSession } from './searchIndex'
 import { duplicate } from './sessionDuplicate'
 import { remove } from './sessionTeardown'
 
@@ -77,7 +78,10 @@ async function makeDuplicateAvailable(
     .collect()
   for (const { name } of reservations) await reserve(ctx, target._id, name)
   const member = await getMembership(ctx, target._id, target.ownerId)
-  if (member) await ctx.db.patch(member._id, { hidden: undefined })
+  if (member) {
+    await ctx.db.patch(member._id, { hidden: undefined })
+    await indexSession(ctx, target._id)
+  }
   await ctx.db.patch(target._id, { sessionFilesPending: undefined })
 }
 

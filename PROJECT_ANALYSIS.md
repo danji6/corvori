@@ -857,7 +857,7 @@ subscribes to.
 - `attachments`: user-uploaded or AI-generated files in Convex storage
 - `offloadedOutputs`: storage tracking rows for large tool outputs
 
-Search indexes exist for message content segments and per-user session titles.
+Full-text indexes cover message content segments and session name fragments.
 Important query indexes support session membership, sub-agent children, active
 streams, message windows, content-segment lookup, sender and message-type
 filtering, stream leases, attachments, avatars, agent links, and the
@@ -2274,8 +2274,15 @@ and reminder rows, which are no longer part of the agent document.
 
 There are two distinct search systems:
 
-- Session-list search filters activity-ordered `userSessions` pages by title
-  before loading participants and folder details for matching rows.
+- Session-list search uses `sessionSearchEntries` ordered by activity and
+  session ID. `sessionSearchNames` resolves partial names per viewer via
+  multi-trigram full-text search (with `scope` filtering and a `by_oversize`
+  B-tree index for >400-char names). Searches check up to 20 candidates per
+  request against live memberships and filters, pruning folders before
+  hydrating participants. Broad filters fall back to recent activity. Search
+  more resumes even after an empty page. Full structural writes call
+  `indexSession`, while activity, title, hidden, folder, and agent-removal
+  writes update only the affected entries.
 - In-session message search over `messageContents.search_contents`
 
 Message search indexes per-segment `searchText` generated from text parts and

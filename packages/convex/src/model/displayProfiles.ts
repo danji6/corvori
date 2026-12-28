@@ -1,5 +1,6 @@
 import type { Id } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
+import { renameParticipant } from './session/searchNames'
 
 export type DisplayProfileKind = 'user' | 'agent'
 
@@ -39,9 +40,11 @@ export async function syncDisplayProfile(
   if (existing) {
     if (existing.name === name && existing.avatarId === avatarId) return
     await ctx.db.patch(existing._id, { name, avatarId })
-    return
+    if (existing.name === name) return
+  } else {
+    await insertDisplayProfile(ctx, { kind, targetId, name, avatarId })
   }
-  await ctx.db.insert('displayProfiles', { kind, targetId, name, avatarId })
+  await renameParticipant(ctx, kind + ':' + targetId, name)
 }
 
 /** Removes a cold display profile row when its owner is deleted. */

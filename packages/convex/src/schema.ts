@@ -2,6 +2,7 @@ import { memoryModels } from '@cv/core/memory-model'
 import { defineSchema, defineTable } from 'convex/server'
 import { memorySchema, memoryVectorSchema } from './validators/memories'
 import { memorySettings } from './validators/memoryModels'
+import { searchEntry, searchName } from './validators/sessionSearch'
 
 import * as V from './validators'
 import { execResultSchema } from './validators/execResults'
@@ -258,6 +259,21 @@ export default defineSchema({
     .index('by_sessionId', ['sessionId'])
     .index('by_sessionId_userId', ['sessionId', 'userId']),
 
+  sessionSearchEntries: defineTable(searchEntry)
+    .index('by_sessionId', ['sessionId'])
+    .index('by_key', ['userId', 'userHidden', 'key', 'position'])
+    .index('by_p1', ['userId', 'userHidden', 'p1', 'position'])
+    .index('by_p2', ['userId', 'userHidden', 'p2', 'position'])
+    .index('by_p3', ['userId', 'userHidden', 'p3', 'position']),
+
+  sessionSearchNames: defineTable(searchName)
+    .index('by_key', ['key', 'userId'])
+    .index('by_oversize', ['userId', 'oversize', 'kind'])
+    .searchIndex('by_fragment', {
+      searchField: 'fragments',
+      filterFields: ['userId', 'kind', 'scope'],
+    }),
+
   userSessions: defineTable(V.userSessionSchema)
     .index('by_folderId', ['folderId'])
     .index('by_user_group_activity', ['userId', 'hidden', 'groupKey', 'lastMessageAt'])
@@ -265,8 +281,7 @@ export default defineSchema({
     .index('by_sessionId', ['sessionId'])
     .index('by_sessionId_userId', ['sessionId', 'userId'])
     .index('by_userId_hidden_lastMessageAt', ['userId', 'hidden', 'lastMessageAt'])
-    .index('by_userId_hidden_userHidden_lastMessageAt', ['userId', 'hidden', 'userHidden', 'lastMessageAt'])
-    .searchIndex('search_title', { searchField: 'title', filterFields: ['userId', 'hidden', 'userHidden'] }),
+    .index('by_userId_hidden_userHidden_lastMessageAt', ['userId', 'hidden', 'userHidden', 'lastMessageAt']),
 
   notifications: defineTable(V.notificationSchema)
     .index('by_actorAvatarId', ['actorAvatarId'])

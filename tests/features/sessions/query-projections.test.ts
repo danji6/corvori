@@ -1,9 +1,12 @@
 /// <reference types="bun-types" />
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { list as listAgents } from '@cv/convex/model/agents'
+import { indexSession } from '@cv/convex/model/session/searchIndex'
 import { list as listSessions } from '@cv/convex/model/session/sessions'
 import { list as listMembers } from '@cv/convex/model/userSessions'
 import { describe, expect, test } from 'bun:test'
-import { type Row, makeCtx } from '~/tests/setup/query-rows'
+import { skillsDatabase } from '~/tests/helpers/skills-db'
+import { makeCtx, type Row } from '~/tests/setup/query-rows'
 
 const VIEWER = 'user_1'
 const OTHER = 'user_2'
@@ -68,39 +71,53 @@ describe('userSessions.list', () => {
 })
 
 describe('sessions.list', () => {
-  function searchableCtx(visibleCount: number) {
-    const sessions: Row[] = []
-    const memberships: Row[] = []
-    for (const [kind, count] of [
-      ['child', 10],
-      ['hidden', 10],
-      ['visible', visibleCount],
-    ] as const) {
+  async function searchableCtx(visibleCount: number) {
+    const { ctx: baseCtx, rows } = skillsDatabase({
+      by_key: ['position'],
+      by_p1: ['position'],
+      by_p2: ['position'],
+      by_p3: ['position'],
+      by_user_group_activity: ['lastMessageAt', '_creationTime', '_id'],
+      by_user_group_userHidden_activity: ['lastMessageAt', '_creationTime', '_id'],
+    })
+    const ctx = { ...baseCtx, userId: VIEWER as Id<'users'> }
+    for (
+      const [kind, count] of [
+        ['child', 10],
+        ['hidden', 10],
+        ['visible', visibleCount],
+      ] as const
+    ) {
       // prettier-ignore
       for (let index = 0; index < count; index++) {
-        const id = `${kind}_${index}`
-        sessions.push({
+        const id = `${kind}_${index}` as Id<'sessions'>
+        const lastMessageAt = count - index
+        rows('sessions').push({
           _id: id,
           ownerId: VIEWER,
           title: 'Matching chat',
+          lastMessageAt,
           parent: kind === 'child' ? { sessionId: SESSION } : undefined,
         })
-        memberships.push({
+        rows('userSessions').push({
           _id: `member_${id}`,
           sessionId: id,
           userId: VIEWER,
+          role: 'owner',
           title: 'Matching chat',
           groupKey: 'ungrouped',
+          lastMessageAt,
           hidden: kind === 'child' || undefined,
           userHidden: kind === 'hidden' || undefined,
         })
+        await indexSession(ctx, id)
       }
     }
-    return makeCtx({ sessions, userSessions: memberships })
+    return ctx
   }
 
   test('search exhausts short result sets without hidden rows consuming page slots', async () => {
-    const result = await listSessions(searchableCtx(3), {
+    const result = await listSessions(await searchableCtx(3), {
       search: 'Matching',
       paginationOpts: { numItems: 20, cursor: null },
     })
@@ -113,7 +130,7 @@ describe('sessions.list', () => {
   })
 
   test('search fills visible pages and continues without gaps or duplicates', async () => {
-    const ctx = searchableCtx(21)
+    const ctx = await searchableCtx(21)
     const first = await listSessions(ctx, {
       search: 'Matching',
       paginationOpts: { numItems: 20, cursor: null },
@@ -132,7 +149,7 @@ describe('sessions.list', () => {
   })
 
   test('show hidden includes personal hidden chats while still excluding sub-agents', async () => {
-    const result = await listSessions(searchableCtx(3), {
+    const result = await listSessions(await searchableCtx(3), {
       search: 'Matching',
       showHidden: true,
       paginationOpts: { numItems: 20, cursor: null },
@@ -143,7 +160,7 @@ describe('sessions.list', () => {
   })
 
   test('folder pages fill five visible slots and Load more adds twenty', async () => {
-    const ctx = searchableCtx(25)
+    const ctx = await searchableCtx(25)
     const first = await listSessions(ctx, {
       paginationOpts: { numItems: 5, cursor: null },
     })

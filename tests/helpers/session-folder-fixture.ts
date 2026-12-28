@@ -141,6 +141,7 @@ export function setup() {
                 sortDirection *
                 (Number(a[sortField] ?? 0) - Number(b[sortField] ?? 0)),
             ),
+        take: async (count: number) => (await result.collect()).slice(0, count),
         unique: async () => (await result.collect())[0] ?? null,
         first: async () => (await result.collect())[0] ?? null,
       }

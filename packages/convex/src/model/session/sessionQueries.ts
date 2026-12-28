@@ -10,7 +10,8 @@ import type { SessionMode } from '../../validators/sessionModes'
 import type { ListSessionsArgs } from '../../validators/sessions'
 import { type LiveProfile, type LiveSender, mergeAuthorProfile, readLiveProfile } from './authorProfiles'
 import { getAccess, getMember } from './memberships'
-import { type FolderTrailReader, sessionListQuery, sessionSearchMatcher, sessionTitleMatcher } from './sessionSearch'
+import { searchCandidates } from './searchCandidates'
+import { folderSearchMatcher, type FolderTrailReader, participantSearchMatcher, sessionListQuery, sessionTitleMatcher } from './sessionSearch'
 import { getApprovals, getApprovalState, getState } from './state'
 import type { SessionListItem, SessionParticipant, SidebarSessionItem } from './types'
 
@@ -84,15 +85,24 @@ export async function list(
   continueCursor: string
 }> {
   const { text, clauses } = parseSessionSearch(args.search ?? '')
-  const result = await sessionListQuery(ctx, args).paginate(args.paginationOpts)
+  const result = args.search?.trim()
+    ? await searchCandidates(ctx, { text, clauses }, args)
+    : await sessionListQuery(ctx, args).paginate(args.paginationOpts)
   const cache = createListPageCache(ctx)
   const matchesTitle = sessionTitleMatcher(text)
-  const matches = await sessionSearchMatcher(ctx, clauses, cache.folderTrail)
+  const matchesFolder = folderSearchMatcher(ctx, clauses, cache.folderTrail)
+  const matchesParticipants = participantSearchMatcher(clauses)
 
   const page = await Promise.all(
     result.page.filter(matchesTitle).map(async (row) => {
       const session = await ctx.db.get(row.sessionId)
       if (!session || session.parent) return null
+      if (matchesFolder) {
+        const folderId = session.ownerId === ctx.userId
+          ? session.folderId
+          : row.folderId
+        if (!(await matchesFolder(folderId))) return null
+      }
       const item = await toListItem(
         ctx,
         session,
@@ -101,7 +111,7 @@ export async function list(
         row.folderId,
         cache,
       )
-      return (await matches(item)) ? item : null
+      return !matchesParticipants || matchesParticipants(item) ? item : null
     }),
   )
 

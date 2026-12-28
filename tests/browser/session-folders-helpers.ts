@@ -70,7 +70,9 @@ export const sessionPage = (page: Page, groupKey: string) =>
 export const pageControl = (
   page: Page,
   groupKey: string,
-  name: 'Show more' | 'Show less' = 'Show more',
+  name: 'Show more' | 'Show less' | 'Search more' = groupKey === 'search'
+    ? 'Search more'
+    : 'Show more',
 ) =>
   page
     .locator(`[data-page-footer="${groupKey}"]`)

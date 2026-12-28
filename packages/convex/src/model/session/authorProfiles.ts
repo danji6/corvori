@@ -12,6 +12,7 @@ import { getByOwnerId } from '../settings'
 import { findUserBySubject } from '../users'
 import { findLink } from './agents'
 import { getAccess } from './memberships'
+import { indexSession } from './searchIndex'
 
 export type LiveSender = Exclude<MessageSender, { type: 'archived' }>
 
@@ -303,7 +304,8 @@ export async function saveJoiningProfile(
   const record = await findOverride(ctx, target.sessionId, target.sender)
   const fields = applyChanges(record, changes)
   if (avatarId) fields.avatarId = avatarId
-  await saveProfile(ctx, target, record, fields)
+  // grantMembership indexes the session right after the joining profile is saved.
+  await saveProfile(ctx, target, record, fields, true)
 }
 
 function applyChanges(
@@ -351,6 +353,7 @@ async function saveProfile(
   { sessionId, sender }: SessionProfileTarget,
   record: ProfileRecord,
   fields: ProfileFields,
+  skipIndex = false,
 ) {
   const hasOverride = fields.name !== undefined || fields.avatarId !== undefined
   if (sender.type === 'archived') {
@@ -365,6 +368,9 @@ async function saveProfile(
     await ctx.db.insert('sessionProfiles', { sessionId, sender, ...fields })
   }
 
+  if (!skipIndex && sender.type !== 'archived' && record?.name !== fields.name) {
+    await indexSession(ctx, sessionId)
+  }
   if (record?.avatarId && record.avatarId !== fields.avatarId) {
     await removeIfUnreferenced(ctx, record.avatarId)
   }

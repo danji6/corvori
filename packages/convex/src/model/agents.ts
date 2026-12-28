@@ -18,6 +18,7 @@ import * as Prompts from './prompts'
 import * as Reminders from './reminders'
 import { removeCacheRow } from './session/cache'
 import { announcePresence } from './session/presence'
+import { removeSearchAgent } from './session/searchIndex'
 import { getByOwnerId } from './settings'
 import { assertAgentIdle } from './skills/access'
 import { start as startFileOperation } from './skills/operations'
@@ -243,6 +244,7 @@ export async function remove(
       })
     }
     await ctx.db.delete(link._id)
+    await removeSearchAgent(ctx, link.sessionId, agentId)
     await announcePresence(ctx, {
       sessionId: link.sessionId,
       participant: { type: 'agent', id: agentId },

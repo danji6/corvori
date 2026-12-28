@@ -22,6 +22,14 @@ export function lifecycleDatabase(seed: Record<string, Row[]> = {}) {
         get: async (table: string, id: string) =>
           rows(table).find((row) => row._id === id) ?? null,
       },
+      replace: async (id: string, value: Record<string, unknown>) => {
+        const row = await get(id)
+        if (!row) throw new Error('Missing fixture row')
+        for (const key of Object.keys(row)) {
+          if (!key.startsWith('_')) delete row[key]
+        }
+        Object.assign(row, value)
+      },
       patch: async (id: string, patch: Record<string, unknown>) => {
         const row = await get(id)
         if (!row) throw new Error('Missing fixture row')

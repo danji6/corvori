@@ -16,6 +16,7 @@ import { findUserBySubject } from '../users'
 import { requireFolder, sessionGroup } from './folderContext'
 import { folderView, ownerFolders } from './folderTree'
 import { requireMember } from './memberships'
+import { indexFolder } from './searchNames'
 
 export async function list(ctx: AuthQueryCtx) {
   const folders = await ownerFolders(ctx, ctx.userId)
@@ -44,15 +45,18 @@ export async function create(
     .order('desc')
     .first()
 
-  return ctx.db.insert('sessionFolders', {
+  const name = folderName(args.name)
+  const id = await ctx.db.insert('sessionFolders', {
     ownerId: ctx.userId,
-    name: folderName(args.name),
+    name,
     icon: args.icon,
     parentId: args.parentId,
     position: (last?.position ?? -1) + 1,
     sources: [],
     revision: 0,
   })
+  await indexFolder(ctx, { _id: id, ownerId: ctx.userId, name })
+  return id
 }
 
 export async function rename(
@@ -61,10 +65,12 @@ export async function rename(
 ) {
   validateIcon(args.icon)
   await requireFolder(ctx, args.folderId, ctx.userId)
+  const name = folderName(args.name)
   await ctx.db.patch(args.folderId, {
-    name: folderName(args.name),
+    name,
     icon: args.icon,
   })
+  await indexFolder(ctx, { _id: args.folderId, ownerId: ctx.userId, name })
 }
 
 export async function reorder(

@@ -15,7 +15,6 @@ import { useFolderSurfaced } from './folder-controls'
 import { useFolderPage } from './folder-page'
 import { FOLDER_PAGE_SIZE, PAGE_STEP, RECENTS_PAGE_SIZE, usePaginationWindow } from './pagination-window'
 import { useSessionDrops } from './session-drops'
-import { useSessionSearchPage } from './session-search-page'
 
 const [SessionStoreContext, useSessionStore] = createUsableContext<SessionStore>(
   'SessionStore',
@@ -300,20 +299,12 @@ function SessionGroupLoader({
   showHidden,
 }: SessionGroupLoaderProps) {
   const candidates = useFolderPage({ groupKey, search, showHidden })
-  const matches = useSessionSearchPage(candidates, search.length > 0)
   const initialSize = groupKey === 'search'
     ? PAGE_STEP
     : groupKey === 'recents'
     ? RECENTS_PAGE_SIZE
     : FOLDER_PAGE_SIZE
-  const page = useSessionPageWindow(
-    {
-      ...matches,
-      folders: candidates.folders,
-      sessionsDeferred: candidates.sessionsDeferred,
-    },
-    initialSize,
-  )
+  const page = useSessionPageWindow(candidates, initialSize)
   usePublishGroupPage(groupKey, page)
   return null
 }

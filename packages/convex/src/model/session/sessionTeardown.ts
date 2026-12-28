@@ -14,6 +14,7 @@ import { settleRun } from '../tasks/outcomes'
 import { removeAuthorProfiles } from './authorProfileLifecycle'
 import { removeForSession as removeSessionCache } from './cache'
 import { requireOwner } from './memberships'
+import { removeSearchEntries } from './searchIndex'
 import { getState } from './state'
 
 // Left intentionally unwired for now
@@ -71,6 +72,7 @@ export async function remove(
   }
 
   await removeSessionCache(ctx, sessionId)
+  await removeSearchEntries(ctx, sessionId)
 
   const sessionTables = [
     'attachmentSends',

@@ -1,9 +1,9 @@
-import { useSessionSearchPage } from '@/hooks/chat/session-search-page'
+import { usePaginationWindow } from '@/hooks/chat/pagination-window'
 import type { SessionGroupPage } from '@/hooks/chat/sessions'
 import type { SessionListItem } from '@/lib/chat'
 import { afterEach, beforeAll, expect, mock, test } from 'bun:test'
-import { StrictMode, act, useLayoutEffect, useState } from 'react'
-import { type Root, createRoot } from 'react-dom/client'
+import { act, StrictMode, useLayoutEffect, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { setupDom } from '~/tests/setup/dom'
 
 setupDom()
@@ -12,7 +12,6 @@ let root: Root | null = null
 let view: SessionGroupPage
 let update: (page: SessionGroupPage) => void
 let source: SessionGroupPage
-let enabled = true
 let identity = 'first'
 const requests = mock((_count: number) => {
   update({ ...source, status: 'LoadingMore' })
@@ -27,18 +26,28 @@ afterEach(() => {
   root = null
   document.body.innerHTML = ''
   requests.mockClear()
-  enabled = true
   identity = 'first'
 })
 
 function Harness({ initial }: { initial: SessionGroupPage }) {
   const [page, setPage] = useState(initial)
-  const result = useSessionSearchPage(page, enabled)
+  const window = usePaginationWindow({
+    initialSize: 20,
+    status: page.status,
+    loaded: page.results.length,
+    loadMore: page.loadMore,
+  })
   useLayoutEffect(() => {
     source = page
     update = setPage
-    view = result
-  }, [page, result])
+    view = {
+      ...page,
+      status: window.status,
+      results: page.results.slice(0, window.visible),
+      loadMore: window.showMore,
+      showLess: window.showLess,
+    }
+  }, [page, window])
   return null
 }
 
@@ -80,38 +89,23 @@ async function resolve(count: number, exhausted = false) {
   })
 }
 
-test('fills the first screen across empty and partial pages', async () => {
+test('empty and partial pages wait for one fixed-size request per click', async () => {
   await render(initial())
-  expect(view.status).toBe('LoadingFirstPage')
-  await resolve(0)
-  await resolve(3)
-  await resolve(0)
-  expect(view.results).toHaveLength(3)
-  expect(view.status).toBe('LoadingFirstPage')
-  await resolve(18)
-  expect(view.results).toHaveLength(21)
   expect(view.status).toBe('CanLoadMore')
-  // StrictMode may repeat effects; the real Convex loadMore guards its cursor.
-  expect(requests.mock.calls.every(([count]) => count === 20)).toBe(true)
-})
-
-test('load more requests twenty additional matches and keeps loading across sparse pages', async () => {
-  await render(initial(items(0, 22)))
   expect(requests).not.toHaveBeenCalled()
-  await act(async () => {
-    view.loadMore(20)
-    view.loadMore(20)
-  })
-  expect(requests).toHaveBeenCalledTimes(1)
-  expect(view.status).toBe('LoadingMore')
-  await resolve(4)
+  for (const count of [0, 3, 0, 20]) {
+    await act(async () => view.loadMore(20))
+    expect(view.status).toBe('LoadingMore')
+    await resolve(count)
+    expect(view.status).toBe('CanLoadMore')
+  }
+  expect(requests.mock.calls).toEqual([[20], [20], [20], [20]])
+  expect(view.results).toHaveLength(23)
+  await act(async () => view.loadMore(20))
   await resolve(0)
-  expect(source.results).toHaveLength(26)
-  expect(view.results).toHaveLength(22)
-  expect(view.status).toBe('LoadingMore')
-  await resolve(16)
-  expect(view.results).toHaveLength(42)
-  expect(view.status).toBe('CanLoadMore')
+  expect(view.results).toHaveLength(23)
+  await act(async () => view.showLess?.())
+  expect(view.results).toHaveLength(20)
 })
 
 test('stops at exhaustion, including a completely empty search', async () => {
@@ -133,13 +127,4 @@ test('resets the requested target when the query or visibility identity changes'
   expect(view.status).toBe('CanLoadMore')
   expect(String(view.results[0]!._id)).toBe('session-100')
   expect(view.results).toHaveLength(20)
-})
-
-test('ordinary lists keep their existing manual pagination', async () => {
-  enabled = false
-  await render(initial(items(0, 5)))
-  expect(view.status).toBe('CanLoadMore')
-  expect(requests).not.toHaveBeenCalled()
-  await act(async () => view.loadMore(7))
-  expect(requests).toHaveBeenCalledWith(7)
 })

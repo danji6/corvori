@@ -3,12 +3,14 @@ import { RippleButton } from '@/components/ui/ripple-button'
 type PaginationButtonsProps = {
   onShowMore?: () => void
   onShowLess?: () => void
+  searching?: boolean
   disabled?: boolean
 }
 
 export function PaginationButtons({
   onShowMore,
   onShowLess,
+  searching,
   disabled,
 }: PaginationButtonsProps) {
   const className =
@@ -25,7 +27,7 @@ export function PaginationButtons({
           onClick={onShowMore}
           disabled={disabled}
         >
-          Show more
+          {searching ? 'Search more' : 'Show more'}
         </RippleButton>
       )}
       {onShowLess && (

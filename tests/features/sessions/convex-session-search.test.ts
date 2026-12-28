@@ -1,66 +1,98 @@
+import type { Id } from '@cv/convex/_generated/dataModel'
+import { syncDisplayProfile } from '@cv/convex/model/displayProfiles'
+import { indexSession, moveSearchEntries, moveSearchFolder, removeSearchAgent } from '@cv/convex/model/session/searchIndex'
+import { indexFolder } from '@cv/convex/model/session/searchNames'
 import { list } from '@cv/convex/model/session/sessionQueries'
 import { expect, test } from 'bun:test'
-import { makeCtx, type Row } from '~/tests/setup/query-rows'
+import { skillsDatabase } from '~/tests/helpers/skills-db'
 
-function fixture() {
-  const tables: Record<string, Row[]> = {
-    sessionFolders: [
-      { _id: 'project', ownerId: 'user_1', name: 'MyProject', position: 0 },
-      {
-        _id: 'design',
-        ownerId: 'user_1',
-        name: 'Design',
-        parentId: 'project',
-        position: 0,
-      },
-      { _id: 'other', ownerId: 'user_2', name: 'Secret', position: 0 },
+async function fixture() {
+  const { ctx: baseCtx, rows } = skillsDatabase({
+    by_key: ['position'],
+    by_p1: ['position'],
+    by_p2: ['position'],
+    by_p3: ['position'],
+    by_userId_hidden_lastMessageAt: ['lastMessageAt', '_creationTime', '_id'],
+    by_userId_hidden_userHidden_lastMessageAt: [
+      'lastMessageAt',
+      '_creationTime',
+      '_id',
     ],
-    agents: [
-      { _id: 'alice', name: 'Alice "The Architect"' },
-      { _id: 'code', name: 'Code,Codebase Explorer' },
-      { _id: 'bob', name: 'Bob' },
-    ],
-    settings: [
-      { _id: 'me', ownerId: 'user_1', displayName: 'Jane' },
-      { _id: 'them', ownerId: 'user_2', displayName: 'Alice Human' },
-    ],
-    sessions: [],
-    userSessions: [],
-    sessionAgents: [],
-  }
-  const queries: string[] = []
-  const ctx = makeCtx(tables, queries)
+    by_user_group_activity: ['lastMessageAt', '_creationTime', '_id'],
+    by_user_group_userHidden_activity: ['lastMessageAt', '_creationTime', '_id'],
+  })
+  const ctx = { ...baseCtx, userId: 'user_1' as Id<'users'> }
 
-  function add(
+  const folders = [
+    {
+      _id: 'project' as Id<'sessionFolders'>,
+      ownerId: 'user_1' as Id<'users'>,
+      name: 'MyProject',
+      position: 0,
+    },
+    {
+      _id: 'design' as Id<'sessionFolders'>,
+      ownerId: 'user_1' as Id<'users'>,
+      name: 'Design',
+      parentId: 'project' as Id<'sessionFolders'>,
+      position: 0,
+    },
+    {
+      _id: 'other' as Id<'sessionFolders'>,
+      ownerId: 'user_2' as Id<'users'>,
+      name: 'Secret',
+      position: 0,
+    },
+  ]
+  rows('sessionFolders').push(...folders)
+  for (const folder of folders) await indexFolder(ctx, folder)
+
+  rows('agents').push(
+    { _id: 'alice', name: 'Alice "The Architect"' },
+    { _id: 'code', name: 'Code,Codebase Explorer' },
+    { _id: 'bob', name: 'Bob' },
+  )
+  rows('settings').push(
+    { _id: 'me', ownerId: 'user_1', displayName: 'Jane' },
+    { _id: 'them', ownerId: 'user_2', displayName: 'Alice Human' },
+  )
+
+  async function add(
     id: string,
     agents: string[],
     folderId?: string,
     fields: Record<string, unknown> = {},
+    memberFields: Record<string, unknown> = {},
   ) {
-    tables.sessions!.push({
+    const time = rows('sessions').length + 1
+    const title = (fields.title as string | undefined) ?? 'Bug fix'
+    rows('sessions').push({
       _id: id,
       ownerId: 'user_1',
       folderId,
-      title: 'Bug fix',
+      title,
+      lastMessageAt: time,
       ...fields,
     })
-    tables.userSessions!.push({
+    rows('userSessions').push({
       _id: `member_${id}`,
       sessionId: id,
       userId: 'user_1',
       role: 'owner',
       folderId,
       groupKey: folderId ?? 'ungrouped',
-      title: 'Bug fix',
-      lastMessageAt: tables.sessions!.length,
+      title,
+      lastMessageAt: time,
+      ...memberFields,
     })
     for (const agentId of agents) {
-      tables.sessionAgents!.push({
+      rows('sessionAgents').push({
         _id: `${id}_${agentId}`,
         sessionId: id,
         agentId,
       })
     }
+    await indexSession(ctx, id as Id<'sessions'>)
   }
 
   const search = (term: string, showHidden = false) =>
@@ -69,15 +101,15 @@ function fixture() {
       showHidden,
       paginationOpts: { numItems: 20, cursor: null },
     })
-  return { tables, queries, ctx, add, search }
+  return { rows, ctx, add, search }
 }
 
-test('filter-only searches span every group in activity order', async () => {
-  const f = fixture()
-  f.add('root', ['alice'], 'project')
-  f.add('child', ['alice'], 'design')
-  f.add('unfiled', ['alice'])
-  f.add('nonmatch', ['bob'], 'project')
+test('filters span every group in activity order', async () => {
+  const f = await fixture()
+  await f.add('root', ['alice'], 'project')
+  await f.add('child', ['alice'], 'design')
+  await f.add('unfiled', ['alice'])
+  await f.add('nonmatch', ['bob'], 'project')
 
   const result = await f.search('agent:ARCHITECT')
   expect(result.page.map((item) => String(item._id))).toEqual([
@@ -85,31 +117,22 @@ test('filter-only searches span every group in activity order', async () => {
     'child',
     'root',
   ])
-  expect(f.queries).toContain(
-    'userSessions:by_userId_hidden_userHidden_lastMessageAt',
-  )
-  expect(f.queries).not.toContain('userSessions:search_title')
 })
 
 test('Recents paginates across folders and pins in activity order for the viewer', async () => {
-  const f = fixture()
-  f.add('unfiled', [])
-  f.add('shared', [], undefined, { ownerId: 'user_2' })
-  Object.assign(f.tables.userSessions!.at(-1)!, {
-    role: 'member',
-    folderId: 'design',
-    groupKey: 'design',
-  })
-  f.add('pinned', [], 'project')
-  Object.assign(f.tables.userSessions!.at(-1)!, {
-    pinned: true,
-    groupKey: 'pinned',
-  })
-  f.add('hidden', [])
-  f.tables.userSessions!.at(-1)!.userHidden = true
-  f.add('foreign', [])
-  f.tables.userSessions!.at(-1)!.userId = 'user_2'
-  f.add('child', [], 'design', { parent: 'pinned' })
+  const f = await fixture()
+  await f.add('unfiled', [])
+  await f.add(
+    'shared',
+    [],
+    undefined,
+    { ownerId: 'user_2' },
+    { role: 'member', folderId: 'design', groupKey: 'design' },
+  )
+  await f.add('pinned', [], 'project', {}, { pinned: true, groupKey: 'pinned' })
+  await f.add('hidden', [], undefined, {}, { userHidden: true })
+  await f.add('foreign', [], undefined, {}, { userId: 'user_2' })
+  await f.add('child', [], 'design', { parent: { sessionId: 'pinned' } })
 
   const recents = (cursor: string | null, showHidden = false) =>
     list(f.ctx, {
@@ -129,18 +152,19 @@ test('Recents paginates across folders and pins in activity order for the viewer
   expect(
     (await recents(null, true)).page.map((item) => String(item._id)),
   ).toEqual(['hidden', 'pinned'])
-  f.tables.userSessions![0]!.lastMessageAt = 20
+  f.rows('userSessions')[0]!.lastMessageAt = 20
   expect(String((await recents(null)).page[0]!._id)).toBe('unfiled')
 })
 
 test('title matches follow last activity across page boundaries', async () => {
-  const f = fixture()
-  f.add('resumed', [])
-  f.add('oldest', [])
-  f.add('unrelated', [])
-  f.tables.userSessions!.at(-1)!.title = 'Elsewhere'
-  f.add('newest', [])
-  f.tables.userSessions![0]!.lastMessageAt = 5
+  const f = await fixture()
+  await f.add('resumed', [])
+  await f.add('oldest', [])
+  await f.add('unrelated', [], undefined, { title: 'Elsewhere' })
+  await f.add('newest', [])
+  f.rows('sessions')[0]!.lastMessageAt = 5
+  f.rows('userSessions')[0]!.lastMessageAt = 5
+  await moveSearchEntries(f.ctx, 'resumed' as Id<'sessions'>, 5)
 
   const page = (cursor: string | null) =>
     list(f.ctx, { search: 'Fi', paginationOpts: { cursor, numItems: 2 } })
@@ -152,26 +176,20 @@ test('title matches follow last activity across page boundaries', async () => {
 })
 
 test('title search supports case-insensitive final word prefixes', async () => {
-  const f = fixture()
-  f.add('match', [])
-  f.add('wrong-word', [])
-  f.tables.userSessions!.at(-1)!.title = 'Debug fix'
-  f.add('wrong-prefix', [])
-  f.tables.userSessions!.at(-1)!.title = 'Bug suffix'
+  const f = await fixture()
+  await f.add('match', [])
+  await f.add('wrong-word', [], undefined, { title: 'Debug fix' })
+  await f.add('wrong-prefix', [], undefined, { title: 'Bug suffix' })
 
   const result = await f.search('BUG fi')
   expect(result.page.map((item) => String(item._id))).toEqual(['match'])
 })
 
 test('combines title matching with AND clauses and OR alternatives', async () => {
-  const f = fixture()
-  f.add('match', ['alice', 'code'], 'design')
-  f.add('missing-agent', ['alice'], 'project')
-  f.add('wrong-title', ['alice', 'code'], 'project', {
-    _id: 'wrong-title',
-    title: 'Elsewhere',
-  })
-  f.tables.userSessions!.at(-1)!.title = 'Elsewhere'
+  const f = await fixture()
+  await f.add('match', ['alice', 'code'], 'design')
+  await f.add('missing-agent', ['alice'], 'project')
+  await f.add('wrong-title', ['alice', 'code'], 'project', { title: 'Elsewhere' })
 
   const result = await f.search(
     'Bug agent:Missing,Alice agent:Explorer user:Jane folder:Project',
@@ -181,12 +199,14 @@ test('combines title matching with AND clauses and OR alternatives', async () =>
 })
 
 test('folder clauses use ancestor names and personal folders for shared sessions', async () => {
-  const f = fixture()
-  f.add('shared', ['alice'], 'other', { _id: 'shared', ownerId: 'user_2' })
-  const personal = f.tables.userSessions![0]!
-  personal.role = 'member'
-  personal.folderId = 'design'
-  personal.groupKey = 'design'
+  const f = await fixture()
+  await f.add(
+    'shared',
+    ['alice'],
+    'other',
+    { ownerId: 'user_2' },
+    { role: 'member', folderId: 'design', groupKey: 'design' },
+  )
 
   expect(
     (await f.search('folder:Project folder:Design')).page.map((item) => String(item._id)),
@@ -195,63 +215,75 @@ test('folder clauses use ancestor names and personal folders for shared sessions
 })
 
 test('matches current people by kind, including the viewer, but not historical senders', async () => {
-  const f = fixture()
-  f.add('session', ['alice'])
+  const f = await fixture()
+  await f.add('session', ['alice'])
   expect((await f.search('user:Jane')).page).toHaveLength(1)
   expect((await f.search('user:Alice')).page).toHaveLength(0)
   expect((await f.search('agent:Jane')).page).toHaveLength(0)
   expect(
     (await f.search('participant:Jane participant:Alice')).page,
   ).toHaveLength(1)
-  f.tables.messages = [
-    { _id: 'old', sessionId: 'session', sender: { type: 'agent', id: 'bob' } },
-  ]
+  f.rows('messages').push({
+    _id: 'old',
+    sessionId: 'session',
+    sender: { type: 'agent', id: 'bob' },
+  })
   expect((await f.search('agent:Bob')).page).toHaveLength(0)
-  f.tables.userSessions!.push({
+  f.rows('userSessions').push({
     _id: 'join',
     sessionId: 'session',
     userId: 'user_2',
     role: 'member',
   })
+  await indexSession(f.ctx, 'session' as Id<'sessions'>)
   expect((await f.search('user:Alice')).page).toHaveLength(1)
 })
 
 test('reads renamed agents, users, folders, and changed memberships on subsequent queries', async () => {
-  const f = fixture()
-  f.add('session', ['alice'], 'design')
+  const f = await fixture()
+  await f.add('session', ['alice'], 'design')
   expect(
     (await f.search('agent:Alice user:Jane folder:Project')).page,
   ).toHaveLength(1)
-  f.tables.agents![0]!.name = 'Renamed'
-  f.tables.settings![0]!.displayName = 'New User'
-  f.tables.sessionFolders![0]!.name = 'New Folder'
+  f.rows('agents')[0]!.name = 'Renamed'
+  await syncDisplayProfile(f.ctx, { kind: 'agent', targetId: 'alice', name: 'Renamed' })
+  f.rows('settings')[0]!.displayName = 'New User'
+  await syncDisplayProfile(f.ctx, { kind: 'user', targetId: 'user_1', name: 'New User' })
+  f.rows('sessionFolders')[0]!.name = 'New Folder'
+  await indexFolder(f.ctx, {
+    _id: 'project' as Id<'sessionFolders'>,
+    ownerId: 'user_1' as Id<'users'>,
+    name: 'New Folder',
+  })
   expect((await f.search('agent:Alice')).page).toHaveLength(0)
   expect((await f.search('user:Jane')).page).toHaveLength(0)
   expect((await f.search('folder:Project')).page).toHaveLength(0)
   expect(
     (await f.search('agent:Renamed user:"New User" folder:"New Folder"')).page,
   ).toHaveLength(1)
-  f.tables.sessionAgents = []
+  f.rows('sessionAgents').length = 0
+  await removeSearchAgent(f.ctx, 'session' as Id<'sessions'>, 'alice' as Id<'agents'>)
   expect((await f.search('agent:Renamed')).page).toHaveLength(0)
-  f.tables.sessions![0]!.folderId = undefined
+  f.rows('sessions')[0]!.folderId = undefined
+  await moveSearchFolder(f.ctx, 'session' as Id<'sessions'>, 'user_1' as Id<'users'>,
+    undefined)
   expect((await f.search('folder:"New Folder"')).page).toHaveLength(0)
 })
 
 test('keeps hidden-session controls, child exclusions, and viewer isolation', async () => {
-  const f = fixture()
-  f.add('visible', ['alice'])
-  f.add('hidden', ['alice'])
-  f.tables.userSessions!.at(-1)!.userHidden = true
-  f.add('child', ['alice'], undefined, {
-    _id: 'child',
-    parent: { sessionId: 'visible' },
+  const f = await fixture()
+  await f.add('visible', ['alice'])
+  await f.add('hidden', ['alice'], undefined, {}, { userHidden: true })
+  await f.add(
+    'child',
+    ['alice'],
+    undefined,
+    { parent: { sessionId: 'visible' } },
+    { hidden: true },
+  )
+  await f.add('outsider', ['alice'], undefined, { ownerId: 'user_2' }, {
+    userId: 'user_2',
   })
-  f.tables.userSessions!.at(-1)!.hidden = true
-  f.add('outsider', ['alice'], undefined, {
-    _id: 'outsider',
-    ownerId: 'user_2',
-  })
-  f.tables.userSessions!.at(-1)!.userId = 'user_2'
 
   expect(
     (await f.search('agent:Alice')).page.map((item) => String(item._id)),
@@ -261,33 +293,31 @@ test('keeps hidden-session controls, child exclusions, and viewer isolation', as
   ).toEqual(['hidden', 'visible'])
 })
 
-test('preserves cursor metadata across empty pages and exhausts without gaps or duplicates', async () => {
-  const f = fixture()
-  f.add('old-match', ['alice'])
-  for (let i = 0; i < 6; i++) f.add(`nonmatch-${i}`, ['bob'])
-  f.add('new-match', ['alice'])
-  let cursor: string | null = null
-  const ids: string[] = []
-  const lengths: number[] = []
-  for (let i = 0; i < 4; i++) {
-    const page = await list(f.ctx, {
-      search: 'agent:Alice',
-      paginationOpts: { numItems: 2, cursor },
-    })
-    ids.push(...page.page.map((item) => String(item._id)))
-    lengths.push(page.page.length)
-    expect(page.continueCursor).not.toBe(cursor)
-    expect(page.isDone).toBe(i === 3)
-    cursor = page.continueCursor
-  }
-  expect(lengths).toEqual([1, 0, 0, 1])
-  expect(ids).toEqual(['new-match', 'old-match'])
+test('paginates selective filters without gaps or duplicates', async () => {
+  const f = await fixture()
+  await f.add('old-match', ['alice'])
+  for (let i = 0; i < 6; i++) await f.add(`nonmatch-${i}`, ['bob'])
+  await f.add('new-match', ['alice'])
+
+  const first = await list(f.ctx, {
+    search: 'agent:Alice',
+    paginationOpts: { numItems: 1, cursor: null },
+  })
+  expect(first.page.map((item) => String(item._id))).toEqual(['new-match'])
+  expect(first.isDone).toBe(false)
+
+  const second = await list(f.ctx, {
+    search: 'agent:Alice',
+    paginationOpts: { numItems: 1, cursor: first.continueCursor },
+  })
+  expect(second.page.map((item) => String(item._id))).toEqual(['old-match'])
+  expect(second.isDone).toBe(true)
 })
 
 test('tolerates empty filters and preserves unknown prefixes as title text', async () => {
-  const f = fixture()
-  f.add('first', ['alice'], 'design')
-  f.add('second', ['bob'])
+  const f = await fixture()
+  await f.add('first', ['alice'], 'design')
+  await f.add('second', ['bob'])
   expect(
     (await f.search('agent:')).page.map((item) => String(item._id)),
   ).toEqual(['second', 'first'])

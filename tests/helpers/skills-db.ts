@@ -58,12 +58,12 @@ export function skillsDatabase(indexes: Record<string, string[]> = {}) {
         a === b
           ? 0
           : a === undefined
-            ? -1
-            : b === undefined
-              ? 1
-              : a! < b!
-                ? -1
-                : 1
+          ? -1
+          : b === undefined
+          ? 1
+          : a! < b!
+          ? -1
+          : 1
       const range = (
         key: string,
         value: unknown,
@@ -75,11 +75,22 @@ export function skillsDatabase(indexes: Record<string, string[]> = {}) {
               key === '_creationTime' ? (row[key] ?? 0) : row[key],
               value,
             ),
-          ),
+          )
         )
         return index
       }
       const index = {
+        search: (key: string, query: string) => {
+          const terms = query.trim().split(/\s+/).filter(Boolean)
+          const last = terms.pop()
+          predicates.push((row) => {
+            if (!last) return false
+            const words = String(row[key]).split(' ').filter(Boolean)
+            return terms.every((term) => words.includes(term))
+              && words.some((word) => word.startsWith(last))
+          })
+          return index
+        },
         eq: (key: string, value: unknown) => {
           predicates.push(
             (row) =>
@@ -106,8 +117,7 @@ export function skillsDatabase(indexes: Record<string, string[]> = {}) {
           .map((row) => ({ _creationTime: 0, ...row }))
           .sort((a, b) => {
             const order = indexFields.reduce(
-              (result, field) =>
-                result || compare((a as Row)[field], (b as Row)[field]),
+              (result, field) => result || compare((a as Row)[field], (b as Row)[field]),
               0,
             )
             return descending ? -order : order
@@ -116,48 +126,40 @@ export function skillsDatabase(indexes: Record<string, string[]> = {}) {
       const resolve = (row: Row, value: FilterValue) =>
         value && typeof value === 'object' && 'field' in value
           ? String(value.field)
-              .split('.')
-              .reduce<unknown>(
-                (entry, key) =>
-                  entry && typeof entry === 'object'
-                    ? (entry as Record<string, unknown>)[key]
-                    : undefined,
-                row,
-              )
+            .split('.')
+            .reduce<unknown>(
+              (entry, key) =>
+                entry && typeof entry === 'object'
+                  ? (entry as Record<string, unknown>)[key]
+                  : undefined,
+              row,
+            )
           : value
       const comparison =
-        (a: FilterValue, b: FilterValue, accept: (n: number) => boolean) =>
-        (row: Row) =>
+        (a: FilterValue, b: FilterValue, accept: (n: number) => boolean) => (row: Row) =>
           accept(compare(resolve(row, a), resolve(row, b)))
       const filter = {
         field: (field: string) => ({ field }),
-        eq: (a: FilterValue, b: FilterValue) =>
-          comparison(a, b, (n) => n === 0),
-        neq: (a: FilterValue, b: FilterValue) =>
-          comparison(a, b, (n) => n !== 0),
+        eq: (a: FilterValue, b: FilterValue) => comparison(a, b, (n) => n === 0),
+        neq: (a: FilterValue, b: FilterValue) => comparison(a, b, (n) => n !== 0),
         gt: (a: FilterValue, b: FilterValue) => comparison(a, b, (n) => n > 0),
-        gte: (a: FilterValue, b: FilterValue) =>
-          comparison(a, b, (n) => n >= 0),
-        lte: (a: FilterValue, b: FilterValue) =>
-          comparison(a, b, (n) => n <= 0),
-        or:
-          (...conditions: ((row: Row) => boolean)[]) =>
-          (row: Row) =>
-            conditions.some((condition) => condition(row)),
-        and:
-          (...conditions: ((row: Row) => boolean)[]) =>
-          (row: Row) =>
-            conditions.every((condition) => condition(row)),
+        gte: (a: FilterValue, b: FilterValue) => comparison(a, b, (n) => n >= 0),
+        lte: (a: FilterValue, b: FilterValue) => comparison(a, b, (n) => n <= 0),
+        or: (...conditions: ((row: Row) => boolean)[]) => (row: Row) =>
+          conditions.some((condition) => condition(row)),
+        and: (...conditions: ((row: Row) => boolean)[]) => (row: Row) =>
+          conditions.every((condition) => condition(row)),
       }
       const query = {
         filter: (select: (builder: typeof filter) => (row: Row) => boolean) => {
           predicates.push(select(filter))
           return query
         },
+        withSearchIndex: (name: string, select: (range: typeof index) => unknown) =>
+          query.withIndex(name, select),
         withIndex: (name: string, select: (range: typeof index) => unknown) => {
-          indexFields =
-            indexes[name] ??
-            (name === 'by_sessionId_position'
+          indexFields = indexes[name]
+            ?? (name === 'by_sessionId_position'
               ? ['sessionId', 'position', '_creationTime', '_id']
               : indexFields)
           select?.(index)

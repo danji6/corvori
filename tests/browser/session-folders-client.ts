@@ -157,6 +157,7 @@ function participants(session: FixtureSession): SessionParticipant[] {
     s2: 'Codebase Explorer',
     s3: 'Code,Codebase Explorer',
     hidden: 'Hidden Agent',
+    'extra-a-22': 'Later Agent',
   }
   const extraIndex = Number(session._id.match(/^extra-.*-(\d+)$/)?.[1] ?? -1)
   const name = agentNames[session._id]

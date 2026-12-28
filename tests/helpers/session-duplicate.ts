@@ -13,6 +13,8 @@ export function makeCtx() {
   const tables: Record<string, Row[]> = {
     sessions: [],
     sessionFolders: [],
+    sessionSearchEntries: [],
+    sessionSearchNames: [],
     sessionMembers: [],
     userSessions: [],
     sessionAgents: [],
@@ -112,6 +114,7 @@ export function makeCtx() {
                 return builder
               },
               collect: async () => sortBySegment(rows, direction),
+              take: async (count: number) => rows.slice(0, count),
               unique: async () => rows[0] ?? null,
               first: async () => sortBySegment(rows, direction)[0] ?? null,
             }

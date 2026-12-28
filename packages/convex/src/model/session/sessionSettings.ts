@@ -12,6 +12,7 @@ import { stopForSession } from '../stream/lifecycle'
 import { syncTitle } from '../userSessions'
 import { requireAccess, requireMember, requireNonBlockingStream, requireOwnerAccess } from './memberships'
 import { resolveSessionModel } from './models'
+import { setSearchHidden } from './searchIndex'
 import { requireActiveAgentOwner } from './sessionAccess'
 import { requireLinkedAgent } from './sessionAccess'
 import { getApprovalSessionId, patchState, removeApproval, setApprovalMode as setStateApprovalMode } from './state'
@@ -157,6 +158,7 @@ export async function setHidden(
   // Hiding a shared session only affects this member's sidebar
   const { membership } = await requireMember(ctx, sessionId, ctx.userId)
   await ctx.db.patch(membership._id, { userHidden: hidden || undefined })
+  await setSearchHidden(ctx, sessionId, ctx.userId, hidden)
 }
 
 export async function _patchEnvironment(

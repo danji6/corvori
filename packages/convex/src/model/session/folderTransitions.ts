@@ -46,6 +46,7 @@ import {
   clearSharedFolder,
   moveSharedSession,
 } from './personalFolders'
+import { removeFolderName } from './searchNames'
 import type { Session } from './types'
 
 type Command<K extends FolderCommand['kind']> = Extract<
@@ -376,6 +377,7 @@ async function deleteBranch(
 
   for (const entry of [...branch].reverse()) {
     await clearSharedFolder(ctx, entry._id, folder.parentId)
+    await removeFolderName(ctx, entry)
     await ctx.db.delete(entry._id)
   }
 }

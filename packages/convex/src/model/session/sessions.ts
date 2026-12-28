@@ -73,6 +73,14 @@ export async function create(
     mode,
   })
 
+  if (args.activeAgentId) {
+    await ctx.db.insert('sessionAgents', {
+      sessionId,
+      agentId: args.activeAgentId,
+      addedBy: ctx.userId,
+    })
+  }
+
   await grantMembership(ctx, {
     sessionId,
     userId: ctx.userId,
@@ -82,14 +90,6 @@ export async function create(
     lastMessageAt: now,
     title: args.title,
   })
-
-  if (args.activeAgentId) {
-    await ctx.db.insert('sessionAgents', {
-      sessionId,
-      agentId: args.activeAgentId,
-      addedBy: ctx.userId,
-    })
-  }
 
   if (args.approvalMode === 'unrestricted') {
     await setStateApprovalMode(ctx, sessionId, args.approvalMode)

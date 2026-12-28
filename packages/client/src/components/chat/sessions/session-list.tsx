@@ -226,6 +226,7 @@ export const SessionListView = memo(function SessionListView({
 
     return (
       <PaginationButtons
+        searching={row.key === 'search'}
         onShowLess={controls?.showLess ?? page.showLess}
         onShowMore={page.status !== 'Exhausted'
           ? (controls?.loadMore ?? (() => page.loadMore(PAGE_STEP)))

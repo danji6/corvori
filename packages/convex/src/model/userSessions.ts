@@ -8,6 +8,7 @@ import * as Notifications from './notifications/records'
 import { resolveAuthor } from './session/authorProfiles'
 import { getAccess, getMembership, requireOwner, revokeMembership } from './session/memberships'
 import { announcePresence } from './session/presence'
+import { updateSearchTitle } from './session/searchIndex'
 import type { SessionMember } from './session/types'
 import { stopForUser } from './stream/lifecycle'
 
@@ -25,6 +26,7 @@ export async function syncTitle(
   for (const member of members) {
     if (member.title !== title) await ctx.db.patch(member._id, { title })
   }
+  await updateSearchTitle(ctx, sessionId, title)
 }
 
 export async function list(

@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { revoke as revokeMcp } from '../mcp/runtime'
 import { sessionGroup } from './folderContext'
+import { moveSearchFolder } from './searchIndex'
 import { getState, patchState } from './state'
 
 export async function sessionFamilies(ctx: QueryCtx, roots: Doc<'sessions'>[]) {
@@ -14,9 +15,8 @@ export async function sessionFamilies(ctx: QueryCtx, roots: Doc<'sessions'>[]) {
   for (let index = 0; index < result.length; index++) {
     const children = await ctx.db
       .query('sessions')
-      .withIndex('by_parentSessionId', (q) =>
-        q.eq('parent.sessionId', result[index]!._id),
-      )
+      .withIndex('by_parentSessionId',
+        (q) => q.eq('parent.sessionId', result[index]!._id))
       .collect()
     for (const child of children) {
       if (seen.has(child._id)) error('Invalid session hierarchy', 409)
@@ -91,4 +91,5 @@ export async function placeSession(
       groupKey: sessionGroup(folderId, pinned),
     })
   }
+  await moveSearchFolder(ctx, session._id, session.ownerId, folderId)
 }

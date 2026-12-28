@@ -9,6 +9,7 @@ import type { FilterBuilder, NamedTableInfo } from 'convex/server'
 import { internal } from '../_generated/api'
 import type { DataModel, Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
+import { moveSearchEntries } from './session/searchIndex'
 
 const PREVIEW_LENGTH = 140
 
@@ -51,7 +52,9 @@ export function hasSavedTitle(session: Pick<Doc<'sessions'>, 'title'>) {
 type SyncActivityOptions = {
   keepPreviewIfEmpty?: boolean
   now?: number
-  session?: Pick<Doc<'sessions'>, 'lastMessagePreview' | 'firstMessagePreview'> | null
+  session?:
+    | Pick<Doc<'sessions'>, 'lastMessagePreview' | 'firstMessagePreview' | 'parent'>
+    | null
   senderMembershipId?: Id<'userSessions'>
   lastSendAt?: number
 }
@@ -101,6 +104,7 @@ export async function syncActivity(
       })
     ),
   )
+  if (!session?.parent) await moveSearchEntries(ctx, sessionId, now)
   return members
 }
 

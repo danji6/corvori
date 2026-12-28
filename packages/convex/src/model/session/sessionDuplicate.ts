@@ -72,16 +72,6 @@ export async function duplicate(
     firstMessagePreview: session.firstMessagePreview,
   })
 
-  await grantMembership(ctx, {
-    sessionId: newSessionId,
-    userId: ctx.userId,
-    role: 'owner',
-    ...(files && { hidden: true }),
-    groupKey: session.folderId ?? 'ungrouped',
-    lastMessageAt: now,
-    title: newTitle,
-  })
-
   const links = await ctx.db
     .query('sessionAgents')
     .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
@@ -158,6 +148,16 @@ export async function duplicate(
     sessionId,
     newSessionId,
   )
+  await grantMembership(ctx, {
+    sessionId: newSessionId,
+    userId: ctx.userId,
+    role: 'owner',
+    ...(files && { hidden: true }),
+    groupKey: session.folderId ?? 'ungrouped',
+    lastMessageAt: now,
+    title: newTitle,
+  })
+
   for (const message of copied) {
     const parts = Attachments.remapPartAttachmentIds(
       partsByMessage.get(message._id) ?? [],

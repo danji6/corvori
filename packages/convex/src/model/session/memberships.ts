@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { expireStream } from '../stream/expiry'
 import { getSessionWithWorkspace } from './folderContext'
+import { indexSession } from './searchIndex'
 
 export type SessionAccess = Pick<Doc<'sessionMembers'>, 'sessionId' | 'userId' | 'role'>
 
@@ -20,6 +21,7 @@ export async function grantMembership(
     userId: fields.userId,
     role: fields.role,
   })
+  if (!fields.hidden) await indexSession(ctx, fields.sessionId)
   return id
 }
 
@@ -35,6 +37,7 @@ export async function revokeMembership(
   })
   await ctx.db.delete(membership._id)
   if (access) await ctx.db.delete(access._id)
+  await indexSession(ctx, membership.sessionId)
 }
 
 function getColdAccess(

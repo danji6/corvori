@@ -4,19 +4,20 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
 import type { ListSessionsArgs } from '../../validators/sessions'
 import { readFolderTrail } from './folderTree'
+import { titleWords } from './searchKeys'
 import type { SessionListItem } from './types'
 
 export type FolderTrailReader = (
   id: Id<'sessionFolders'>,
 ) => Promise<Doc<'sessionFolders'>[] | null>
 
-/** Pages searches and Recents by activity before applying search filters. */
+/** Lists groups and Recents in activity order. */
 export function sessionListQuery(
   ctx: AuthQueryCtx,
   args: ListSessionsArgs,
 ) {
   const rows = ctx.db.query('userSessions')
-  if (args.groupKey === 'recents' || args.search?.trim()) {
+  if (args.groupKey === 'recents') {
     if (args.showHidden) {
       return rows
         .withIndex('by_userId_hidden_lastMessageAt',
@@ -51,10 +52,6 @@ export function sessionListQuery(
     .order('desc')
 }
 
-function titleWords(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
-}
-
 /** Match complete words and allow a prefix on the final word as users type. */
 export function sessionTitleMatcher(text: string) {
   const terms = titleWords(text)
@@ -69,17 +66,18 @@ export function sessionTitleMatcher(text: string) {
   }
 }
 
-/** Resolves personal folder ancestry once per query, without storing search data. */
-export async function sessionSearchMatcher(
+/** Checks folder clauses before hydrating participants for a candidate row. */
+export function folderSearchMatcher(
   ctx: AuthQueryCtx,
   clauses: SessionSearchClause[],
   readTrail?: FolderTrailReader,
 ) {
-  const needsFolders = clauses.some((clause) => clause.key === 'folder')
+  const folderClauses = clauses.filter((clause) => clause.key === 'folder')
+  if (!folderClauses.length) return null
   const namesByFolder = new Map<string, Promise<string[]>>()
 
-  async function folderNames(id?: Id<'sessionFolders'>) {
-    if (!needsFolders || !id) return []
+  function folderNames(id?: Id<'sessionFolders'>) {
+    if (!id) return Promise.resolve<string[]>([])
     let names = namesByFolder.get(id)
     if (!names) {
       const trailPromise = readTrail
@@ -91,11 +89,20 @@ export async function sessionSearchMatcher(
     return names
   }
 
-  return async (item: SessionListItem) =>
-    matchesSessionSearch(clauses, {
-      folderNames: await folderNames(
-        item.folderId as Id<'sessionFolders'> | undefined,
-      ),
+  return async (folderId?: Id<'sessionFolders'>) =>
+    matchesSessionSearch(folderClauses, {
+      folderNames: await folderNames(folderId),
+      participants: [],
+    })
+}
+
+/** Checks participant clauses against a hydrated session list item. */
+export function participantSearchMatcher(clauses: SessionSearchClause[]) {
+  const participantClauses = clauses.filter((clause) => clause.key !== 'folder')
+  if (!participantClauses.length) return null
+  return (item: SessionListItem) =>
+    matchesSessionSearch(participantClauses, {
+      folderNames: [],
       participants: item.participants,
     })
 }

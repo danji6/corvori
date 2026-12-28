@@ -21,23 +21,24 @@ export function usePaginationWindow({
 }: PaginationOptions) {
   const [limit, setLimit] = useState(initialSize)
   const visible = Math.min(limit, loaded)
-  const canShowLess = limit > initialSize
-  const smallerLimit = Math.max(initialSize, limit - PAGE_STEP)
+  const canShowLess = visible > initialSize
+  const smallerLimit = Math.max(initialSize, visible - PAGE_STEP)
 
   const showMore = useCallback(
     (count: number) => {
-      const next = limit + count
+      // Sparse search pages can return fewer items than requested.
+      const next = visible + count
       if (status === 'Exhausted' && loaded <= limit) return
       if (status === 'LoadingMore' || status === 'LoadingFirstPage') return
       if (status === 'CanLoadMore' && next > loaded) loadMore(next - loaded)
       setLimit(next)
     },
-    [limit, status, loaded, loadMore],
+    [limit, visible, status, loaded, loadMore],
   )
 
   const showLess = useCallback(
-    () => setLimit((current) => Math.max(initialSize, current - PAGE_STEP)),
-    [initialSize],
+    () => setLimit(smallerLimit),
+    [smallerLimit],
   )
 
   const reset = useCallback(() => setLimit(initialSize), [initialSize])

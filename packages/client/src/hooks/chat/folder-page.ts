@@ -60,7 +60,7 @@ export function useFolderPage({
           showHidden: showHidden || undefined,
         }
       : 'skip',
-    { initialNumItems: Math.max(1, sessionBudget) },
+    { initialNumItems: Math.max(1, sessionBudget), customPagination: isSearch },
   )
 
   const {
