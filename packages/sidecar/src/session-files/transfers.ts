@@ -1,4 +1,4 @@
-import { lookup } from 'mime-types'
+import { analyzeAttachment } from '@cv/core/attachment-analysis'
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, createWriteStream } from 'node:fs'
 import { link, lstat, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -147,7 +147,6 @@ export async function publishSnapshot(input: Publish, signal: AbortSignal) {
   const source = await resolveTransferTarget(input)
   const stage = stagedFile(input.operationId)
   const filename = attachmentName(input.filename ?? path.basename(source))
-  const mediaType = lookup(filename) || 'application/octet-stream'
   const previous = await uploadedSnapshot(input.operationId)
   if (previous) return previous
 
@@ -163,6 +162,7 @@ export async function publishSnapshot(input: Publish, signal: AbortSignal) {
     }
   }
 
+  const mediaType = await detectStagedMediaType(stage, filename)
   const storageId = await upload(stage, input.url, mediaType, signal)
   const result = { storageId, filename, mediaType }
   const receipt = `${stage}.json`
@@ -229,6 +229,42 @@ function assertUnchanged(
   if (!after.isFile() || changed) {
     throw new Error('The source file changed while publishing')
   }
+}
+
+async function detectStagedMediaType(stage: string, filename: string) {
+  const { size } = await lstat(stage)
+  const handle = await open(stage, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    const analysis = await analyzeAttachment({
+      size,
+      read: (start, end) => readFileSlice(handle, start, end),
+    }, filename)
+    return analysis.mediaType
+  } finally {
+    await handle.close()
+  }
+}
+
+async function readFileSlice(
+  handle: Awaited<ReturnType<typeof open>>,
+  start: number,
+  end: number,
+) {
+  const length = Math.max(0, end - start)
+  if (!length) return new Uint8Array()
+  const buffer = Buffer.allocUnsafe(length)
+  let offset = 0
+  while (offset < length) {
+    const { bytesRead } = await handle.read(
+      buffer,
+      offset,
+      length - offset,
+      start + offset,
+    )
+    if (bytesRead === 0) break
+    offset += bytesRead
+  }
+  return buffer.subarray(0, offset)
 }
 
 async function upload(

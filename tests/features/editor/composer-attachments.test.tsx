@@ -109,6 +109,19 @@ test('adding a large archive only reads a bounded sample', async () => {
   }
 })
 
+test('classifies an extensionless plain text file as an embeddable text attachment', async () => {
+  await mount()
+  await act(async () => {
+    await attachments.addFiles([new File(['some text\n'], 'some text')])
+  })
+  expect(attachments.fileParts).toMatchObject([{
+    filename: 'some text',
+    mediaType: 'text/plain',
+    canEmbed: true,
+  }])
+  expect(attachments.files[0]?.attachmentKind).toBe('text')
+})
+
 test('gives nameless files and large pastes readable filenames', async () => {
   await mount()
   await act(async () => {

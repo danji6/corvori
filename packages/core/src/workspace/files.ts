@@ -3,8 +3,7 @@ import { FILE_TEXT_MAX_BYTES } from '../const'
 /** Max characters of inlined text content for a snapshot or text attachment. */
 export const MAX_TEXT_SNAPSHOT_CHARS = FILE_TEXT_MAX_BYTES
 
-export const WORKSPACE_TEXT_LIMIT_REASON =
-  `text exceeds ${FILE_TEXT_MAX_BYTES} bytes`
+export const WORKSPACE_TEXT_LIMIT_REASON = `text exceeds ${FILE_TEXT_MAX_BYTES} bytes`
 export const WORKSPACE_BINARY_LINK_REASON = 'only UTF-8 text files are included'
 
 /** Max entries of an inlined directory listing. */
@@ -181,7 +180,8 @@ function extensionFromPath(path: string): string {
 }
 
 function extensionFromBaseName(base: string): string {
-  return base.includes('.') ? base.slice(base.lastIndexOf('.') + 1) : base
+  const dot = base.lastIndexOf('.')
+  return dot > 0 && dot < base.length - 1 ? base.slice(dot + 1) : ''
 }
 
 function baseName(path: string): string {

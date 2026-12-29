@@ -110,6 +110,8 @@ const EXTENSION_LANGS: Record<string, string> = {
 }
 
 export function languageFromPath(path: string | undefined): string | undefined {
-  const extension = path?.split('.').pop()?.toLowerCase()
-  return extension ? EXTENSION_LANGS[extension] : undefined
+  const base = path?.split(/[\\/]/).pop()?.toLowerCase()
+  const dot = base ? base.lastIndexOf('.') : -1
+  if (!base || dot <= 0 || dot === base.length - 1) return undefined
+  return EXTENSION_LANGS[base.slice(dot + 1)]
 }

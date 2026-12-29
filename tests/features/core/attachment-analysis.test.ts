@@ -45,6 +45,60 @@ test('identifies SVG by the XML root and keeps text and binary files distinct', 
   }
   expect(await file('notes', 'notes.log')).toMatchObject({ kind: 'text' })
   expect(await file('binary\0', 'notes.log')).toMatchObject({ kind: 'file' })
+  expect(await file('binary\x7f', 'some text')).toMatchObject({ kind: 'file' })
+})
+
+test('detects extensionless and unlisted UTF-8 text files without misclassifying binary formats', async () => {
+  const file = (contents: string, name: string, type = '') =>
+    analyzeLocalAttachment(new File([contents], name, { type }))
+
+  for (const name of [
+    'some text',
+    'LICENSE',
+    '.bashrc',
+    'notes 2026.12.29',
+    'notes.org',
+    'server.log.1',
+    'pdf',
+  ]) {
+    expect(await file('hello world\n', name)).toEqual({
+      kind: 'text',
+      mediaType: 'text/plain',
+    })
+  }
+
+  expect(await file('', 'notes.txt')).toEqual({
+    kind: 'text',
+    mediaType: 'text/plain',
+  })
+  expect(await file('', 'some text')).toEqual({
+    kind: 'file',
+    mediaType: 'application/octet-stream',
+  })
+
+  expect(await file('%PDF-1.7\n1 0 obj\n', 'document')).toEqual({
+    kind: 'file',
+    mediaType: 'application/pdf',
+  })
+  expect(await file('%PDF-1.7 is a header\n', 'notes')).toEqual({
+    kind: 'text',
+    mediaType: 'text/plain',
+  })
+  expect(await file('%!PS-Adobe-3.0\n', 'figure')).toEqual({
+    kind: 'file',
+    mediaType: 'application/octet-stream',
+  })
+  expect(await file('{\\rtf1\\ansi hello}', 'letter')).toEqual({
+    kind: 'file',
+    mediaType: 'application/octet-stream',
+  })
+
+  for (const name of ['payload.bin', 'backup.zip', 'doc.pdf', 'photo.png']) {
+    expect(await file('plain ascii bytes', name)).toEqual({
+      kind: 'file',
+      mediaType: 'application/octet-stream',
+    })
+  }
 })
 
 test('matches MP4 and WebM headers without trusting filename extensions', async () => {

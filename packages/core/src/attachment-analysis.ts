@@ -1,6 +1,7 @@
 import { SaxesParser } from 'saxes'
 
 import { detectAttachmentAudio } from './attachment-audio'
+import { hasNonTextTextSignature, hasPdfSignature, isKnownBinaryFilename } from './attachment-binary'
 import { ATTACHMENT_ANALYSIS_BYTES, type AttachmentAnalysis, type AttachmentKind, attachmentKind, BINARY_ATTACHMENT_TYPE, RASTER_ATTACHMENT_TYPES, SVG_ATTACHMENT_TYPE } from './attachment-kind'
 import { hasMp4Signature, hasWebmSignature } from './attachment-video'
 import { readImageHeader } from './image-header'
@@ -49,6 +50,9 @@ export async function analyzeAttachment(
         ? source.read(offset, offset + 4)
         : Promise.resolve(new Uint8Array()))
   if (audioType) return { kind: 'file', mediaType: audioType }
+  if (hasPdfSignature(bytes)) {
+    return { kind: 'file', mediaType: 'application/pdf' }
+  }
 
   const partial = end < source.size
   const sample = readTextSample(bytes, partial)
@@ -57,18 +61,28 @@ export async function analyzeAttachment(
   if (svgSample !== undefined && isSvg(svgSample)) {
     return { kind: 'image', mediaType: svgType }
   }
-  const namelessText = !filename.trim() && !!sample
-  if (sample !== undefined && (isTextFilename(filename) || namelessText)) {
+  if (sample !== undefined && isPlainTextSample(sample, filename)) {
     return { kind: 'text', mediaType: textType }
   }
 
   return { kind: 'file', mediaType: BINARY_ATTACHMENT_TYPE }
 }
 
+function isPlainTextSample(sample: string, filename: string) {
+  if (isTextFilename(filename)) return true
+  if (!sample) return false
+  if (hasNonTextTextSignature(sample)) return false
+  return !isKnownBinaryFilename(filename)
+}
+
 function readTextSample(bytes: Uint8Array, partial: boolean) {
-  const binary = bytes.some((byte) => byte < 9 || (byte > 13 && byte < 32))
+  const binary = bytes.some(isBinaryControlByte)
   if (binary) return
   return decodeSample(bytes, partial, 'utf-8')
+}
+
+function isBinaryControlByte(byte: number) {
+  return byte < 9 || (byte > 13 && byte < 32) || byte === 0x7f
 }
 
 function readUtf16XmlSample(bytes: Uint8Array, partial: boolean) {

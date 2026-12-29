@@ -1,10 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  detectWorkspaceMediaType,
-  isKnownTextFile,
-  isKnownTextMediaType,
-  isTextFilename,
-} from '@cv/core/workspace/files'
+import { detectWorkspaceMediaType, isKnownTextFile, isKnownTextMediaType, isTextFilename } from '@cv/core/workspace/files'
 import { describe, expect, test } from 'bun:test'
 
 describe('workspace file classification', () => {
@@ -19,10 +14,12 @@ describe('workspace file classification', () => {
     expect(isTextFilename('.env.local')).toBe(true)
   })
 
-  test('falls back to octet stream for unknown extensions', () => {
+  test('falls back to octet stream for unknown extensions and bare names', () => {
     expect(detectWorkspaceMediaType('data/archive.unknown')).toBe(
       'application/octet-stream',
     )
+    expect(detectWorkspaceMediaType('pdf')).toBe('application/octet-stream')
+    expect(isTextFilename('go')).toBe(false)
   })
 
   test('detects known text media types', () => {

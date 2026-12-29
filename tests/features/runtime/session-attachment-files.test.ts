@@ -110,6 +110,34 @@ test('copies once, edits in a chat without a project, and publishes an independe
   expect(new TextDecoder().decode(uploaded)).toBe('edited')
   await writeFile(path.join(directory.cwd, 'out.txt'), 'changed again')
   expect(new TextDecoder().decode(uploaded)).toBe('edited')
+  await writeWorkspaceFile({
+    ...workspace('root'),
+    filePath: 'session://some text',
+    content: 'plain text',
+  })
+  const extensionless = await call('publish', {
+    ...target,
+    operationId: 'publish-extensionless',
+    path: 'session://some text',
+    url: storage.url.href,
+  })
+  expect(await extensionless.json()).toEqual({
+    filename: 'some text',
+    storageId: 'stored_snapshot',
+    mediaType: 'text/plain',
+  })
+  await writeFile(path.join(directory.cwd, 'binary.txt'), Buffer.from([0, 1, 2]))
+  const binaryTextName = await call('publish', {
+    ...target,
+    operationId: 'publish-binary-txt',
+    path: 'session://binary.txt',
+    url: storage.url.href,
+  })
+  expect(await binaryTextName.json()).toEqual({
+    filename: 'binary.txt',
+    storageId: 'stored_snapshot',
+    mediaType: 'application/octet-stream',
+  })
   expect(await readFile(path.join(directory.cwd, 'in', 'notes.txt'))).toEqual(
     Buffer.from(original),
   )
