@@ -1,6 +1,5 @@
-import type { DeclinedYieldToolOutput } from '@cv/core/types'
 import { toDisplayName } from '@cv/core/utils/names'
-import { acceptYieldPart, failYieldParts, isPendingMentionYieldPart, isPendingYieldPart, type MentionYieldPart, type PendingYieldPart, settleYieldParts } from '@cv/core/utils/yield'
+import { isPendingMentionYieldPart, type MentionYieldPart } from '@cv/core/utils/yield'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
@@ -11,7 +10,7 @@ import { getProcessingSegmentRow, listSelectedSegments, patchSegmentParts } from
 import { resolveAuthor } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
 import { getByOwnerId as getSettingsByOwnerId } from '../settings'
-import { cancelScheduledExecution, scheduleStream } from '../stream/execution'
+import { cancelScheduledExecution } from '../stream/execution'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycleClaims'
 import { completeStream } from '../stream/lifecycleTerminal'
 import { listYieldTargets } from '../stream/yieldRequest'
@@ -20,23 +19,12 @@ type ParkedYieldStream = Omit<Doc<'streams'>, 'state'> & {
   state: Extract<StreamState, { phase: 'awaiting_input' }>
 }
 
-type PendingToolYield = {
-  kind: 'tool'
-  stream: ParkedYieldStream
-  request: YieldRequest
-  row: Doc<'messageContents'>
-  part: PendingYieldPart
-}
-
-type PendingMentionYield = {
-  kind: 'mention'
+type PendingYield = {
   stream: ParkedYieldStream
   request: YieldRequest
   row: Doc<'messageContents'>
   part: MentionYieldPart & { state: 'pending' }
 }
-
-type PendingYield = PendingToolYield | PendingMentionYield
 
 type ExpireYieldArgs = { streamId: Id<'streams'>; toolCallId: string }
 
@@ -80,10 +68,7 @@ export async function cancelYield(
   const name = toDisplayName(settings?.displayName)
 
   await cancelScheduledExecution(ctx, pending.stream)
-  await settle(ctx, pending, {
-    accepted: false,
-    reason: `${name} cancelled this request.`,
-  })
+  await decline(ctx, pending, `${name} cancelled this request.`)
   await completeStream(ctx, pending.stream)
 }
 
@@ -101,15 +86,8 @@ export async function expireYield(
   const { stream, request } = pending
   const target = await findTarget(ctx, stream, request.targetAgentId)
   if (!target) {
-    if (pending.kind === 'mention') {
-      await settle(ctx, pending, {
-        accepted: false,
-        reason: 'The requested agent is no longer available.',
-      })
-      await completeStream(ctx, stream)
-      return
-    }
-    await resumeWithoutTarget(ctx, pending)
+    await decline(ctx, pending, 'The requested agent is no longer available.')
+    await completeStream(ctx, stream)
     return
   }
 
@@ -134,7 +112,7 @@ async function requireMemberYield(
   return pending
 }
 
-/** Matches a parked stream's request with its still unsettled yield part. */
+/** Matches a parked stream's request with its still unsettled mention handoff part. */
 async function findPendingYield(
   ctx: QueryCtx,
   stream: Doc<'streams'> | null,
@@ -148,32 +126,17 @@ async function findPendingYield(
   const row = await getProcessingSegmentRow(ctx, stream)
   if (!row) return null
 
-  const toolPart = row.parts.find(
-    (candidate): candidate is PendingYieldPart =>
-      isPendingYieldPart(candidate) && candidate.toolCallId === toolCallId,
-  )
-  if (toolPart) {
-    return {
-      kind: 'tool',
-      stream: stream as ParkedYieldStream,
-      request,
-      row,
-      part: toolPart,
-    }
-  }
-
-  const mentionPart = row.parts.find(
+  const part = row.parts.find(
     (candidate): candidate is MentionYieldPart & { state: 'pending' } =>
       isPendingMentionYieldPart(candidate) && candidate.yieldId === toolCallId,
   )
-  if (!mentionPart) return null
+  if (!part) return null
 
   return {
-    kind: 'mention',
     stream: stream as ParkedYieldStream,
     request,
     row,
-    part: mentionPart,
+    part,
   }
 }
 
@@ -211,48 +174,36 @@ async function settleAccepted(
   agentName: string,
 ) {
   const { stream, row } = pending
-  if (pending.kind === 'mention') {
-    const parts = row.parts.map((candidate) =>
-      candidate === pending.part
-        ? {
-          ...pending.part,
-          state: 'accepted' as const,
-          agent: agentName,
-          targetAgentId: target._id,
-          targetName: agentName,
-        }
-        : candidate
-    )
-    await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
-    if (target._id !== pending.request.targetAgentId) {
-      await updateMentionTriggers(ctx, stream.state.processingMessageId, target._id)
-    }
-    return
-  }
-
-  const parts = acceptYieldPart(row.parts, pending.part.toolCallId, agentName)
+  const parts = row.parts.map((candidate) =>
+    candidate === pending.part
+      ? {
+        ...pending.part,
+        state: 'accepted' as const,
+        agent: agentName,
+        targetAgentId: target._id,
+        targetName: agentName,
+      }
+      : candidate
+  )
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  if (target._id !== pending.request.targetAgentId) {
+    await updateMentionTriggers(ctx, stream.state.processingMessageId, target._id)
+  }
 }
 
-async function settle(
+async function decline(
   ctx: MutationCtx,
   pending: PendingYield,
-  output: DeclinedYieldToolOutput,
+  reason: string,
 ) {
   const { stream, row } = pending
-  if (pending.kind === 'mention') {
-    const parts = row.parts.map((candidate) =>
-      candidate === pending.part
-        ? { ...pending.part, state: 'declined' as const, reason: output.reason }
-        : candidate
-    )
-    await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
-    await updateMentionTriggers(ctx, stream.state.processingMessageId, undefined)
-    return
-  }
-
-  const parts = settleYieldParts(row.parts, output)
+  const parts = row.parts.map((candidate) =>
+    candidate === pending.part
+      ? { ...pending.part, state: 'declined' as const, reason }
+      : candidate
+  )
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  await updateMentionTriggers(ctx, stream.state.processingMessageId, undefined)
 }
 
 /** Updates `triggersTurn` on mention metadata when a handoff is retargeted or cancelled. */
@@ -283,21 +234,4 @@ async function updateMentionTriggers(
     })
     if (changed) await ctx.db.patch(segment._id, { mentions: next })
   }
-}
-
-/** Fails the call when its agent left during the countdown, resuming the turn. */
-async function resumeWithoutTarget(
-  ctx: MutationCtx,
-  { stream, row }: PendingToolYield,
-) {
-  const parts = failYieldParts(
-    row.parts,
-    'The requested agent is no longer available.',
-  )
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
-  // Rescheduling must not cancel the countdown job that is running this
-  await ctx.db.patch(stream._id, {
-    state: { ...stream.state, yield: undefined },
-  })
-  await scheduleStream(ctx, stream._id, { resetAttempt: true })
 }

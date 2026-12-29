@@ -257,7 +257,6 @@ test('entering plan mode can extend a finishing turn and leaving it does not', a
       awaitingApproval: false,
       awaitingQuestions: false,
       awaitingTasks: false,
-      awaitingYield: false,
       awaitingSleep: false,
       hasOutput: { value: true, duration: 1, toolErrors: [], warnings: [] },
       usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },

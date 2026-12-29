@@ -456,116 +456,119 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
     }
   })
 
-  test.each([false, true])('B16: settles each step in one RPC (truncated=%p)', async (truncated) => {
-    const { db, rows, ctx } = skillsDatabase()
-    rows('sessions').push({ _id: 'session', ownerId: 'owner' })
-    rows('sessionMembers').push({
-      _id: 'member-1',
-      sessionId: 'session',
-      userId: 'owner',
-    })
-    rows('userSessions').push({
-      _id: 'us-1',
-      sessionId: 'session',
-      userId: 'owner',
-    })
-    rows('streams').push({
-      _id: 'stream',
-      generation: 1,
-      sessionId: 'session',
-      agentId: 'agent',
-      invokedBy: 'owner',
-      command: { kind: 'invoke' },
-      state: {
-        phase: 'streaming',
-        processingMessageId: 'reply',
-        processingContentId: 'reply-content',
-      },
-      suppressFollowUp: true,
-    })
-    rows('messages').push({
-      _id: 'reply',
-      _creationTime: 1,
-      sessionId: 'session',
-      sender: { type: 'agent', id: 'agent' },
-      role: 'assistant',
-      status: 'processing',
-      selectedVersion: 1,
-    })
-    rows('messageContents').push({
-      _id: 'reply-content',
-      messageId: 'reply',
-      version: 1,
-      segmentIndex: 0,
-      parts: [{ type: 'text', text: 'Done!' }],
-    })
+  test.each([false, true])('B16: settles each step in one RPC (truncated=%p)',
+    async (truncated) => {
+      const { db, rows, ctx } = skillsDatabase()
+      rows('sessions').push({ _id: 'session', ownerId: 'owner' })
+      rows('sessionMembers').push({
+        _id: 'member-1',
+        sessionId: 'session',
+        userId: 'owner',
+      })
+      rows('userSessions').push({
+        _id: 'us-1',
+        sessionId: 'session',
+        userId: 'owner',
+      })
+      rows('streams').push({
+        _id: 'stream',
+        generation: 1,
+        sessionId: 'session',
+        agentId: 'agent',
+        invokedBy: 'owner',
+        command: { kind: 'invoke' },
+        state: {
+          phase: 'streaming',
+          processingMessageId: 'reply',
+          processingContentId: 'reply-content',
+        },
+        suppressFollowUp: true,
+      })
+      rows('messages').push({
+        _id: 'reply',
+        _creationTime: 1,
+        sessionId: 'session',
+        sender: { type: 'agent', id: 'agent' },
+        role: 'assistant',
+        status: 'processing',
+        selectedVersion: 1,
+      })
+      rows('messageContents').push({
+        _id: 'reply-content',
+        messageId: 'reply',
+        version: 1,
+        segmentIndex: 0,
+        parts: [{ type: 'text', text: 'Done!' }],
+      })
 
-    const calls: string[] = []
-    const action = {
-      storage: { store: async () => 'log-blob' as Id<'_storage'> },
-      runQuery: async (ref: Reference) => {
-        calls.push(`query:${getFunctionName(ref)}`)
-        throw new Error(`Unexpected query ${getFunctionName(ref)}`)
-      },
-      runMutation: async (ref: Reference, args: never) => {
-        const name = getFunctionName(ref)
-        calls.push(`mutation:${name}`)
-        if (name === 'streams:_finishStep') {
-          return _finishStep(ctx as unknown as MutationCtx, args)
-        }
-        throw new Error(`Unexpected mutation ${name}`)
-      },
-    } as unknown as ActionCtx
+      const calls: string[] = []
+      const action = {
+        storage: { store: async () => 'log-blob' as Id<'_storage'> },
+        runQuery: async (ref: Reference) => {
+          calls.push(`query:${getFunctionName(ref)}`)
+          throw new Error(`Unexpected query ${getFunctionName(ref)}`)
+        },
+        runMutation: async (ref: Reference, args: never) => {
+          const name = getFunctionName(ref)
+          calls.push(`mutation:${name}`)
+          if (name === 'streams:_finishStep') {
+            return _finishStep(ctx as unknown as MutationCtx, args)
+          }
+          throw new Error(`Unexpected mutation ${name}`)
+        },
+      } as unknown as ActionCtx
 
-    const execution = { streamId: 'stream' as Id<'streams'>, generation: 1 }
-    const setup = {
-      stream: await db.get('stream'),
-      planMode: false,
-      requestLog: { request: { messages: [] }, response: { ok: true } },
-      hasChangeSet: () => false,
-    } as unknown as PreparedStreamStep
+      const execution = { streamId: 'stream' as Id<'streams'>, generation: 1 }
+      const setup = {
+        stream: await db.get('stream'),
+        planMode: false,
+        requestLog: { request: { messages: [] }, response: { ok: true } },
+        hasChangeSet: () => false,
+      } as unknown as PreparedStreamStep
 
-    const stepResult = {
-      shouldContinue: true,
-      awaitingApproval: false,
-      awaitingQuestions: false,
-      awaitingTasks: false,
-      awaitingYield: false,
-      awaitingSleep: false,
-      hasOutput: { value: true, duration: 10, toolErrors: [], warnings: [] },
-      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      titleText: undefined,
-    }
+      const stepResult = {
+        shouldContinue: true,
+        awaitingApproval: false,
+        awaitingQuestions: false,
+        awaitingTasks: false,
+        awaitingSleep: false,
+        hasOutput: { value: true, duration: 10, toolErrors: [], warnings: [] },
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        titleText: undefined,
+      }
 
-    // Step 1: continuation settles in 1 single mutation (0 queries)
-    expect(
-      await finishProviderStep(action, execution, { kind: 'invoke' }, setup, stepResult),
-    ).toBe(true)
-    expect(calls).toEqual(['mutation:streams:_finishStep'])
+      // Step 1: continuation settles in 1 single mutation (0 queries)
+      expect(
+        await finishProviderStep(action, execution, { kind: 'invoke' }, setup,
+          stepResult),
+      ).toBe(true)
+      expect(calls).toEqual(['mutation:streams:_finishStep'])
 
-    // Both final outcomes keep the log and the last request's usage.
-    calls.length = 0
-    expect(
-      await finishProviderStep(
-        action,
-        execution,
-        { kind: 'invoke' },
-        setup,
-        { ...stepResult, shouldContinue: false, ...(truncated && { truncated }) },
-      ),
-    ).toBe(false)
-    expect(calls).toEqual(['mutation:streams:_finishStep'])
-    expect(await db.get('stream')).toBeNull()
-    const reply = await db.get('reply')
-    expect(reply).toMatchObject({ status: 'done' })
-    if (truncated) {
-      expect(reply?.metadata).toMatchObject({ error: expect.stringContaining('token limit') })
-    } else {
-      expect(reply?.metadata).toMatchObject({ error: undefined })
-    }
-    expect(rows('sessionState')[0]).toMatchObject({
-      log: 'log-blob',
-      usage: { totalTokens: 30 },
+      // Both final outcomes keep the log and the last request's usage.
+      calls.length = 0
+      expect(
+        await finishProviderStep(
+          action,
+          execution,
+          { kind: 'invoke' },
+          setup,
+          { ...stepResult, shouldContinue: false, ...(truncated && { truncated }) },
+        ),
+      ).toBe(false)
+      expect(calls).toEqual(['mutation:streams:_finishStep'])
+      expect(await db.get('stream')).toBeNull()
+      const reply = await db.get('reply')
+      expect(reply).toMatchObject({ status: 'done' })
+      if (truncated) {
+        expect(reply?.metadata).toMatchObject({
+          error: expect.stringContaining('token limit'),
+        })
+      } else {
+        expect(reply?.metadata).toMatchObject({ error: undefined })
+      }
+      expect(rows('sessionState')[0]).toMatchObject({
+        log: 'log-blob',
+        usage: { totalTokens: 30 },
+      })
     })
-  })
 })

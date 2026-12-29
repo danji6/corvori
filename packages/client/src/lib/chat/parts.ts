@@ -2,7 +2,6 @@ import type { FileItem } from '@/hooks'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
 import * as ToolNames from '@cv/core/tool-names'
-import type { YieldToolOutput } from '@cv/core/types'
 import type { ShellReportPart } from '@cv/core/types/tools'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
@@ -226,34 +225,13 @@ export type FooterHandoff =
 
 /** Extracts a settled hand-off summary for footer folding, or null if it stays inline. */
 export function settledHandoffFromPart(part: unknown): FooterHandoff | null {
-  if (isMentionYieldPart(part)) {
-    if (part.state === 'accepted') {
-      return { accepted: true, agent: part.agent ?? part.targetName }
-    }
-    if (part.state === 'declined') {
-      return { accepted: false, ...(part.reason && { reason: part.reason }) }
-    }
-    return null
+  if (!isMentionYieldPart(part)) return null
+  if (part.state === 'accepted') {
+    return { accepted: true, agent: part.agent ?? part.targetName }
   }
-
-  const candidate = part as UIMessage['parts'][number]
-  if (
-    isToolUIPart(candidate)
-    && candidate.type === ToolNames.YIELD_TOOL_PART_TYPE
-    && candidate.state === 'output-available'
-  ) {
-    const output = candidate.output as YieldToolOutput | undefined
-    if (output?.accepted === true) {
-      return { accepted: true, agent: output.agent }
-    }
-    if (output?.accepted === false) {
-      return {
-        accepted: false,
-        ...(output.reason && { reason: output.reason }),
-      }
-    }
+  if (part.state === 'declined') {
+    return { accepted: false, ...(part.reason && { reason: part.reason }) }
   }
-
   return null
 }
 

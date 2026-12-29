@@ -1,7 +1,6 @@
 export const VISUALIZE_TOOL_NAME = 'visualize'
 export const ASK_TOOL_NAME = 'ask'
 export const SLEEP_TOOL_NAME = 'sleep'
-export const YIELD_TOOL_NAME = 'yield'
 export const TASK_TOOL_NAME = 'task'
 export const SEND_MESSAGE_TOOL_NAME = 'send_message'
 
@@ -44,7 +43,6 @@ export const SEARCH_MEMORIES_TOOL_PART_TYPE = `tool-${SEARCH_MEMORIES_TOOL_NAME}
 export const UPDATE_MEMORY_TOOL_PART_TYPE = `tool-${UPDATE_MEMORY_TOOL_NAME}` as const
 export const ASK_TOOL_PART_TYPE = `tool-${ASK_TOOL_NAME}` as const
 export const SLEEP_TOOL_PART_TYPE = `tool-${SLEEP_TOOL_NAME}` as const
-export const YIELD_TOOL_PART_TYPE = `tool-${YIELD_TOOL_NAME}` as const
 export const SEND_MESSAGE_TOOL_PART_TYPE = `tool-${SEND_MESSAGE_TOOL_NAME}` as const
 export const TASK_TOOL_PART_TYPE = `tool-${TASK_TOOL_NAME}` as const
 export const SHELL_TOOL_PART_TYPE = `tool-${SHELL_TOOL_NAME}` as const // dprint-ignore

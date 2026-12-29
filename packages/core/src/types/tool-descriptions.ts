@@ -86,11 +86,6 @@ const ask = inline`
   sense. The user may choose options, add context, write a different answer,
   or skip a question.`
 
-const _yield = inline`
-  Yield the next turn to another agent in this conversation. Pass the name of
-  the agent who should respond next. Call this last and on its own: your turn
-  ends when the request is accepted.`
-
 const task = [
   inline`
     Delegate a task to a sub-agent that works in its own separate session in the
@@ -242,7 +237,6 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.EDIT_TODO_TOOL_NAME]: editTodo,
   [ToolNames.ASK_TOOL_NAME]: ask,
   [ToolNames.SLEEP_TOOL_NAME]: sleep,
-  [ToolNames.YIELD_TOOL_NAME]: _yield,
   [ToolNames.TASK_TOOL_NAME]: task,
   [ToolNames.SEND_MESSAGE_TOOL_NAME]: sendMessage,
   [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,

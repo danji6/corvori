@@ -1,7 +1,6 @@
 'use node'
 
 import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
-import { hasPendingYield } from '@cv/core/utils/yield'
 import { isScriptChild } from '@cv/core/workspace/exec'
 
 import { internal } from '../../_generated/api'
@@ -58,7 +57,6 @@ export async function resumeToolBatch(
   const parts = setup.output.parts
   const { command } = setup.stream
   const awaitingSleep = parts.some(isPendingSleep)
-  const awaitingYield = hasPendingYield(parts) // dprint-ignore
 
   // Give queued compaction a boundary between approval settlement and dispatch.
   const approvedDirectCall = parts.some(part =>
@@ -72,12 +70,12 @@ export async function resumeToolBatch(
 
   const execStatus = await resumeExec(ctx, execution, setup, windowDeadline)
   if (execStatus !== 'ready') return execStatus
-  if (awaitingSleep || awaitingYield) {
+  if (awaitingSleep) {
     return settleToolBatch(
       ctx,
       execution,
       command,
-      awaitingSleep,
+      true,
       setup.hasChangeSet?.(),
     )
   }

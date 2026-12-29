@@ -160,58 +160,67 @@ async function batchRunner(f: ReturnType<typeof fixture>, args: StreamExecutionA
     } as unknown as PreparedStreamStep, Date.now() + 30_000)
 }
 
-test('a failed save continues the turn and a successful retry ends it after the whole exec batch settles', async () => {
-  const server = await startExecSidecar()
-  const previousUrl = process.env.SIDECAR_URL
-  const previousSecret = process.env.SIDECAR_SECRET
-  process.env.SIDECAR_URL = server.url
-  process.env.SIDECAR_SECRET = server.secret
-  try {
-    const f = fixture()
-    const run = await batchRunner(f, execution)
-    await f.db.patch(f.row._id, {
-      parts: [execPart('invalid', 'await tools.write_plan({ content: " " })')],
-    })
-    expect(await run()).toBe('reload')
-    expect(f.row.parts[0]).toMatchObject({
-      state: 'output-error',
-      errorText: expect.stringContaining('The plan is empty'),
-    })
-    expect(f.rows('planPresentations')).toHaveLength(0)
-    expect(await run()).toBe('ready')
+test(
+  'a failed save continues the turn and a successful retry ends it after the whole exec batch settles',
+  async () => {
+    const server = await startExecSidecar()
+    const previousUrl = process.env.SIDECAR_URL
+    const previousSecret = process.env.SIDECAR_SECRET
+    process.env.SIDECAR_URL = server.url
+    process.env.SIDECAR_SECRET = server.secret
+    try {
+      const f = fixture()
+      const run = await batchRunner(f, execution)
+      await f.db.patch(f.row._id, {
+        parts: [execPart('invalid', 'await tools.write_plan({ content: " " })')],
+      })
+      expect(await run()).toBe('reload')
+      expect(f.row.parts[0]).toMatchObject({
+        state: 'output-error',
+        errorText: expect.stringContaining('The plan is empty'),
+      })
+      expect(f.rows('planPresentations')).toHaveLength(0)
+      expect(await run()).toBe('ready')
 
-    await f.db.patch(f.row._id, {
-      parts: [...f.row.parts,
-        execPart('save', `await tools.write_plan({ content: ${JSON.stringify(draft)} })`),
-        execPart('revise', `await tools.edit_plan({ edits: [
+      await f.db.patch(f.row._id, {
+        parts: [
+          ...f.row.parts,
+          execPart('save',
+            `await tools.write_plan({ content: ${JSON.stringify(draft)} })`),
+          execPart('revise', `await tools.edit_plan({ edits: [
           { oldText: 'Review the draft', newText: 'Verify the result' }
         ] })`),
-      ],
-    })
-    expect(await run()).toBe('reload')
-    expect(await getReview(f.ctx, f.review())).toMatchObject({
-      content: draft, canApprove: false,
-    })
-    expect(await run()).toBe('stop')
-    expect(f.rows('planPresentations')).toHaveLength(1)
-    expect(await getReview(f.ctx, f.review())).toMatchObject({
-      content: updated, revision: 2, canApprove: true,
-    })
-    for (const id of ['save', 'revise']) {
-      expect(f.row.parts.find(part => part.toolCallId === id))
-        .toMatchObject({ state: 'output-available', output: 'null' })
+        ],
+      })
+      expect(await run()).toBe('reload')
+      expect(await getReview(f.ctx, f.review())).toMatchObject({
+        content: draft,
+        canApprove: false,
+      })
+      expect(await run()).toBe('stop')
+      expect(f.rows('planPresentations')).toHaveLength(1)
+      expect(await getReview(f.ctx, f.review())).toMatchObject({
+        content: updated,
+        revision: 2,
+        canApprove: true,
+      })
+      for (const id of ['save', 'revise']) {
+        expect(f.row.parts.find(part => part.toolCallId === id))
+          .toMatchObject({ state: 'output-available', output: 'null' })
+      }
+      expect(await f.db.get('message')).toMatchObject({ status: 'done' })
+      expect(await f.db.get('session')).toMatchObject({ mode: 'plan' })
+      expect(f.rows('streams')).toHaveLength(0)
+    } finally {
+      if (previousUrl === undefined) delete process.env.SIDECAR_URL
+      else process.env.SIDECAR_URL = previousUrl
+      if (previousSecret === undefined) delete process.env.SIDECAR_SECRET
+      else process.env.SIDECAR_SECRET = previousSecret
+      await server.close()
     }
-    expect(await f.db.get('message')).toMatchObject({ status: 'done' })
-    expect(await f.db.get('session')).toMatchObject({ mode: 'plan' })
-    expect(f.rows('streams')).toHaveLength(0)
-  } finally {
-    if (previousUrl === undefined) delete process.env.SIDECAR_URL
-    else process.env.SIDECAR_URL = previousUrl
-    if (previousSecret === undefined) delete process.env.SIDECAR_SECRET
-    else process.env.SIDECAR_SECRET = previousSecret
-    await server.close()
-  }
-}, 30_000)
+  },
+  30_000,
+)
 
 test('finishes a plan turn when resuming after the exec result was persisted', async () => {
   const f = fixture()
@@ -219,27 +228,6 @@ test('finishes a plan turn when resuming after the exec result was persisted', a
   const run = await batchRunner(f, execution)
   expect(await run()).toBe('stop')
   expect(await getReview(f.ctx, f.review())).toMatchObject({ canApprove: true })
-})
-
-test('a saved plan ends the turn with a queued handoff settled', async () => {
-  const f = fixture()
-  await applyToolChange(f.ctx, { ...execution, content: draft, toolCallId: 'write' })
-  await f.db.patch(f.row._id, {
-    parts: [...f.row.parts, {
-      type: 'tool-yield',
-      toolCallId: 'queued-yield',
-      state: 'input-available',
-      input: { name: 'Another agent' },
-    }],
-  })
-  const run = await batchRunner(f, execution)
-  expect(await run()).toBe('stop')
-  expect(await getReview(f.ctx, f.review())).toMatchObject({ canApprove: true })
-  expect(f.row.parts.at(-1)).toMatchObject({
-    toolCallId: 'queued-yield',
-    state: 'output-error',
-    errorText: 'The plan is ready for user review.',
-  })
 })
 
 test('exec writes and edits update one live snapshot, including after a stale stream patch', async () => {
@@ -302,7 +290,10 @@ test('a later invocation creates a new review even when resuming the same messag
     current: true,
     canApprove: false,
   })
-  const run = await batchRunner(f, { ...execution, streamId: stream._id as Id<'streams'> })
+  const run = await batchRunner(f, {
+    ...execution,
+    streamId: stream._id as Id<'streams'>,
+  })
   expect(await run()).toBe('ready')
 
   await f.db.patch(f.row._id, {

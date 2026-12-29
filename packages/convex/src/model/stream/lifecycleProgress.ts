@@ -1,7 +1,6 @@
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { serializedSize } from '@cv/core/utils/size'
-import { hasPendingYield } from '@cv/core/utils/yield'
 import { pendingExecScript } from '@cv/core/workspace/exec'
 import { mergeScriptDecisions, publishReview, publishScriptQuestions } from '../workspaceExec/approval'
 
@@ -125,7 +124,7 @@ export async function consumeInterjections(
   // chance to run the tool.
   if (
     row
-    && (row.parts.some(pendingExecScript) || hasPendingYield(row.parts)
+    && (row.parts.some(pendingExecScript)
       || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
   ) return false
   if (hasPendingShellWait(row)) return false
@@ -201,7 +200,7 @@ export async function _continue(
 
   if (
     row
-    && (row.parts.some(pendingExecScript) || hasPendingYield(row.parts)
+    && (row.parts.some(pendingExecScript)
       || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
   ) return true
   if (await startQueuedStepCompaction(ctx, stream)) return false

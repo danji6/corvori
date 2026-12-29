@@ -1,6 +1,7 @@
 'use node'
 
 import type { ModelMessage } from '@ai-sdk/provider-utils'
+import { systemNote } from '@cv/core/utils/blocks'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
@@ -86,6 +87,20 @@ type PrefixOptions = {
   clips?: ClipEmbedding
 }
 
+const MULTI_AGENT_MENTION_NOTE = systemNote(
+  'Multiple agents are in this conversation. Write @Name in your reply to hand the next turn to another agent; refer to them by plain Name without @ when you do not want to hand off.',
+)
+
+function withMultiAgentMentionNote(
+  systemPrompt: string | undefined,
+  data: StreamContext,
+) {
+  if ((data.agentCount ?? 0) <= 1 || data.session?.parent) return systemPrompt
+  return systemPrompt
+    ? `${systemPrompt}\n\n${MULTI_AGENT_MENTION_NOTE}`
+    : MULTI_AGENT_MENTION_NOTE
+}
+
 /** Builds the chat prefix before adding any operation-specific instructions. */
 export async function buildProviderPrefix(
   ctx: ActionCtx,
@@ -103,10 +118,11 @@ export async function buildProviderPrefix(
     clips,
   }: PrefixOptions,
 ) {
-  const { systemPrompt, remainingPrompts } = buildSystemPrompt(
+  const { systemPrompt: baseSystemPrompt, remainingPrompts } = buildSystemPrompt(
     prompts,
     (value) => value,
   )
+  const systemPrompt = withMultiAgentMentionNote(baseSystemPrompt, data)
   const messages = await buildProviderHistory(ctx, data, remainingPrompts, {
     clips,
     toolNames,

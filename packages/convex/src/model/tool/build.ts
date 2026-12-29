@@ -45,7 +45,6 @@ import { createSendMessageTool, createTaskTool } from './task'
 import { createEditTodoTool, createWriteTodoTool } from './todo'
 import { createVisualizeTool } from './visualize'
 import { createWebFetchTool, createWebSearchTool } from './web'
-import { createYieldTool } from './yieldTurn'
 
 /** Session data the tool builder needs. */
 export type ToolSession = Pick<Session, '_id' | 'workspace' | 'parent'> & {
@@ -451,8 +450,6 @@ async function createManifestTool(
       return createAskTool()
     case ToolNames.SLEEP_TOOL_NAME:
       return createSleepTool()
-    case ToolNames.YIELD_TOOL_NAME:
-      return createYieldTool()
     case ToolNames.SEND_MESSAGE_TOOL_NAME:
       return createSendMessageTool()
     case ToolNames.TASK_TOOL_NAME:

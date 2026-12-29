@@ -2,7 +2,6 @@ import { usableContextWindow } from '@cv/core/discovered-model'
 import { messagePosition } from '@cv/core/message-position'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
-import { hasPendingYield } from '@cv/core/utils/yield'
 import { pendingExecScript } from '@cv/core/workspace/exec'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -95,7 +94,6 @@ function hasUnsettledWork(parts: unknown[]) {
     parts.some(isApprovedToolAwaitingExecution)
     || hasPendingToolApprovals(parts)
     || hasPendingQuestions(parts)
-    || hasPendingYield(parts)
     || hasUnsettledTaskParts(parts)
     || parts.some(pendingExecScript)
     || parts.some(isPendingSleep)

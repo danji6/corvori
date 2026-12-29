@@ -71,7 +71,6 @@ const STANDALONE_TOOL_TYPES: ReadonlySet<string> = new Set([
   ToolNames.ASK_TOOL_PART_TYPE,
   ToolNames.VISUALIZE_TOOL_PART_TYPE,
   ToolNames.TASK_TOOL_PART_TYPE,
-  ToolNames.YIELD_TOOL_PART_TYPE,
 ])
 
 function isWorkContent(group: PartGroup): boolean {

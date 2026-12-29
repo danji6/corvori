@@ -1,76 +1,6 @@
-import * as ToolNames from '../tool-names'
-import type { DeclinedYieldToolOutput, YieldToolInput } from '../types'
-
-/** Model-facing result used when the user stops a turn during a yield request. */
-export const ABORTED_YIELD_TOOL_OUTPUT: DeclinedYieldToolOutput = {
-  accepted: false,
-  reason: 'The user stopped this turn before the request was accepted.',
-}
-
-export type PendingYieldPart = {
-  type: typeof ToolNames.YIELD_TOOL_PART_TYPE
-  toolCallId: string
-  state: 'input-available'
-  input: YieldToolInput
-}
-
-/** Narrows a persisted AI SDK part to an unsettled yield call. */
-export function isPendingYieldPart(part: unknown): part is PendingYieldPart {
-  const typed = part as Partial<PendingYieldPart>
-  return (
-    typed?.type === ToolNames.YIELD_TOOL_PART_TYPE
-    && typed.state === 'input-available'
-    && typeof typed.toolCallId === 'string'
-  )
-}
-
-/** Whether a provider step still contains an unsettled yield call. */
-export function hasPendingYield(parts: readonly unknown[]): boolean {
-  return parts.some(isPendingYieldPart)
-}
-
-/** Marks a matching pending yield call as accepted by the given agent. */
-export function acceptYieldPart<T>(
-  parts: readonly T[],
-  toolCallId: string,
-  agent: string,
-): T[] {
-  return parts.map((part) =>
-    isPendingYieldPart(part) && part.toolCallId === toolCallId
-      ? ({
-        ...part,
-        state: 'output-available',
-        output: { accepted: true, agent },
-      } as T)
-      : part
-  )
-}
-
-/** Settles pending yield calls with a model-facing result. */
-export function settleYieldParts<T>(
-  parts: readonly T[],
-  output: DeclinedYieldToolOutput,
-): T[] {
-  return parts.map((part) =>
-    isPendingYieldPart(part)
-      ? ({ ...part, state: 'output-available', output } as T)
-      : part
-  )
-}
-
-/** Gracefully settles a pending yield when its turn is stopped by the user. */
-export function settleAbortedYieldParts<T>(parts: readonly T[]): T[] {
-  return settleYieldParts(parts, ABORTED_YIELD_TOOL_OUTPUT)
-}
-
-/** Fails pending yield calls, leaving the turn free to continue. */
-export function failYieldParts<T>(parts: readonly T[], errorText: string): T[] {
-  return parts.map((part) =>
-    isPendingYieldPart(part)
-      ? ({ ...part, state: 'output-error', errorText } as T)
-      : part
-  )
-}
+/** Reason recorded when the user stops a turn during a pending handoff. */
+export const ABORTED_YIELD_REASON =
+  'The user stopped this turn before the request was accepted.'
 
 export type MentionYieldPart = {
   type: 'mention-yield'
@@ -107,7 +37,7 @@ export function settleAbortedMentionYieldParts<T>(parts: readonly T[]): T[] {
       ? ({
         ...part,
         state: 'declined',
-        reason: ABORTED_YIELD_TOOL_OUTPUT.reason,
+        reason: ABORTED_YIELD_REASON,
       } as T)
       : part
   )

@@ -3,54 +3,11 @@ import { CornerDownRightIcon } from '@/components/ui/icons'
 import { useChatMessage, useLinkedAgents } from '@/hooks/chat'
 import { useYieldRequest } from '@/hooks/chat/yield'
 import { useCountdown } from '@/hooks/countdown'
-import type { SourceMessagePart } from '@/lib/chat/combine'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import type { YieldToolInput, YieldToolOutput } from '@cv/core/types'
 import type { MentionYieldPart } from '@cv/core/utils/yield'
 import { useMemo, useState } from 'react'
 
 import { AgentCombobox, type AgentItem } from '../../sessions/agent-combobox'
-import type { ToolRendererProps } from './tool-part-block'
-import { ToolShell } from './tool-shell'
-
-/** Renders a hand-off request with its confirmation, or how it was settled. */
-export function YieldBlock(props: ToolRendererProps) {
-  const { part } = props
-  const messageId = (part as SourceMessagePart).sourceMessageId ?? props.messageId
-  const { request, actions } = useYieldRequest(part.toolCallId)
-
-  if (request && actions && part.state === 'input-available') {
-    return (
-      <YieldConfirmation
-        messageId={messageId}
-        requestedName={(part.input as YieldToolInput | undefined)?.name}
-        targetAgentId={request.targetAgentId}
-        fireAt={request.fireAt}
-        actions={actions}
-      />
-    )
-  }
-
-  const output = part.state === 'output-available'
-    ? (part.output as YieldToolOutput | undefined)
-    : undefined
-
-  return (
-    <ToolShell
-      data-slot='yield-block'
-      {...props}
-      label={
-        <span className='font-medium'>
-          {settledLabel(output)}
-        </span>
-      }
-    >
-      {output?.accepted === false && (
-        <p className='text-muted-foreground text-xs'>{output.reason}</p>
-      )}
-    </ToolShell>
-  )
-}
 
 /** Renders an agent `@mention` hand-off confirmation or its settled status. */
 export function MentionYieldBlock({
@@ -96,13 +53,6 @@ export function MentionYieldBlock({
       )}
     </div>
   )
-}
-
-function settledLabel(output: YieldToolOutput | undefined) {
-  if (!output) return 'Hand off turn'
-  return output.accepted
-    ? `Handed the turn to ${output.agent}`
-    : 'Hand-off cancelled'
 }
 
 function handoffStatus(remaining: number | undefined) {

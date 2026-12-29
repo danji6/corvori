@@ -6,7 +6,6 @@ import { STREAM_PATCH_INTERVAL_MS } from '@cv/core/const'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { isMcpResult } from '@cv/core/types/mcp-result'
-import { hasPendingYield } from '@cv/core/utils/yield'
 import { EXEC_LIMITS, type ScriptCall, type ScriptReply } from '@cv/core/workspace/exec'
 import type { ToolExecutionOptions } from 'ai'
 
@@ -141,9 +140,6 @@ async function resumeChild(
 
   if (part.state === 'approval-requested') {
     return 'approval'
-  }
-  if (part.state === 'input-available' && part.scriptYieldQueued) {
-    return { sequence, value: { queued: true } }
   }
   if (part.state === 'input-available' && part.scriptWaitingForInput) {
     return 'input'
@@ -317,7 +313,6 @@ async function streamChildProgress(
 
 const isTurnTool = (name: string) =>
   name === ToolNames.ASK_TOOL_NAME
-  || name === ToolNames.YIELD_TOOL_NAME
   || name === ToolNames.TASK_TOOL_NAME
   || name === ToolNames.SEND_MESSAGE_TOOL_NAME
   || name === ToolNames.SLEEP_TOOL_NAME
@@ -343,21 +338,6 @@ async function runTurnTool(
       scriptWaitingForInput: true,
     })
     return 'input'
-  }
-  if (name === ToolNames.YIELD_TOOL_NAME) {
-    const queued = journal.parts.filter(item =>
-      item.toolCallId !== part.toolCallId
-      && (!item.scriptId || item.scriptYieldQueued)
-    )
-    if (hasPendingYield(queued)) {
-      return failChild(journal, part, sequence, 'Only one yield may be queued per turn')
-    }
-    await journal.put({
-      ...part,
-      state: 'input-available',
-      scriptYieldQueued: true,
-    })
-    return { sequence, value: { queued: true } }
   }
 
   if (

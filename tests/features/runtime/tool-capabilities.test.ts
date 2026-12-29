@@ -76,7 +76,9 @@ test('selected memory tools are available with automatic recall off', () => {
 
 test('an unavailable embedding index blocks both selected memory tools', () => {
   const selected = ['update_memory', 'search_memories']
-  const manifest = resolveToolManifest(input(selected, { availability: { memories: false } }))
+  const manifest = resolveToolManifest(
+    input(selected, { availability: { memories: false } }),
+  )
   expect(manifest.names).toEqual([])
 })
 
@@ -92,6 +94,7 @@ test('configured resources never grant unselected built-ins or delegation contex
       'write_file',
       'edit_file',
       'shell_output',
+      'yield',
       'plan',
       'todo',
       'shell',

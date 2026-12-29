@@ -15,7 +15,6 @@ import { shellFields } from '@cv/convex/model/tool/shellFields'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { createSleepTool } from '@cv/convex/model/tool/sleep'
 import { createVisualizeTool } from '@cv/convex/model/tool/visualize'
-import { createYieldTool } from '@cv/convex/model/tool/yieldTurn'
 import { mergeScriptDecisions } from '@cv/convex/model/workspaceExec/approval'
 import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
 import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/history'
@@ -217,7 +216,9 @@ test('visualize publishes the original fragment once for direct and exec calls',
   const visual = { title: 'Graph', html: '<svg></svg>' }
   const f = await fixture(
     'return await tools.visualize(' + JSON.stringify(visual) + ')',
-    { visualize: await createVisualizeTool() }, {}, undefined,
+    { visualize: await createVisualizeTool() },
+    {},
+    undefined,
     [{ toolName: 'visualize', input: visual }],
   )
   expect(await f.run()).toBe('settled')
@@ -225,7 +226,9 @@ test('visualize publishes the original fragment once for direct and exec calls',
   expect(parts).toHaveLength(2)
   for (const part of parts) {
     expect(part).toMatchObject({
-      input: visual, state: 'output-available', output: { published: true },
+      input: visual,
+      state: 'output-available',
+      output: { published: true },
     })
   }
 })
@@ -761,20 +764,18 @@ test('exec distinguishes inaccessible tools, unknown names, and a missing runtim
   ])
 })
 
-test('queues yield while a timer, question, and approval settle independently', async () => {
+test('timer, question, and approval settle independently in one exec script', async () => {
   let writes = 0
   const f = await fixture(`
-    const [queued, reply, count, wait] = await Promise.all([
-      tools.yield({ name: 'Ada' }),
+    const [reply, count, wait] = await Promise.all([
       tools.ask({ questions: [{ question: 'Where next?', options: [{label:'A'},{label:'B'}] }] }),
       tools.write_file({ path: 'draft' }),
       tools.sleep({ seconds: 300 }),
     ])
-    return { queued, reply, count, wait }
+    return { reply, count, wait }
   `, {
     ask: await createAskTool(),
     sleep: await createSleepTool(),
-    yield: await createYieldTool(),
     write_file: tool({
       inputSchema: input,
       needsApproval: true,
@@ -783,10 +784,6 @@ test('queues yield while a timer, question, and approval settle independently', 
   })
 
   expect(await f.run()).toBe('blocked')
-  expect(f.parts().find(part => part.type === 'tool-yield')).toMatchObject({
-    scriptYieldQueued: true,
-    state: 'input-available',
-  })
   expect(f.parts().find(part => part.type === 'tool-ask')).toMatchObject({
     scriptWaitingForInput: true,
     state: 'input-available',
@@ -810,26 +807,11 @@ test('queues yield while a timer, question, and approval settle independently', 
   f.answer(reply)
   expect(await f.run()).toBe('settled')
   expect(JSON.parse(String(f.script().output))).toEqual({
-    queued: { queued: true },
     reply,
     count: 1,
     wait: { wakeAt },
   })
   expect(writes).toBe(1)
-})
-
-test('rejects duplicate yields and cancels the queued request if its script fails', async () => {
-  const f = await fixture(`
-    await tools.yield({ name: 'Ada' })
-    const [duplicate] = await Promise.allSettled([tools.yield({ name: 'Bob' })])
-    throw new Error('Second yield was ' + duplicate.status)
-  `, { yield: await createYieldTool() })
-
-  expect(await f.run()).toBe('settled')
-  expect(f.script().errorText).toContain('Second yield was rejected')
-  const yields = f.parts().filter(part => part.type === 'tool-yield')
-  expect(yields).toHaveLength(2)
-  expect(yields.every(part => part.state === 'output-error')).toBe(true)
 })
 
 test('direct and nested timers coexist while independent work runs once', async () => {

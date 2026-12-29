@@ -488,7 +488,6 @@ import type * as model_tool_todo from "../model/tool/todo.js";
 import type * as model_tool_toolkitCatalog from "../model/tool/toolkitCatalog.js";
 import type * as model_tool_visualize from "../model/tool/visualize.js";
 import type * as model_tool_web from "../model/tool/web.js";
-import type * as model_tool_yieldTurn from "../model/tool/yieldTurn.js";
 import type * as model_toolkits_access from "../model/toolkits/access.js";
 import type * as model_toolkits_actions from "../model/toolkits/actions.js";
 import type * as model_toolkits_capacity from "../model/toolkits/capacity.js";
@@ -1092,7 +1091,6 @@ declare const fullApi: ApiFromModules<{
   "model/tool/toolkitCatalog": typeof model_tool_toolkitCatalog;
   "model/tool/visualize": typeof model_tool_visualize;
   "model/tool/web": typeof model_tool_web;
-  "model/tool/yieldTurn": typeof model_tool_yieldTurn;
   "model/toolkits/access": typeof model_toolkits_access;
   "model/toolkits/actions": typeof model_toolkits_actions;
   "model/toolkits/capacity": typeof model_toolkits_capacity;

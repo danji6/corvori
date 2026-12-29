@@ -55,4 +55,6 @@ export type StreamContext = {
   changeSetPhase?: Doc<'changeSets'>['phase']
   changeSetMessageId?: Id<'messages'>
   spawnableAgents: SpawnableAgent[]
+  userCount?: number
+  agentCount?: number
 }

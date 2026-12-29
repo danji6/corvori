@@ -59,13 +59,6 @@ export const TOOL_CAPABILITIES = [
     tools: [ToolNames.TASK_TOOL_NAME, ToolNames.SEND_MESSAGE_TOOL_NAME],
   },
   {
-    name: ToolNames.YIELD_TOOL_NAME,
-    label: 'Hand off turns',
-    description: 'Let another agent respond next.',
-    category: 'collaboration',
-    tools: [ToolNames.YIELD_TOOL_NAME],
-  },
-  {
     name: ToolNames.BROWSER_TOOL_NAME,
     label: 'Browser',
     description: 'Inspect and interact with a browser.',
@@ -203,10 +196,14 @@ export function hasFilesystemTools(names: readonly string[]) {
   return FILESYSTEM_TOOL_NAMES.some((name) => names.includes(name))
 }
 
+const RETIRED_TOOL_NAMES = new Set<string>(['yield'])
+
 /** Drops retired member selections while preserving independent external choices. */
 export function normalizeToolSelection(names: readonly string[] = []) {
   return [...new Set(names)].filter(
-    (name) => !isReservedToolName(name) || capabilityNames.has(name),
+    (name) =>
+      !RETIRED_TOOL_NAMES.has(name)
+      && (!isReservedToolName(name) || capabilityNames.has(name)),
   )
 }
 

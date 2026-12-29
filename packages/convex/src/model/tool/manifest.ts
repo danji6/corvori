@@ -140,7 +140,6 @@ function builtinEligible(
   if (ToolNames.isMemoryTool(name)) return !!data.availability?.memories
   switch (name) {
     case ToolNames.ASK_TOOL_NAME:
-    case ToolNames.YIELD_TOOL_NAME:
       return !subagent
     case ToolNames.WRITE_PLAN_TOOL_NAME:
     case ToolNames.EDIT_PLAN_TOOL_NAME:

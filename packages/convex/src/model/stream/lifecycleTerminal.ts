@@ -1,5 +1,5 @@
 import { settleAbortedAskParts } from '@cv/core/utils/ask'
-import { settleAbortedMentionYieldParts, settleAbortedYieldParts } from '@cv/core/utils/yield'
+import { settleAbortedMentionYieldParts } from '@cv/core/utils/yield'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -345,9 +345,7 @@ export async function _finalizeStopped(
   const rawParts = row?.parts ?? []
   const taskSettled = settleAbandonedTaskParts(rawParts) ?? rawParts
   const parts = finalizeMessageParts(
-    settleAbortedMentionYieldParts(
-      settleAbortedYieldParts(settleAbortedAskParts(taskSettled)),
-    ),
+    settleAbortedMentionYieldParts(settleAbortedAskParts(taskSettled)),
   )
   const metadata = preserveStoppedStreamError(
     row?.metadata,
@@ -450,7 +448,7 @@ export async function discardStream(ctx: MutationCtx, streamId: Id<'streams'>) {
   await ctx.db.delete(streamId)
 }
 
-/** Ensures segments with `@mentions` have persisted metadata even on tool-yield paths. */
+/** Ensures segments with `@mentions` have persisted metadata on completion. */
 async function ensureMessageMentions(
   ctx: MutationCtx,
   message: Doc<'messages'>,

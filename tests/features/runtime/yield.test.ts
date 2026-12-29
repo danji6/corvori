@@ -2,13 +2,13 @@
 import { internal } from '@cv/convex/_generated/api'
 import { acceptYield, cancelYield, expireYield, pauseYield } from '@cv/convex/model/chat/yieldTurn'
 import { resolvePart } from '@cv/convex/model/stream/historyContent'
-import { _claim, _finalizeStopped } from '@cv/convex/model/stream/lifecycle'
+import { _finalizeStopped } from '@cv/convex/model/stream/lifecycle'
+import { buildProviderPrefix } from '@cv/convex/model/stream/operations'
 import { wakeSleep } from '@cv/convex/model/stream/sleep'
 import { stopExecution } from '@cv/convex/model/stream/stop'
 import { _suspendStep } from '@cv/convex/model/stream/subagents'
-import { requestMentionYield, requestYield } from '@cv/convex/model/stream/yieldRequest'
-import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
-import { describe, expect, spyOn, test } from 'bun:test'
+import { requestMentionYield } from '@cv/convex/model/stream/yieldRequest'
+import { describe, expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { fakeCtx, type Row } from '~/tests/helpers/stream-lifecycle'
 
@@ -18,11 +18,14 @@ const AGENTS = [
   { _id: 'agent_carol', name: 'Carol' },
 ]
 
-const yieldPart = (name: string) => ({
-  type: 'tool-yield',
-  toolCallId: 'yield_1',
-  state: 'input-available',
-  input: { name },
+const MENTION_YIELD_ID = 'mention:content_1'
+
+const pendingMentionPart = (targetAgentId = 'agent_alice', targetName = 'Alice') => ({
+  type: 'mention-yield',
+  yieldId: MENTION_YIELD_ID,
+  targetAgentId,
+  targetName,
+  state: 'pending',
 })
 
 const sleepPart = (wakeAt: number, toolCallId = 'sleep_1') => ({
@@ -35,22 +38,22 @@ const sleepPart = (wakeAt: number, toolCallId = 'sleep_1') => ({
 
 type Fixture = {
   phase: 'streaming' | 'awaiting_input' | 'stopping'
-  name?: string
   /** Scheduled acceptance time; omit for a paused request. */
   fireAt?: number
   linked?: string[]
   changeSet?: Row
   yieldConfirmMs?: number
+  parts?: unknown[]
 }
 
-/** A session where Bob's turn holds one yield call. */
+/** A session where Bob's turn holds a mention handoff. */
 function fixture({
   phase,
-  name = 'Alice',
   fireAt,
   linked,
   changeSet,
   yieldConfirmMs,
+  parts,
 }: Fixture) {
   const parked = phase === 'awaiting_input'
   const stream: Row = {
@@ -69,8 +72,9 @@ function fixture({
       processingContentId: 'content_1',
       ...(parked && {
         yield: {
-          toolCallId: 'yield_1',
+          toolCallId: MENTION_YIELD_ID,
           targetAgentId: 'agent_alice',
+          source: 'mention',
           ...(fireAt && { fireAt, jobId: 'job_countdown' }),
         },
       }),
@@ -86,16 +90,18 @@ function fixture({
     _id: 'content_1',
     version: 1,
     segmentIndex: 0,
-    parts: [yieldPart(name)],
+    parts: parts ?? [
+      { type: 'text', text: 'Over to @Alice now.' },
+      ...(phase !== 'streaming' ? [pendingMentionPart()] : []),
+    ],
   }
-  const agents = AGENTS.map((agent) => ({ ...agent, tools: ['yield'] }))
   const base = fakeCtx({
     docs: [
       stream,
       session,
       { _id: 'message_1', _creationTime: 2, selectedVersion: 1 },
       { _id: 'user_1', role: 'user' },
-      ...agents,
+      ...AGENTS,
       ...(changeSet ? [changeSet] : []),
     ],
     contents: [content],
@@ -161,46 +167,39 @@ function withSessionTables(
   return Object.assign(inner, { userId: 'user_2' }) as never
 }
 
-const args = { sessionId: 'session_1' as never, toolCallId: 'yield_1' }
+const args = { sessionId: 'session_1' as never, toolCallId: MENTION_YIELD_ID }
 
 const nextTurns = (inserts: ReturnType<typeof fakeCtx>['inserts']) =>
   inserts.filter(({ table }) => table === 'streams').map((row) => row.fields)
 
-describe('yield request', () => {
-  test('is absent from sub-agent sessions', () => {
-    const manifest = (parent: boolean) =>
-      resolveToolManifest({
-        agent: { tools: ['yield'] } as never,
-        invoker: { role: 'user' } as never,
-        session: {
-          _id: 'session_1',
-          ...(parent && { parent: { sessionId: 'parent' } }),
-        } as never,
-        resources: { settings: null, mcpServers: [] },
-        spawnableAgents: [],
-      })
-
-    expect(manifest(false).names).toContain('yield')
-    expect(manifest(true).names).not.toContain('yield')
-  })
-
-  test('parks the turn on a linked agent and schedules its acceptance', async () => {
-    const { ctx, stream, session, content, scheduled } = fixture({
+describe('mention-driven handoff', () => {
+  test('parks on the first mentioned linked agent and schedules acceptance', async () => {
+    const { ctx, stream, content, scheduled } = fixture({
       phase: 'streaming',
-      name: ' alice ',
+      parts: [{ type: 'text', text: 'Over to @Alice and maybe @Carol later.' }],
     })
 
-    const outcome = await requestYield(ctx, {
-      stream: stream as never,
-      session: session as never,
-      row: content as never,
-      parts: content.parts as unknown[],
-    })
+    const parked = await requestMentionYield(ctx, stream as never)
 
-    expect(outcome.parked).toBe(true)
+    expect(parked).toBe(true)
     expect(stream.state).toMatchObject({
       phase: 'awaiting_input',
-      yield: { toolCallId: 'yield_1', targetAgentId: 'agent_alice' },
+      yield: {
+        toolCallId: MENTION_YIELD_ID,
+        targetAgentId: 'agent_alice',
+        source: 'mention',
+      },
+    })
+    expect(content.mentions).toEqual([
+      { kind: 'agent', id: 'agent_alice', name: 'Alice', triggersTurn: true },
+      { kind: 'agent', id: 'agent_carol', name: 'Carol' },
+    ])
+    expect((content.parts as unknown[]).at(-1)).toEqual({
+      type: 'mention-yield',
+      yieldId: MENTION_YIELD_ID,
+      targetAgentId: 'agent_alice',
+      targetName: 'Alice',
+      state: 'pending',
     })
     expect(scheduled).toHaveLength(1)
   })
@@ -208,22 +207,20 @@ describe('yield request', () => {
   test('hands off immediately without parking when delay is 0', async () => {
     const { ctx, stream, session, content, deletes, inserts, scheduled } = fixture({
       phase: 'streaming',
-      name: 'Alice',
       yieldConfirmMs: 0,
     })
 
-    const outcome = await requestYield(ctx, {
-      stream: stream as never,
-      session: session as never,
-      row: content as never,
-      parts: content.parts as unknown[],
-    })
+    const handled = await requestMentionYield(ctx, stream as never)
 
-    expect(outcome.parked).toBe(true)
+    expect(handled).toBe(true)
     expect((stream.state as Row).phase).toBe('streaming')
-    expect((content.parts as unknown[])[0]).toMatchObject({
-      state: 'output-available',
-      output: { accepted: true, agent: 'Alice' },
+    expect((content.parts as unknown[]).at(-1)).toEqual({
+      type: 'mention-yield',
+      yieldId: MENTION_YIELD_ID,
+      targetAgentId: 'agent_alice',
+      targetName: 'Alice',
+      state: 'accepted',
+      agent: 'Alice',
     })
     expect(session.activeAgentId).toBe('agent_alice')
     expect(deletes).toContain('stream_1')
@@ -237,144 +234,19 @@ describe('yield request', () => {
     ).toBe(false)
   })
 
-  test('waits for the whole tool batch and hands its recorded results to the successor', async () => {
-    const { ctx, stream, session, content, inserts, scheduled } = fixture({
+  test('ignores mentions of self or unlinked agents', async () => {
+    const { ctx, stream, scheduled } = fixture({
       phase: 'streaming',
-    })
-    const execution = { streamId: 'stream_1' as never, generation: 1 }
-    const request = {
-      ...yieldPart('Alice'),
-      scriptId: 'outer',
-      scriptYieldQueued: true,
-    }
-    const parent = {
-      type: 'tool-exec',
-      state: 'input-available',
-      toolCallId: 'outer',
-    }
-    const other = {
-      type: 'tool-exec',
-      state: 'input-available',
-      toolCallId: 'other',
-    }
-    content.parts = [parent, request, other]
-
-    expect(await _suspendStep(ctx, execution)).toBe('continue')
-    expect(stream.state).toMatchObject({ phase: 'streaming' })
-    const finished = {
-      ...parent,
-      state: 'output-available',
-      output: 'first result',
-    }
-    content.parts = [finished, request, other]
-    expect(await _suspendStep(ctx, execution)).toBe('continue')
-
-    const wakeAt = Date.now() + 60_000
-    const later = wakeAt + 30_000
-    content.parts = [
-      finished,
-      request,
-      {
-        ...other,
-        state: 'output-available',
-        output: 'second result',
-      },
-      sleepPart(later, 'sleep_2'),
-      sleepPart(wakeAt),
-    ]
-    expect(await _suspendStep(ctx, execution)).toBe('suspended')
-    expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
-    expect(scheduled[0]?.args).toEqual([wakeAt, internal.streams._wakeSleep, execution])
-    await wakeSleep(ctx, execution)
-    expect(stream.generation).toBe(1)
-
-    const clock = spyOn(Date, 'now').mockReturnValue(wakeAt)
-    try {
-      await wakeSleep(ctx, execution)
-      expect(stream.state).toMatchObject({ phase: 'pending' })
-      await wakeSleep(ctx, execution)
-      expect(stream.generation).toBe(2)
-      const resumed = { ...execution, generation: 2 }
-      await _claim(ctx, resumed)
-      expect(await _suspendStep(ctx, resumed)).toBe('suspended')
-      expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
-      expect(scheduled.at(-1)?.args).toEqual([
-        later,
-        internal.streams._wakeSleep,
-        resumed,
-      ])
-      clock.mockReturnValue(later)
-      await wakeSleep(ctx, resumed)
-      const finalWake = { ...execution, generation: 3 }
-      await _claim(ctx, finalWake)
-      expect(await _suspendStep(ctx, finalWake)).toBe('suspended')
-    } finally {
-      clock.mockRestore()
-    }
-    expect(stream.state).toMatchObject({ phase: 'awaiting_input' })
-    await acceptYield(ctx, args)
-    expect(session.activeAgentId).toBe('agent_alice')
-    expect(nextTurns(inserts)).toContainEqual(
-      expect.objectContaining({ agentId: 'agent_alice' }),
-    )
-    expect(content.parts).toContainEqual(finished)
-    expect(content.parts).toContainEqual(
-      expect.objectContaining({ output: 'second result' }),
-    )
-    expect(content.parts).toContainEqual(expect.objectContaining({
-      toolCallId: 'sleep_1',
-      state: 'output-available',
-      output: { wakeAt },
-    }))
-    expect(content.parts).toContainEqual(expect.objectContaining({
-      toolCallId: 'sleep_2',
-      state: 'output-available',
-      output: { wakeAt: later },
-    }))
-  })
-
-  test('stopping a timed wait cancels the wake-up and rejects stale jobs', async () => {
-    const { ctx, stream, content, cancelled, scheduled } = fixture({
-      phase: 'streaming',
-    })
-    const execution = { streamId: 'stream_1' as never, generation: 1 }
-    content.parts = [sleepPart(Date.now() + 60_000)]
-    expect(await _suspendStep(ctx, execution)).toBe('suspended')
-    expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
-
-    await stopExecution(ctx, stream as never)
-    expect(cancelled).toEqual(['job_1'])
-    expect(stream.sleepWake).toBeUndefined()
-    await wakeSleep(ctx, execution)
-    expect(stream.state).toMatchObject({ phase: 'stopping' })
-    expect(getFunctionName(scheduled.at(-1)!.args[1] as never))
-      .toBe('streams:_finalizeStopped')
-  })
-
-  test.each([
-    ['an unknown agent', 'Dave'],
-    ['the yielding agent itself', 'Bob'],
-  ])('fails a request for %s so the turn continues', async (_case, name) => {
-    const { ctx, stream, session, content, scheduled } = fixture({
-      phase: 'streaming',
-      name,
+      parts: [{ type: 'text', text: 'Checking with @Bob and @Dave.' }],
     })
 
-    const outcome = await requestYield(ctx, {
-      stream: stream as never,
-      session: session as never,
-      row: content as never,
-      parts: content.parts as unknown[],
-    })
+    const handled = await requestMentionYield(ctx, stream as never)
 
-    expect(outcome.parked).toBe(false)
-    expect(outcome.parts[0]).toMatchObject({ state: 'output-error' })
+    expect(handled).toBe(false)
     expect((stream.state as Row).phase).toBe('streaming')
     expect(scheduled).toHaveLength(0)
   })
-})
 
-describe('yield resolution', () => {
   test('the countdown hands the turn to the requested agent', async () => {
     const { ctx, session, content, deletes, inserts, cancelled } = fixture({
       phase: 'awaiting_input',
@@ -383,12 +255,13 @@ describe('yield resolution', () => {
 
     await expireYield(ctx, {
       streamId: 'stream_1' as never,
-      toolCallId: 'yield_1',
+      toolCallId: MENTION_YIELD_ID,
     })
 
-    expect((content.parts as unknown[])[0]).toMatchObject({
-      state: 'output-available',
-      output: { accepted: true, agent: 'Alice' },
+    expect((content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'accepted',
+      agent: 'Alice',
     })
     expect(session.activeAgentId).toBe('agent_alice')
     expect(deletes).toContain('stream_1')
@@ -408,20 +281,23 @@ describe('yield resolution', () => {
     await pauseYield(ctx, args)
     expect(cancelled).toEqual(['job_countdown'])
     expect((stream.state as Row).yield).toEqual({
-      toolCallId: 'yield_1',
+      toolCallId: MENTION_YIELD_ID,
       targetAgentId: 'agent_alice',
+      source: 'mention',
     })
 
     // A countdown that already fired finds the request paused
     await expireYield(ctx, {
       streamId: 'stream_1' as never,
-      toolCallId: 'yield_1',
+      toolCallId: MENTION_YIELD_ID,
     })
     expect(session.activeAgentId).toBe('agent_bob')
 
     await acceptYield(ctx, { ...args, agentId: 'agent_carol' as never })
-    expect((content.parts as unknown[])[0]).toMatchObject({
-      output: { accepted: true, agent: 'Carol' },
+    expect((content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'accepted',
+      agent: 'Carol',
     })
     expect(session.activeAgentId).toBe('agent_carol')
     expect(nextTurns(inserts)).toEqual([
@@ -438,12 +314,14 @@ describe('yield resolution', () => {
     await acceptYield(ctx, args)
     await expireYield(ctx, {
       streamId: 'stream_1' as never,
-      toolCallId: 'yield_1',
+      toolCallId: MENTION_YIELD_ID,
     })
 
     expect(cancelled).toEqual(['job_countdown'])
-    expect((content.parts as unknown[])[0]).toMatchObject({
-      output: { accepted: true, agent: 'Alice' },
+    expect((content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'accepted',
+      agent: 'Alice',
     })
     expect(session.activeAgentId).toBe('agent_alice')
     expect(nextTurns(inserts)).toEqual([
@@ -464,21 +342,29 @@ describe('yield resolution', () => {
     expect(session.activeAgentId).toBe('agent_bob')
   })
 
-  test('cancelling ends the turn without switching agents', async () => {
+  test('cancelling ends the turn without switching agents and clears mention trigger', async () => {
     const changeSet = { _id: 'changes_1', phase: 'capturing', fileCount: 0 }
-    const { ctx, session, content, deletes, inserts, cancelled, scheduled } = fixture({
-      phase: 'awaiting_input',
-      fireAt: Date.now() + 5000,
-      changeSet,
-    })
+    const { ctx, stream, session, content, deletes, inserts, cancelled, scheduled } =
+      fixture({
+        phase: 'streaming',
+        changeSet,
+      })
+    await requestMentionYield(ctx, stream as never)
+    const yieldArgs = {
+      sessionId: 'session_1' as never,
+      toolCallId: MENTION_YIELD_ID,
+    }
+    await cancelYield(ctx, yieldArgs)
 
-    await cancelYield(ctx, args)
-
-    expect((content.parts as unknown[])[0]).toMatchObject({
-      state: 'output-available',
-      output: { accepted: false, reason: 'Ada cancelled this request.' },
+    expect((content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'declined',
+      reason: 'Ada cancelled this request.',
     })
-    expect(cancelled).toEqual(['job_countdown'])
+    expect(content.mentions).toEqual([
+      { kind: 'agent', id: 'agent_alice', name: 'Alice' },
+    ])
+    expect(cancelled).toEqual(['job_1'])
     expect(session.activeAgentId).toBe('agent_bob')
     expect(deletes).toContain('stream_1')
     expect(nextTurns(inserts)).toEqual([])
@@ -491,13 +377,13 @@ describe('yield resolution', () => {
       ],
     })
 
-    await expect(cancelYield(ctx, args)).rejects.toThrow(
+    await expect(cancelYield(ctx, yieldArgs)).rejects.toThrow(
       'No yield request is pending',
     )
   })
 
-  test('resumes the turn when the requested agent left before the countdown ended', async () => {
-    const { ctx, stream, session, content } = fixture({
+  test('declines and finishes the turn when the requested agent left before the countdown ended', async () => {
+    const { ctx, session, content, deletes } = fixture({
       phase: 'awaiting_input',
       fireAt: Date.now(),
       linked: ['agent_bob'],
@@ -505,145 +391,24 @@ describe('yield resolution', () => {
 
     await expireYield(ctx, {
       streamId: 'stream_1' as never,
-      toolCallId: 'yield_1',
+      toolCallId: MENTION_YIELD_ID,
     })
 
-    expect((content.parts as unknown[])[0]).toMatchObject({
-      state: 'output-error',
+    expect((content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'declined',
+      reason: 'The requested agent is no longer available.',
     })
     expect(session.activeAgentId).toBe('agent_bob')
-    expect((stream.state as Row).phase).toBe('pending')
+    expect(deletes).toContain('stream_1')
   })
 
-  test('stopping the turn settles the request as declined', async () => {
+  test('stopping the turn settles the pending handoff as declined', async () => {
     const { ctx, patches } = fixture({ phase: 'stopping' })
 
     await _finalizeStopped(ctx, { streamId: 'stream_1' as never })
 
     const sealed = patches.find(
-      ({ id, patch }) => id === 'content_1' && Array.isArray(patch.parts),
-    )
-    expect((sealed?.patch.parts as unknown[])[0]).toMatchObject({
-      state: 'output-available',
-      output: { accepted: false },
-    })
-  })
-})
-
-describe('mention-driven yield', () => {
-  test('parks on the first mentioned linked agent without requiring the yield tool', async () => {
-    const { ctx, stream, content, scheduled } = fixture({
-      phase: 'streaming',
-    })
-    content.parts = [
-      { type: 'text', text: 'Over to @Alice and maybe @Carol later.' },
-    ]
-
-    const parked = await requestMentionYield(ctx, stream as never)
-
-    expect(parked).toBe(true)
-    expect(stream.state).toMatchObject({
-      phase: 'awaiting_input',
-      yield: {
-        toolCallId: 'mention:content_1',
-        targetAgentId: 'agent_alice',
-        source: 'mention',
-      },
-    })
-    expect(content.mentions).toEqual([
-      { kind: 'agent', id: 'agent_alice', name: 'Alice', triggersTurn: true },
-      { kind: 'agent', id: 'agent_carol', name: 'Carol' },
-    ])
-    expect((content.parts as unknown[]).at(-1)).toEqual({
-      type: 'mention-yield',
-      yieldId: 'mention:content_1',
-      targetAgentId: 'agent_alice',
-      targetName: 'Alice',
-      state: 'pending',
-    })
-    expect(scheduled).toHaveLength(1)
-  })
-
-  test('hands off immediately on mention without parking when delay is 0', async () => {
-    const { ctx, stream, session, content, deletes, inserts, scheduled } = fixture({
-      phase: 'streaming',
-      yieldConfirmMs: 0,
-    })
-    content.parts = [{ type: 'text', text: 'Over to @Alice now.' }]
-
-    const handled = await requestMentionYield(ctx, stream as never)
-
-    expect(handled).toBe(true)
-    expect((stream.state as Row).phase).toBe('streaming')
-    expect((content.parts as unknown[]).at(-1)).toEqual({
-      type: 'mention-yield',
-      yieldId: 'mention:content_1',
-      targetAgentId: 'agent_alice',
-      targetName: 'Alice',
-      state: 'accepted',
-      agent: 'Alice',
-    })
-    expect(session.activeAgentId).toBe('agent_alice')
-    expect(deletes).toContain('stream_1')
-    expect(nextTurns(inserts)).toEqual([
-      expect.objectContaining({ agentId: 'agent_alice', invokedBy: 'user_1' }),
-    ])
-    expect(
-      scheduled.some(({ args }) =>
-        getFunctionName(args[1] as never) === 'chat:_expireYield'
-      ),
-    ).toBe(false)
-  })
-
-  test('settles mention-yield on accept, cancel, expire, and stop', async () => {
-    const accepted = fixture({ phase: 'streaming' })
-    accepted.content.parts = [{ type: 'text', text: 'Please check @Alice' }]
-    await requestMentionYield(accepted.ctx, accepted.stream as never)
-
-    await acceptYield(accepted.ctx, {
-      sessionId: 'session_1' as never,
-      toolCallId: 'mention:content_1',
-    })
-    expect(accepted.session.activeAgentId).toBe('agent_alice')
-    expect((accepted.content.parts as unknown[]).at(-1)).toMatchObject({
-      type: 'mention-yield',
-      state: 'accepted',
-      agent: 'Alice',
-    })
-    expect(nextTurns(accepted.inserts)).toEqual([
-      expect.objectContaining({ agentId: 'agent_alice', invokedBy: 'user_2' }),
-    ])
-
-    const cancelled = fixture({ phase: 'streaming' })
-    cancelled.content.parts = [{ type: 'text', text: 'Ask @Alice' }]
-    await requestMentionYield(cancelled.ctx, cancelled.stream as never)
-    await cancelYield(cancelled.ctx, {
-      sessionId: 'session_1' as never,
-      toolCallId: 'mention:content_1',
-    })
-    expect(cancelled.session.activeAgentId).toBe('agent_bob')
-    expect((cancelled.content.parts as unknown[]).at(-1)).toMatchObject({
-      type: 'mention-yield',
-      state: 'declined',
-      reason: 'Ada cancelled this request.',
-    })
-    expect(cancelled.content.mentions).toEqual([
-      { kind: 'agent', id: 'agent_alice', name: 'Alice' },
-    ])
-
-    const stopped = fixture({ phase: 'stopping' })
-    stopped.content.parts = [
-      { type: 'text', text: 'Ask @Alice' },
-      {
-        type: 'mention-yield',
-        yieldId: 'mention:content_1',
-        targetAgentId: 'agent_alice',
-        targetName: 'Alice',
-        state: 'pending',
-      },
-    ]
-    await _finalizeStopped(stopped.ctx, { streamId: 'stream_1' as never })
-    const sealed = stopped.patches.find(
       ({ id, patch }) => id === 'content_1' && Array.isArray(patch.parts),
     )
     expect((sealed?.patch.parts as unknown[]).at(-1)).toMatchObject({
@@ -657,7 +422,7 @@ describe('mention-driven yield', () => {
       {} as never,
       {
         type: 'mention-yield',
-        yieldId: 'mention:content_1',
+        yieldId: MENTION_YIELD_ID,
         targetAgentId: 'agent_alice',
         targetName: 'Alice',
         state: 'accepted',
@@ -667,5 +432,69 @@ describe('mention-driven yield', () => {
       {} as never,
     )
     expect(resolved).toBeUndefined()
+  })
+
+  test('stopping a timed wait cancels the wake-up and rejects stale jobs', async () => {
+    const { ctx, stream, content, cancelled, scheduled } = fixture({
+      phase: 'streaming',
+    })
+    const execution = { streamId: 'stream_1' as never, generation: 1 }
+    content.parts = [sleepPart(Date.now() + 60_000)]
+    expect(await _suspendStep(ctx, execution)).toBe('suspended')
+    expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
+
+    await stopExecution(ctx, stream as never)
+    expect(cancelled).toEqual(['job_1'])
+    expect(stream.sleepWake).toBeUndefined()
+    await wakeSleep(ctx, execution)
+    expect(stream.state).toMatchObject({ phase: 'stopping' })
+    expect(getFunctionName(scheduled.at(-1)!.args[1] as never))
+      .toBe('streams:_finalizeStopped')
+  })
+
+  test('adds the multi-agent @mention guidance note only when multiple agents are linked', async () => {
+    const build = (agentCount: number, parent?: { sessionId: string }) =>
+      buildProviderPrefix(
+        {} as never,
+        {
+          agentCount,
+          agent: { _id: 'agent_bob', tools: [] },
+          session: { _id: 'session_1', ...(parent && { parent }) },
+          stream: {
+            _id: 'stream_1',
+            sessionId: 'session_1',
+            generation: 1,
+            command: { kind: 'invoke' },
+            state: { processingMessageId: 'message_1' },
+          },
+          settings: null,
+        } as never,
+        [
+          {
+            id: 'p1',
+            name: 'System',
+            role: 'system',
+            content: 'Be helpful.',
+            enabled: true,
+            visible: true,
+          },
+        ],
+        {
+          manifest: { version: 1, names: [] },
+          toolNames: [],
+          replay: { wireDefinitions: [] },
+          historyRows: [],
+        },
+      )
+
+    const solo = await build(1)
+    expect(solo.systemPrompt).toBe('Be helpful.')
+
+    const multi = await build(2)
+    expect(multi.systemPrompt).toContain('Be helpful.')
+    expect(multi.systemPrompt).toContain('@Name')
+
+    const subagent = await build(2, { sessionId: 'parent_1' })
+    expect(subagent.systemPrompt).toBe('Be helpful.')
   })
 })

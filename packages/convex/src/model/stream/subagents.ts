@@ -1,7 +1,6 @@
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions, isPendingAskPart } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
-import { failYieldParts, hasPendingYield } from '@cv/core/utils/yield'
 import { hasRunnableScriptDecision, pendingExecScript } from '@cv/core/workspace/exec'
 import { scheduleProbe } from '../workspaceExec/lifecycle'
 
@@ -26,7 +25,6 @@ import { _recordStep, isApprovedToolAwaitingExecution } from './lifecycleProgres
 import { finishDirectSleeps, nextSleepDeadline, parkSleep, scheduleSleepWake } from './sleep'
 import { honorSoftStop } from './stop'
 import { dispatchTasks } from './subagentTasks'
-import { requestYield } from './yieldRequest'
 
 /** Reports stay under the segment split budget. The full transcript lives in the child session. */
 const REPORT_MAX_CHARS = 32 * 1024
@@ -86,21 +84,11 @@ export async function _suspendStep(
   const canSettle = wakeAt === undefined && !session.parent
     && !execPending && !approvedCallPending
     && !hasPendingQuestions(parts) && !hasPendingToolApprovals(parts)
-  const yieldPending = hasPendingYield(parts)
   const savedPlan = canSettle && finishPlanReview
     ? await getStreamPresentation(ctx, streamId, row)
     : null
   if (savedPlan) {
-    if (yieldPending) {
-      const settled = failYieldParts(parts, 'The plan is ready for user review.')
-      await patchSegmentParts(ctx, stream.state.processingMessageId, row, settled)
-    }
     return 'plan-ready'
-  }
-  if (canSettle && yieldPending) {
-    const outcome = await requestYield(ctx, { stream, session, row, parts })
-    if (outcome.parked) return 'suspended'
-    parts = outcome.parts
   }
 
   if (!session.parent && hasPendingQuestions(parts)) {

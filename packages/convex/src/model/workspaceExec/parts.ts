@@ -37,7 +37,6 @@ export type ScriptPart = {
   bootId?: string
   scriptDelivered?: boolean
   scriptWaitingForInput?: boolean
-  scriptYieldQueued?: boolean
   scriptTaskPending?: boolean
   sleepUntil?: number
   mcpOperationId?: Id<'mcpOperations'>
@@ -69,8 +68,8 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
     const snapshot = parts.slice() as UIMessage['parts']
     queued = queued.then(async () => {
       run.signal.throwIfAborted()
-      const compact = await offloadToolOutputs(run.ctx, snapshot, cache,
-        run.execution, run.setup.output._id)
+      const compact = await offloadToolOutputs(run.ctx, snapshot, cache, run.execution,
+        run.setup.output._id)
       if (!await patchMessage(run.ctx, run.execution, compact)) {
         throw new Error('Workspace turn ended')
       }
@@ -156,7 +155,6 @@ function reservedChild(
     ToolNames.SLEEP_TOOL_NAME,
     ToolNames.TASK_TOOL_NAME,
     ToolNames.SEND_MESSAGE_TOOL_NAME,
-    ToolNames.YIELD_TOOL_NAME,
   ].some(tool => tool === name)
   return {
     ...part,

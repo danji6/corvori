@@ -1,11 +1,4 @@
-import {
-  MAX_ASK_OPTIONS,
-  MAX_ASK_OPTION_DESCRIPTION_CHARS,
-  MAX_ASK_OPTION_LABEL_CHARS,
-  MAX_ASK_QUESTIONS,
-  MAX_ASK_QUESTION_CHARS,
-  MAX_ASK_RESPONSE_CHARS,
-} from '@cv/core/limits'
+import { MAX_ASK_OPTION_DESCRIPTION_CHARS, MAX_ASK_OPTION_LABEL_CHARS, MAX_ASK_OPTIONS, MAX_ASK_QUESTION_CHARS, MAX_ASK_QUESTIONS, MAX_ASK_RESPONSE_CHARS } from '@cv/core/limits'
 import { z } from 'zod'
 
 const option = z.object({
@@ -77,17 +70,6 @@ export const askOutputSchema = z.union([
     ),
     aborted: z.literal(false).optional(),
   }),
-])
-
-const MAX_AGENT_NAME_CHARS = 200
-
-export const yieldFields = {
-  name: z.string().trim().min(1).max(MAX_AGENT_NAME_CHARS),
-} as const
-
-export const yieldOutputSchema = z.union([
-  z.object({ accepted: z.literal(true), agent: z.string() }),
-  z.object({ accepted: z.literal(false), reason: z.string() }),
 ])
 
 export const taskFields = {

@@ -24,7 +24,6 @@ export async function finishProviderStep(
   const needsSuspension = result.awaitingApproval
     || result.awaitingQuestions
     || result.awaitingTasks
-    || result.awaitingYield
     || result.awaitingSleep
   const finishesChanges = setup.hasChangeSet?.() !== false
     && (command.kind !== 'compact' || !command.thresholdResume)
@@ -105,7 +104,6 @@ async function settleProviderStep(
   const needsSuspension = result.awaitingApproval
     || result.awaitingQuestions
     || result.awaitingTasks
-    || result.awaitingYield
     || result.awaitingSleep
   if (!needsSuspension) return true
 

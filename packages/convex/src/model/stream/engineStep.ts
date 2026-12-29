@@ -3,7 +3,6 @@
 import type { LanguageModelV4, LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { truncateTitleExcerpt } from '@cv/core/title-generation'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
-import { hasPendingYield } from '@cv/core/utils/yield'
 import { pendingExecScript } from '@cv/core/workspace/exec'
 import type { UIMessage } from 'ai'
 
@@ -299,7 +298,6 @@ export async function consumeProviderStep(
     const awaitingApproval = hasAwaitingApproval(latestParts)
     const awaitingQuestions = hasPendingQuestions(latestParts)
     const awaitingTasks = hasPendingTaskParts(latestParts)
-    const awaitingYield = hasPendingYield(latestParts)
     const awaitingSleep = latestParts.some(isPendingSleep)
     if (awaitingApproval) {
       latestParts = await attachApprovalPreviews(ctx, setup, latestParts)
@@ -311,7 +309,6 @@ export async function consumeProviderStep(
         awaitingApproval,
         awaitingQuestions,
         awaitingTasks,
-        awaitingYield,
         awaitingSleep,
         hasOutput: {
           value: false,
@@ -364,7 +361,6 @@ export async function consumeProviderStep(
       awaitingApproval,
       awaitingQuestions,
       awaitingTasks,
-      awaitingYield,
       awaitingSleep,
       hasOutput: {
         value: outputTracker.hasOutput,
