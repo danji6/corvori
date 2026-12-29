@@ -43,9 +43,7 @@ async function measureLayout(message: Locator) {
   }, lines)
 }
 
-test('message edit mode matches the viewed paragraph, list, and table spacing', async ({
-  page,
-}) => {
+test('message edit mode matches the viewed paragraph, list, and table spacing', async ({ page }) => {
   await page.goto(
     `/?fixture=script-menus&message=${encodeURIComponent(markdown)}`,
   )
@@ -87,7 +85,8 @@ test('message quotes end on the next unprefixed line', async ({ page }) => {
 
 test('saving a message keeps the blank line before a list deleted', async ({ page }) => {
   const source = 'Intro\n\n- First\n- Second'
-  const fixture = (text: string) => `/?fixture=script-menus&message=${encodeURIComponent(text)}`
+  const fixture = (text: string) =>
+    `/?fixture=script-menus&message=${encodeURIComponent(text)}`
   await page.goto(fixture(source))
   const message = page.locator('[data-slot="text-block"]')
   const list = message.getByRole('list')
@@ -147,9 +146,7 @@ test('message edit mode matches the viewed spacing around headings', async ({ pa
   }
 })
 
-test('quoted code has the same row spacing as standalone code', async ({
-  page,
-}) => {
+test('quoted code has the same row spacing as standalone code', async ({ page }) => {
   const code = ['```ts', 'const one = 1', '', 'const two = 2', '```']
   const source = [...code, '', ...code.map((line) => `> ${line}`)].join('\n')
   await page.goto(
@@ -173,10 +170,8 @@ test('quoted code has the same row spacing as standalone code', async ({
   expect(await height(edited.last())).toBeCloseTo(editedHeight, 0)
 })
 
-test('typing on a blank line after a heading keeps the next paragraph in place', async ({
-  page,
-}) => {
-  await page.goto('/?fixture=script-menus&message=%23%23%20First%0A%0ASecond')
+test('typing on an extra blank line after a heading keeps the next paragraph in place', async ({ page }) => {
+  await page.goto('/?fixture=script-menus&message=%23%23%20First%0A%0A%0ASecond')
   await page.getByRole('button', { name: 'Start editing' }).click()
   const editor = page.locator('[data-slot="text-block"] .ProseMirror')
   await expect(editor).toBeFocused()
@@ -186,7 +181,7 @@ test('typing on a blank line after a heading keeps the next paragraph in place',
   const secondTop = () =>
     second.evaluate((line) =>
       line.getBoundingClientRect().top
-        - line.closest('.ProseMirror')!.getBoundingClientRect().top
+      - line.closest('.ProseMirror')!.getBoundingClientRect().top
     )
   const initialTop = await secondTop()
 
@@ -207,7 +202,7 @@ test('typing on a blank line after a heading keeps the next paragraph in place',
   await editor.press('ControlOrMeta+s')
 
   const saved = page.getByLabel('Saved message markdown')
-  await expect.poll(() => saved.textContent()).toBe('## First\nInserted\nSecond')
+  await expect.poll(() => saved.textContent()).toBe('## First\n\nInserted\nSecond')
 })
 
 for (const source of ['test', 'Earlier\n\ntest']) {
@@ -260,9 +255,7 @@ for (const source of ['test', 'Earlier\n\ntest']) {
   })
 }
 
-test('preserves the caret and selection when scrolling away from an edited message', async ({
-  page,
-}) => {
+test('preserves the caret and selection when scrolling away from an edited message', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&editHistory&intoView')
   const latest = page.getByText('Content for history31', { exact: true })
   await expect(latest).toBeInViewport()
@@ -325,9 +318,7 @@ test('preserves the caret and selection when scrolling away from an edited messa
   await expect(message).toHaveCount(0)
 })
 
-test('messages show editable link destinations and disable navigation during editing', async ({
-  page,
-}) => {
+test('messages show editable link destinations and disable navigation during editing', async ({ page }) => {
   const source =
     'See [Museum](https://example.com/old) and <a href="https://example.com/html">HTML link</a>.'
   await page.goto(
@@ -353,14 +344,12 @@ test('messages show editable link destinations and disable navigation during edi
     await htmlLink.evaluate((link) =>
       link.dispatchEvent(
         new MouseEvent('click', { bubbles: true, cancelable: true }),
-      ),
+      )
     ),
   ).toBe(false)
 })
 
-test('dragging across the transcript gutters selects the same message lines', async ({
-  page,
-}) => {
+test('dragging across the transcript gutters selects the same message lines', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })
   await page.goto('/?fixture=notes&id=notes&keyboardEdit')
   const paragraph = page
@@ -408,9 +397,7 @@ test('dragging across the transcript gutters selects the same message lines', as
     }
     await page.mouse.up()
     await expect
-      .poll(() =>
-        page.evaluate(() => document.getSelection()?.toString().trim()),
-      )
+      .poll(() => page.evaluate(() => document.getSelection()?.toString().trim()))
       .toBe(text)
   }
 
@@ -430,9 +417,7 @@ test('dragging across the transcript gutters selects the same message lines', as
   )
 })
 
-test('dragging over the message footer keeps the last line selected', async ({
-  page,
-}) => {
+test('dragging over the message footer keeps the last line selected', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })
   await page.goto('/?fixture=notes&id=notes&backgrounds&selectionFooter')
   const markdown = page.locator('[data-slot="text-block"] .chat-markdown')
@@ -491,9 +476,7 @@ async function linePoint(line: Locator, edge: 'first' | 'last' = 'first') {
   }, edge)
 }
 
-test('a drag starting below the last line anchors to the end of that message', async ({
-  page,
-}) => {
+test('a drag starting below the last line anchors to the end of that message', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&selectionFooter&footerStart',
@@ -551,9 +534,7 @@ test('a drag starting below the last line anchors to the end of that message', a
   await expect.poll(selection).toBe('Content for after-footer')
 })
 
-test('work summaries and message headers use the text boundary of their own message', async ({
-  page,
-}) => {
+test('work summaries and message headers use the text boundary of their own message', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&selectionFooter&footerStart&workSummary',
@@ -621,9 +602,7 @@ test('work summaries and message headers use the text boundary of their own mess
   await expect(rows.getByRole('button', { name: /Collapse work/ })).toBeVisible()
 })
 
-test('heading dividers and horizontal rules stay within the message while selecting', async ({
-  page,
-}) => {
+test('heading dividers and horizontal rules stay within the message while selecting', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 })
   await page.goto('/?fixture=notes&id=notes&keyboardEdit&selectionDividers')
   const markdown = page.locator('[data-slot="text-block"] .chat-markdown')
@@ -668,7 +647,7 @@ test('heading dividers and horizontal rules stay within the message while select
   await page.mouse.down()
   await page.mouse.move(1180, rule.y + rule.height / 2, { steps: 10 })
   await page.mouse.up()
-  await expect.poll(() =>
-    page.evaluate(() => getSelection()?.toString().trim())
-  ).toBe('The next paragraph.')
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString().trim())).toBe(
+    'The next paragraph.',
+  )
 })

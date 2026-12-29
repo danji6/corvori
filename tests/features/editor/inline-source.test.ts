@@ -95,7 +95,7 @@ test('revealed heading hashes change its level and can be removed entirely', () 
   editor.view.dispatch(editor.state.tr.delete(1, 5))
   focus(editor, false)
   expect(editor.state.doc.firstChild?.type.name).toBe('paragraph')
-  expect(serializeDocumentToMarkdown(editor)).toBe('Topic\n\nBody')
+  expect(serializeDocumentToMarkdown(editor)).toBe('Topic\nBody')
 })
 
 test('style toggles collapse the selection before using native marks', () => {

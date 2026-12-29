@@ -110,6 +110,11 @@
   @apply markdown-heading scroll-m-20 text-xl font-semibold tracking-tight not-first:mt-4;
 }
 
+.ProseMirror h5,
+.ProseMirror h6 {
+  @apply markdown-heading scroll-m-20 font-semibold tracking-tight not-first:mt-4;
+}
+
 .chat-markdown,
 .markdown-editor {
   --markdown-line-height: 1.5;
@@ -150,8 +155,11 @@
   }
 }
 
-/* Paragraphs occupy one line whether they are empty or contain text. */
-.ProseMirror.chat-markdown > :not(.ProseMirror-gapcursor) ~ :is(p, p + *) {
+/* Paragraphs occupy one line whether they are empty or contain text;
+   headings own their surrounding blank line via CSS spacing instead. */
+.ProseMirror.chat-markdown
+  > :not(.ProseMirror-gapcursor)
+  ~ :is(:not(h1, h2, h3, h4, h5, h6) + p, p + :not(h1, h2, h3, h4, h5, h6)) {
   margin-block-start: 0;
 }
 

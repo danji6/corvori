@@ -432,11 +432,7 @@
   margin-block-start: calc(var(--markdown-line-height) * var(--chat-font-size, 1rem));
 }
 
-.chat-markdown:not(.ProseMirror)
-  > :is(
-    [data-markdown-no-blank-line],
-    .markdown-heading:has(> h2[data-markdown-no-blank-line])
-  ) {
+.chat-markdown:not(.ProseMirror) > [data-markdown-no-blank-line] {
   margin-block-start: 0;
 }
 

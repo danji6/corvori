@@ -17,11 +17,11 @@ test('vertical arrows visit wrapped prose, a directive, headings, and blank para
   expect((await readBlockCaret(editor)).offset).toBeGreaterThan(0)
   await setBlockCaret(editor, 0, prose.length)
   await page.keyboard.press('End')
-  for (const block of [1, 2, 3, 4, 5, 6, 7]) {
+  for (const block of [1, 2, 3, 4, 5, 6]) {
     await stepToAdjacentBlock(page, editor, 'ArrowDown', block)
   }
 
-  for (const block of [6, 5, 4, 3, 2, 1, 0]) {
+  for (const block of [5, 4, 3, 2, 1, 0]) {
     await stepToAdjacentBlock(page, editor, 'ArrowUp', block)
   }
 })
@@ -123,7 +123,10 @@ for (const surface of ['composer', 'prompt', 'plan', 'message'] as const) {
       await expect.poll(() => readBlockCaret(editor)).toMatchObject({ block: 1, offset })
     }
     await page.keyboard.press('ArrowDown')
-    await expect.poll(() => readBlockCaret(editor)).toMatchObject({ block: 1, offset: first.length })
+    await expect.poll(() => readBlockCaret(editor)).toMatchObject({
+      block: 1,
+      offset: first.length,
+    })
     await page.keyboard.press('ArrowDown')
     await expect.poll(() => readBlockCaret(editor)).toMatchObject({ block: 2, offset: 0 })
   })
@@ -134,7 +137,11 @@ for (const surface of ['composer', 'prompt', 'plan', 'message'] as const) {
     await setMarkdown(editor, prose)
     await setBlockCaret(editor, 0, prose.length)
     await page.keyboard.press('Shift+Enter')
-    await expect.poll(() => readBlockCaret(editor)).toEqual({ block: 1, offset: 0, text: '' })
+    await expect.poll(() => readBlockCaret(editor)).toEqual({
+      block: 1,
+      offset: 0,
+      text: '',
+    })
     await page.keyboard.press('ArrowUp')
     await expect.poll(() => readBlockCaret(editor)).toMatchObject({ block: 0, offset: 0 })
   })
@@ -154,7 +161,9 @@ test('vertical arrows keep the column when the destination row is clipped', asyn
   await setBlockCaret(editor, 2, 5)
   await page.keyboard.press('ArrowUp')
   await expect.poll(() => readBlockCaret(editor)).toMatchObject({ block: 1, offset: 0 })
-  await editor.locator('p').nth(1).evaluate(line => line.scrollIntoView({ block: 'center' }))
+  await editor.locator('p').nth(1).evaluate(line =>
+    line.scrollIntoView({ block: 'center' })
+  )
   await expect(editor.locator('p').first()).not.toBeInViewport()
   await page.keyboard.press('ArrowUp')
   await expect.poll(() => readBlockCaret(editor)).toMatchObject({ block: 0, offset: 16 })

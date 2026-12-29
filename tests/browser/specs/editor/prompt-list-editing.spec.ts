@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import type { Editor } from '@tiptap/core'
 
 async function openTitlePrompt(page: Page) {
@@ -35,9 +35,7 @@ test('a trailing list only gains a paragraph when the user exits the list', asyn
   }
 })
 
-test('an empty bullet keeps the same spacing before an adjacent list', async ({
-  page,
-}) => {
+test('an empty bullet keeps the same spacing before an adjacent list', async ({ page }) => {
   const editor = await openTitlePrompt(page)
   await editor.evaluate((element: HTMLElement & { editor?: Editor }) => {
     const current = element.editor!
@@ -62,9 +60,7 @@ test('an empty bullet keeps the same spacing before an adjacent list', async ({
   expect(next.top - empty.bottom).toBeCloseTo(itemGap, 1)
 })
 
-test('Backspace removes an empty paragraph after a prompt list', async ({
-  page,
-}) => {
+test('Backspace removes an empty paragraph after a prompt list', async ({ page }) => {
   const editor = await openTitlePrompt(page)
   await editor.evaluate((element: HTMLElement & { editor?: Editor }) => {
     const current = element.editor!
@@ -97,9 +93,7 @@ test('Backspace removes an empty paragraph after a prompt list', async ({
   await expect(editor.locator(':scope > p')).toHaveText(['Rules:', 'Request'])
 })
 
-test('Backspace clears an empty bullet list before deleting the prompt line', async ({
-  page,
-}) => {
+test('Backspace clears an empty bullet list before deleting the prompt line', async ({ page }) => {
   const editor = await openTitlePrompt(page)
   await editor.fill('A few things:')
   await editor.press('End')
@@ -121,9 +115,7 @@ test('Backspace clears an empty bullet list before deleting the prompt line', as
   await expect(paragraphs).toHaveText(['A few things: next'])
 })
 
-test('Backspace edits heading markers before deleting the prompt line', async ({
-  page,
-}) => {
+test('Backspace edits heading markers before deleting the prompt line', async ({ page }) => {
   const editor = await openTitlePrompt(page)
   await editor.fill('A few things:')
   await editor.press('End')
@@ -154,9 +146,7 @@ test('Backspace edits heading markers before deleting the prompt line', async ({
   await expect(paragraphs).toHaveText(['A few things:'])
 })
 
-test('saving an agent prompt keeps both blank lines around a heading deleted', async ({
-  page,
-}) => {
+test('an agent prompt edits headings without blank paragraphs and saves blank lines around them', async ({ page }) => {
   const condition = "#if fileExists('AGENTS.md')"
   const heading = '## AGENTS.md'
   const body = "Read these instructions.\n{{readFile('AGENTS.md')}}\n#endif"
@@ -171,22 +161,21 @@ test('saving an agent prompt keeps both blank lines around a heading deleted', a
   const editor = dialog.locator('.ProseMirror')
   const paragraphs = editor.locator(':scope > p')
   const bodyLines = body.split('\n')
-  await expect(paragraphs).toHaveText([condition, '', '', ...bodyLines])
-  for (const count of [1, 0]) {
-    await paragraphs.nth(1).click()
-    await editor.press('Backspace')
-    await expect(paragraphs).toHaveText([
-      condition,
-      ...Array<string>(count).fill(''),
-      ...bodyLines,
-    ])
-  }
+  await expect(paragraphs).toHaveText([condition, ...bodyLines])
+
+  const headingEl = editor.getByRole('heading', { name: 'AGENTS.md' })
+  await headingEl.click()
+  await editor.press('End')
+  await editor.pressSequentially(' guide')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeHidden()
 
+  const updatedHeading = `${heading} guide`
   await edit.click()
-  await expect(editor.getByRole('heading', { name: 'AGENTS.md' })).toBeVisible()
+  await expect(editor.getByRole('heading', { name: 'AGENTS.md guide' })).toBeVisible()
   await expect(paragraphs).toHaveText([condition, ...bodyLines])
   const saved = page.getByLabel('Saved agent prompt')
-  expect(await saved.textContent()).toBe([condition, heading, body].join('\n'))
+  expect(await saved.textContent()).toBe(
+    [condition, updatedHeading, body].join('\n\n'),
+  )
 })

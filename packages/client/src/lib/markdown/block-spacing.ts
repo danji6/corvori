@@ -1,7 +1,5 @@
 import type { Root } from 'hast'
 
-const isHeading = (tag: string) => /^h[1-6]$/.test(tag)
-
 /** Records which supported block pairs have no blank line between them. */
 export function rehypeBlockSpacing() {
   return (tree: Root) => {
@@ -19,6 +17,5 @@ export function rehypeBlockSpacing() {
 }
 
 function keepsSourceSpacing(before: string, after: string) {
-  if (before === 'p') return isHeading(after) || after === 'ul' || after === 'ol'
-  return isHeading(before) && after === 'p'
+  return before === 'p' && (after === 'ul' || after === 'ol')
 }

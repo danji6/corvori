@@ -46,7 +46,10 @@ function caretAtLineStart(e: Editor, needle: string): void {
 
 /** Presses Backspace through the editor's key handlers. */
 function press({ view }: Editor, key: string): void {
-  const event = new KeyboardEvent('keydown', { key: key === 'Shift-Enter' ? 'Enter' : key, shiftKey: key === 'Shift-Enter' })
+  const event = new KeyboardEvent('keydown', {
+    key: key === 'Shift-Enter' ? 'Enter' : key,
+    shiftKey: key === 'Shift-Enter',
+  })
   view.someProp('handleKeyDown', (handle) => handle(view, event))
 }
 
@@ -128,34 +131,34 @@ describe('BlockNewline', () => {
     ['# Head', 1],
     ['- one', 2],
     ['1. one\n\nBody', 2],
-  ] as const)('one Backspace removes the empty line after %j',
-    (markdown, enters) => {
-      editor = new Editor({
-        extensions: editorKit(),
-        content: markdown,
-        contentType: 'markdown',
-      })
-      const e = editor
-      const original = e.state.doc.toJSON()
-      e.commands.selectTextblockEnd()
-      const blockEnd = e.state.selection.from
-      for (let count = 0; count < enters; count++) {
-        press(e, 'Enter')
-      }
-      expect(e.state.selection.$from.depth).toBe(1)
-      expect(e.state.selection.$from.parent.content.size).toBe(0)
-
-      press(e, 'Backspace')
-
-      expect(e.state.doc.toJSON()).toEqual(original)
-      expect(e.state.selection.from).toBe(blockEnd)
+  ] as const)('one Backspace removes the empty line after %j', (markdown, enters) => {
+    editor = new Editor({
+      extensions: editorKit(),
+      content: markdown,
+      contentType: 'markdown',
     })
+    const e = editor
+    const original = e.state.doc.toJSON()
+    e.commands.selectTextblockEnd()
+    const blockEnd = e.state.selection.from
+    for (let count = 0; count < enters; count++) {
+      press(e, 'Enter')
+    }
+    expect(e.state.selection.$from.depth).toBe(1)
+    expect(e.state.selection.$from.parent.content.size).toBe(0)
 
-  test('Backspace removes the blank line between a heading and prose', () => {
-    const e = open('# Head\n\nbody')
+    press(e, 'Backspace')
+
+    expect(e.state.doc.toJSON()).toEqual(original)
+    expect(e.state.selection.from).toBe(blockEnd)
+  })
+
+  test('Backspace removes an extra blank line between a heading and prose', () => {
+    const e = open('# Head\n\n\nbody')
     caretAtLineStart(e, 'body')
     press(e, 'Backspace')
-    expect(serializeDocumentToMarkdown(e)).toBe('# Head\nbody')
+    expect(e.state.doc.childCount).toBe(2)
+    expect(serializeDocumentToMarkdown(e)).toBe('# Head\n\nbody')
   })
 })
 
@@ -211,6 +214,6 @@ describe('Shift+Enter', () => {
     e.commands.focus('end')
     press(e, 'Shift-Enter')
     e.commands.insertContent('body')
-    expect(serializeDocumentToMarkdown(e)).toBe('# Head\nbody')
+    expect(serializeDocumentToMarkdown(e)).toBe('# Head\n\nbody')
   })
 })

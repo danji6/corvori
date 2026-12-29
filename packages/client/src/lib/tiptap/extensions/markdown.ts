@@ -1,7 +1,7 @@
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { keepMarksOnOneLine, normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import type { JSONContent, MarkdownToken } from '@tiptap/core'
-import { MarkdownManager, Markdown as TiptapMarkdown } from '@tiptap/markdown'
+import { Markdown as TiptapMarkdown, MarkdownManager } from '@tiptap/markdown'
 import { Marked, type marked } from 'marked'
 
 type TextEncoder = { encodeTextForMarkdown: (text: string) => string }
@@ -69,25 +69,64 @@ function extractAbsorbedBlankLines(tokens: MarkdownToken[]): MarkdownToken[] {
   })
 }
 
+/** Absorbs one surrounding blank line per heading gap so CSS draws the spacing. */
+function absorbHeadingSpacing(tokens: MarkdownToken[]): MarkdownToken[] {
+  const result: MarkdownToken[] = []
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]
+    if (token.type !== 'space') {
+      result.push(token)
+      continue
+    }
+
+    const previous = findAdjacentBlock(tokens, index, -1)
+    const next = findAdjacentBlock(tokens, index, 1)
+    if (!previous || !next || (previous.type !== 'heading' && next.type !== 'heading')) {
+      result.push(token)
+      continue
+    }
+
+    const breaks = token.raw?.match(/\n/g)?.length ?? 0
+    if (breaks > 2) {
+      result.push({ ...token, raw: '\n'.repeat(breaks - 1) })
+    }
+  }
+  return result
+}
+
+function findAdjacentBlock(
+  tokens: MarkdownToken[],
+  from: number,
+  step: -1 | 1,
+): MarkdownToken | undefined {
+  for (let index = from + step; index >= 0 && index < tokens.length; index += step) {
+    if (tokens[index].type !== 'space') return tokens[index]
+  }
+  return undefined
+}
+
 /**
- * Restores the blank line that follows a block-level tag.
+ * Restores the blank line that follows a block-level tag and keeps a heading's
+ * own surrounding blank line out of the editable document.
  *
- * This mirrors TipTap's upstream `9af2f2b1e`, which is not in a published
- * release yet at the time of writing this. It is idempotent, so it stays
- * harmless once that's released.
+ * The blank-line recovery mirrors TipTap's upstream `9af2f2b1e`, which is not
+ * in a published release yet at the time of writing this. It is idempotent, so
+ * it stays harmless once that's released.
  */
 export function recoverAbsorbedBlankLines(target: MarkdownManager): void {
   const parser = target as unknown as TokenParser
   const parseTokens = parser.parseTokens
 
-  parser.parseTokens = function (
+  parser.parseTokens = function(
     this: TokenParser,
     tokens,
     implicitParagraphs,
   ) {
     return parseTokens.call(
       this,
-      implicitParagraphs ? extractAbsorbedBlankLines(tokens) : tokens,
+      implicitParagraphs
+        ? absorbHeadingSpacing(extractAbsorbedBlankLines(tokens))
+        : tokens,
       implicitParagraphs,
     )
   }
@@ -112,7 +151,7 @@ function blankParagraphs(count: number): JSONContent[] {
 }
 
 const parse = MarkdownManager.prototype.parse
-MarkdownManager.prototype.parse = function (markdown) {
+MarkdownManager.prototype.parse = function(markdown) {
   const source = markdown.replace(/\r\n?/g, '\n')
   const trailing = source.match(/(?:\n[^\S\n]*)+$/)?.[0] ?? ''
   const body = source.slice(0, source.length - trailing.length)

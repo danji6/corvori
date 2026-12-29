@@ -1,9 +1,6 @@
 /// <reference types="bun-types" />
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
-import {
-  serializeDocumentToMarkdown,
-  serializeSliceToMarkdown,
-} from '@/lib/tiptap/serialize'
+import { serializeDocumentToMarkdown, serializeSliceToMarkdown } from '@/lib/tiptap/serialize'
 import type { JSONContent } from '@tiptap/core'
 import { DOMParser } from '@tiptap/pm/model'
 import { Editor } from '@tiptap/react'
@@ -45,8 +42,7 @@ afterEach(() => {
   editor = undefined
 })
 
-const roundTrip = (markdown: string) =>
-  serializeDocumentToMarkdown(open(markdown))
+const roundTrip = (markdown: string) => serializeDocumentToMarkdown(open(markdown))
 
 describe('editor markdown serialization', () => {
   test('keeps angle brackets and ampersands literal', () => {
@@ -151,9 +147,43 @@ describe('editor markdown block spacing', () => {
     expect(roundTrip('first line\nsecond line')).toBe('first line\nsecond line')
   })
 
-  test('keeps prose directly beside a heading on either side', () => {
-    const source = 'Intro\n## Heading\nBody'
-    expect(roundTrip(source)).toBe(source)
+  test('leaves blank lines around headings in markdown without empty paragraphs while editing', () => {
+    const spaced = 'Intro\n\n## Heading\n\nBody'
+    const opened = open(spaced)
+    expect(opened.state.doc.children.map((node) => node.type.name)).toEqual([
+      'paragraph',
+      'heading',
+      'paragraph',
+    ])
+    expect(serializeDocumentToMarkdown(opened)).toBe(spaced)
+    expect(roundTrip('Intro\n## Heading\nBody')).toBe(spaced)
+
+    const extra = 'Intro\n\n\n## Heading\n\n\nBody'
+    const withExtra = open(extra)
+    expect(withExtra.state.doc.children.map((node) => node.textContent)).toEqual([
+      'Intro',
+      '',
+      'Heading',
+      '',
+      'Body',
+    ])
+    expect(serializeDocumentToMarkdown(withExtra)).toBe(extra)
+
+    const stacked = '## First\n\n## Second'
+    expect(open(stacked).state.doc.childCount).toBe(2)
+    expect(roundTrip(stacked)).toBe(stacked)
+
+    const stackedExtra = '## First\n\n\n## Second'
+    expect(open(stackedExtra).state.doc.childCount).toBe(3)
+    expect(roundTrip(stackedExtra)).toBe(stackedExtra)
+
+    const aroundBlocks = '- one\n\n## Heading\n\n- two'
+    expect(open(aroundBlocks).state.doc.children.map((node) => node.type.name)).toEqual([
+      'bulletList',
+      'heading',
+      'bulletList',
+    ])
+    expect(roundTrip(aroundBlocks)).toBe(aroundBlocks)
   })
 
   test('keeps the separator required to end a literal HTML block before a heading', () => {
@@ -161,13 +191,7 @@ describe('editor markdown block spacing', () => {
     const e = open(source)
     const { children } = e.state.doc
     const headingIndex = children.findIndex((node) => node.type.name === 'heading')
-    const blank = children[headingIndex - 1]
-    const headingStart = children.slice(0, headingIndex)
-      .reduce((pos, node) => pos + node.nodeSize, 0)
-    expect(blank.textContent).toBe('')
-    e.commands.deleteRange({ from: headingStart - blank.nodeSize, to: headingStart })
-
-    expect(e.state.doc.child(headingIndex - 1).type.name).toBe('heading')
+    expect(children[headingIndex - 1].textContent).toBe('</div>')
     expect(serializeDocumentToMarkdown(e)).toBe(source)
   })
 
@@ -217,8 +241,6 @@ describe('editor markdown block spacing', () => {
     expect(roundTrip('<tag1>\n\n\n\ntest')).toBe('<tag1>\n\n\n\ntest')
     expect(roundTrip('a\n\n\n\nb')).toBe('a\n\n\n\nb')
   })
-
-
 })
 
 describe('editor interpreter directives', () => {
@@ -253,7 +275,6 @@ describe('editor markdown trailing whitespace', () => {
   test('strips whitespace left at the end of a line', () => {
     expect(roundTrip('lorem ipsum   \n\ndolor')).toBe('lorem ipsum\n\ndolor')
     expect(roundTrip('- one  \n- two\t')).toBe('- one\n- two')
-
   })
 
   test('writes hard breaks as plain newlines', () => {

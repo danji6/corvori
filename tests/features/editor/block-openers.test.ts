@@ -2,9 +2,7 @@
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { BlockNewline } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
-import {
-  serializeDocumentToMarkdown,
-} from '@/lib/tiptap/serialize'
+import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
 import { Editor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -33,9 +31,8 @@ function type(e: Editor, text: string): void {
   for (const char of text) {
     const { from, to } = e.state.selection
     const insert = () => e.state.tr.insertText(char, from, to)
-    const handled = e.view.someProp('handleTextInput', (f) =>
-      f(e.view, from, to, char, insert),
-    )
+    const handled = e.view.someProp('handleTextInput',
+      (f) => f(e.view, from, to, char, insert))
     if (!handled) e.view.dispatch(insert())
   }
 }
@@ -113,7 +110,7 @@ describe('BlockOpeners', () => {
   })
 
   test('a heading opens on a line break', () => {
-    expect(openOnNewLine('# ', 'Title')).toBe('hello\n# Title')
+    expect(openOnNewLine('# ', 'Title')).toBe('hello\n\n# Title')
   })
 
   test('a list opens on a line break', () => {
@@ -142,7 +139,8 @@ describe('BlockOpeners', () => {
     const e = open('one\ntwo\nthree')
     caretBefore(e, 'two')
     type(e, '# ')
-    expect(serializeDocumentToMarkdown(e)).toBe('one\n# two\nthree')
+    expect(e.state.doc.childCount).toBe(3)
+    expect(serializeDocumentToMarkdown(e)).toBe('one\n\n# two\n\nthree')
   })
 
   test('a blank line above a list is preserved', () => {
@@ -175,6 +173,6 @@ describe('BlockOpeners', () => {
     type(e, '#')
     press(e, 'Enter')
     type(e, 'x')
-    expect(serializeDocumentToMarkdown(e)).toBe('hello\n# x')
+    expect(serializeDocumentToMarkdown(e)).toBe('hello\n\n# x')
   })
 })

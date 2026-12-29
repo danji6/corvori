@@ -9,6 +9,7 @@ import type { Editor } from '@tiptap/react'
 export const leafText = (node: Node) => node.type.name === 'hardBreak' ? '\n' : ''
 
 const isParagraph = (node: Node) => node.type.name === 'paragraph'
+const isHeading = (node: Node) => node.type.name === 'heading'
 const isBlank = (node: Node) => isParagraph(node) && node.content.size === 0
 
 const blockMarkdownCache = new WeakMap<MarkdownManager, WeakMap<Node, string>>()
@@ -32,38 +33,34 @@ function renderDocument(editor: Editor, content: Fragment): string {
   const manager = editor.markdown!
   let markdown = ''
   let previous: Node | undefined
-  let proseStart = 0
+  let blanks = 0
   content.forEach((node) => {
+    if (isBlank(node)) {
+      blanks++
+      return
+    }
     const block = serializeBlock(manager, node)
-    if (previous) {
-      const afterProse = isParagraph(previous) && !isBlank(previous)
-      markdown += afterProse && node.type.name === 'heading'
-        ? headingSeparator(manager, markdown.slice(proseStart), block)
-        : blockSeparator(previous, node, block)
-      if (!afterProse) proseStart = markdown.length
+    if (!previous) {
+      if (blanks) markdown += '\n'.repeat(blanks)
+    } else if (isHeading(previous) || isHeading(node)) {
+      markdown += '\n'.repeat(blanks + 2)
+    } else if (blanks) {
+      markdown += '\n'.repeat(blanks + 1)
+    } else {
+      markdown += blockSeparator(previous, node, block)
     }
     markdown += block
     previous = node
+    blanks = 0
   })
+  if (blanks) markdown += '\n'.repeat(previous ? blanks : blanks - 1)
   return markdown
 }
 
 function blockSeparator(before: Node, after: Node, markdown: string): string {
-  if (isBlank(before) || isBlank(after)) return '\n'
-  if (before.type.name === 'heading' && isParagraph(after)) return '\n'
   if (!isParagraph(before)) return '\n\n'
   if (isParagraph(after) || canInterruptParagraph(after, markdown)) return '\n'
   return '\n\n'
-}
-
-/** A literal HTML block can consume a following heading until a blank line. */
-function headingSeparator(
-  manager: MarkdownManager,
-  prose: string,
-  heading: string,
-): string {
-  const last = manager.instance.lexer(prose + '\n' + heading).at(-1)
-  return last?.type === 'heading' ? '\n' : '\n\n'
 }
 
 /** Requires a nonempty first item and a starting number of 1 for ordered lists. */
