@@ -5,6 +5,8 @@ export type MessageContextValue = {
   canEdit: boolean
   canMutate?: boolean
   canBranch?: boolean
+  selectedVersion?: number
+  isHidden?: boolean
   content: string
 }
 

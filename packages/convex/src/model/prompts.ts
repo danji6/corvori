@@ -1,9 +1,5 @@
 import { limitError } from '@cv/core/limit-errors'
-import {
-  MAX_PROMPT_CONTENT_CHARS,
-  MAX_PROMPT_NAME_CHARS,
-  MAX_SCOPE_PROMPTS,
-} from '@cv/core/limits'
+import { MAX_PROMPT_CONTENT_CHARS, MAX_PROMPT_NAME_CHARS, MAX_SCOPE_PROMPTS } from '@cv/core/limits'
 import { isPrompt, normalizeOperationPrompt } from '@cv/core/prompts'
 import type { Prompt, PromptItem } from '@cv/core/types/prompts'
 
@@ -15,13 +11,25 @@ import type { PromptScope } from '../validators/prompts'
 import { promptItemKey } from './prompt/markers'
 
 /** The scopes an agent owns, as opposed to the user-level ones. */
-const AGENT_SCOPES = ['own', 'compaction', 'impersonation'] as const
+const AGENT_SCOPES = [
+  'own',
+  'compaction',
+  'impersonation',
+  'rewordOperation',
+] as const
+
+const OPERATION_SCOPES = new Set<PromptScope>([
+  'compaction',
+  'impersonation',
+  'rewordOperation',
+])
 
 export type PromptSets = {
   own: PromptItem[]
   library: Prompt[]
   compaction: Prompt[]
   impersonation: Prompt[]
+  rewordOperation: Prompt[]
 }
 
 export async function list(
@@ -43,9 +51,8 @@ export async function listOwned(
 ) {
   return ctx.db
     .query('prompts')
-    .withIndex('by_ownerId_scope_order', (q) =>
-      q.eq('ownerId', ownerId).eq('scope', scope),
-    )
+    .withIndex('by_ownerId_scope_order',
+      (q) => q.eq('ownerId', ownerId).eq('scope', scope))
     .order('asc')
     .filter((q) => q.eq(q.field('agentId'), undefined))
     .collect()
@@ -58,42 +65,52 @@ export async function listForAgent(
 ) {
   return ctx.db
     .query('prompts')
-    .withIndex('by_agentId_scope_order', (q) =>
-      q.eq('agentId', agentId).eq('scope', scope),
-    )
+    .withIndex('by_agentId_scope_order',
+      (q) => q.eq('agentId', agentId).eq('scope', scope))
     .order('asc')
     .collect()
 }
 
 /**
- * Every prompt set a stream needs, resolved in one pass. Compaction and
- * impersonation fall back to the owner's sets when the agent defines none.
+ * Every prompt set a stream or operation needs, resolved in one pass.
+ * Operation scopes fall back to the owner's sets when the agent defines none.
  */
 export async function resolveSets(
   ctx: QueryCtx | MutationCtx,
   agent: Pick<Doc<'agents'>, '_id' | 'ownerId'>,
 ): Promise<PromptSets> {
-  const [own, library, agentCompaction, agentImpersonation] = await Promise.all(
-    [
-      listForAgent(ctx, agent._id, 'own'),
-      listOwned(ctx, agent.ownerId, 'library'),
-      listForAgent(ctx, agent._id, 'compaction'),
-      listForAgent(ctx, agent._id, 'impersonation'),
-    ],
-  )
+  const [
+    own,
+    library,
+    agentCompaction,
+    agentImpersonation,
+    agentReword,
+  ] = await Promise.all([
+    listForAgent(ctx, agent._id, 'own'),
+    listOwned(ctx, agent.ownerId, 'library'),
+    listForAgent(ctx, agent._id, 'compaction'),
+    listForAgent(ctx, agent._id, 'impersonation'),
+    listForAgent(ctx, agent._id, 'rewordOperation'),
+  ])
 
-  const compaction = agentCompaction.length
-    ? agentCompaction
-    : await listOwned(ctx, agent.ownerId, 'compaction')
-  const impersonation = agentImpersonation.length
-    ? agentImpersonation
-    : await listOwned(ctx, agent.ownerId, 'impersonation')
+  const [compaction, impersonation, rewordOperation] = await Promise.all([
+    agentCompaction.length
+      ? agentCompaction
+      : listOwned(ctx, agent.ownerId, 'compaction'),
+    agentImpersonation.length
+      ? agentImpersonation
+      : listOwned(ctx, agent.ownerId, 'impersonation'),
+    agentReword.length
+      ? agentReword
+      : listOwned(ctx, agent.ownerId, 'rewordOperation'),
+  ])
 
   return {
     own: toItems(own),
     library: toItems(library).filter(isPrompt),
     compaction: toItems(compaction).filter(isPrompt),
     impersonation: toItems(impersonation).filter(isPrompt),
+    rewordOperation: toItems(rewordOperation).filter(isPrompt),
   }
 }
 
@@ -363,7 +380,7 @@ function prepareItem(scope: PromptScope, item: PromptItem): PromptItem {
     item = normalizeOperationPrompt({ ...item, name, content, role: 'user' })
   }
   assertItemWithinCaps(item)
-  return isPrompt(item) && (scope === 'compaction' || scope === 'impersonation')
+  return isPrompt(item) && OPERATION_SCOPES.has(scope)
     ? normalizeOperationPrompt(item)
     : item
 }

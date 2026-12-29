@@ -287,6 +287,7 @@ export const settingsFormSchema = z.object({
   libraryReminders: z.array(reminderPromptSchema),
   compactionPrompts: z.array(promptSchema),
   impersonationPrompts: z.array(promptSchema),
+  rewordPrompts: z.array(promptSchema),
   providers: z.array(providerSchema),
   removedProviders: z
     .array(z.object({ providerId: z.string(), configRevision: z.number() }))

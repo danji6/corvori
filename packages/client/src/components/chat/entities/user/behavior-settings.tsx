@@ -3,7 +3,7 @@ import { ReminderPromptList } from '@/components/chat/prompts/reminder-prompt-li
 import { md } from '@/components/markdown'
 import { RippleButton, SettingsList } from '@/components/ui'
 import { useView } from '@/hooks/view'
-import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, DEFAULT_SUMMARY_PREAMBLE } from '@cv/convex/model/defaults'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, createDefaultRewordPrompts, DEFAULT_SUMMARY_PREAMBLE } from '@cv/convex/model/defaults'
 import { lazy, Suspense } from 'react'
 import type { Control } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
@@ -220,6 +220,30 @@ export function BehaviorSettings({ control }: BehaviorSettingsProps) {
               onChange={field.onChange}
               kind='impersonation'
               createDefaults={createDefaultImpersonationPrompts}
+            />
+          )}
+        />
+      </SettingsList.Item>
+
+      <SettingsList.Item
+        unclickable
+        unhoverable
+        orientation='vertical'
+        label='Reword prompts'
+        description='Prompts used when rewriting selected message text.'
+        help={md`
+          These instructions are appended before the selected passage and your
+          rewrite request when using the Reword action.`}
+      >
+        <Controller
+          control={control}
+          name='rewordPrompts'
+          render={({ field }) => (
+            <OperationPromptList
+              prompts={field.value}
+              onChange={field.onChange}
+              kind='reword'
+              createDefaults={createDefaultRewordPrompts}
             />
           )}
         />

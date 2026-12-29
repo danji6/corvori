@@ -1,14 +1,4 @@
-import type {
-  CreateAgentArgs,
-  MathMode,
-  OrderedItem,
-  Prompt,
-  PromptItem,
-  PromptMarkerType,
-  ReminderPrompt,
-  ScrollMode,
-  UpdateAgentArgs,
-} from '@/lib/chat'
+import type { CreateAgentArgs, MathMode, OrderedItem, Prompt, PromptItem, PromptMarkerType, ReminderPrompt, ScrollMode, UpdateAgentArgs } from '@/lib/chat'
 import { snapshotTheme } from '@/lib/theme-worker'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { createDefaultAgent } from '@cv/convex/model/defaults'
@@ -16,11 +6,7 @@ import { ensurePromptMarkers } from '@cv/convex/model/prompt/markers'
 import type { ItemCategoryEdit } from '@cv/convex/validators/userCategories'
 import { normalizeSubagentOverrides } from '@cv/core/subagent-settings'
 import { normalizeToolSelection } from '@cv/core/tool-capabilities'
-import type {
-  AgentModelOverride,
-  AgentSubAgentsMode,
-  AgentSubagentOverride,
-} from '@cv/core/types'
+import type { AgentModelOverride, AgentSubagentOverride, AgentSubAgentsMode } from '@cv/core/types'
 
 import type { MemoryDraft } from './memory-draft'
 
@@ -31,6 +17,7 @@ export type AgentPromptSets = {
   // `null` means "inherit the user's set"
   compactionPrompts: Prompt[] | null
   impersonationPrompts: Prompt[] | null
+  rewordPrompts: Prompt[] | null
 }
 
 export const EMPTY_AGENT_PROMPT_SETS: AgentPromptSets = {
@@ -38,6 +25,7 @@ export const EMPTY_AGENT_PROMPT_SETS: AgentPromptSets = {
   reminderPrompts: [],
   compactionPrompts: null,
   impersonationPrompts: null,
+  rewordPrompts: null,
 }
 
 /** Structural markers every agent prompt list carries. */
@@ -116,6 +104,7 @@ export const EMPTY_AGENT_FORM: AgentFormValues = {
   codeBlockLineNumbers: null,
   compactionPrompts: null,
   impersonationPrompts: null,
+  rewordPrompts: null,
 }
 
 /** Builds the same defaults used by database creation, without saving them. */
@@ -166,6 +155,7 @@ export function agentToFormValues(
     codeBlockLineNumbers: agent.codeBlockLineNumbers ?? null,
     compactionPrompts: sets.compactionPrompts,
     impersonationPrompts: sets.impersonationPrompts,
+    rewordPrompts: sets.rewordPrompts,
   }
 }
 
@@ -179,6 +169,7 @@ export function splitAgentForm(values: AgentFormValues): {
     reminderPrompts,
     compactionPrompts,
     impersonationPrompts,
+    rewordPrompts,
     categoryEdit: _categoryEdit,
     memoryChanges: _memoryChanges,
     ...doc
@@ -186,7 +177,13 @@ export function splitAgentForm(values: AgentFormValues): {
 
   return {
     doc,
-    sets: { prompts, reminderPrompts, compactionPrompts, impersonationPrompts },
+    sets: {
+      prompts,
+      reminderPrompts,
+      compactionPrompts,
+      impersonationPrompts,
+      rewordPrompts,
+    },
   }
 }
 
@@ -227,6 +224,7 @@ export async function formValuesToCreate(
     reminderPrompts: sets.reminderPrompts,
     compactionPrompts: sets.compactionPrompts ?? undefined,
     impersonationPrompts: sets.impersonationPrompts ?? undefined,
+    rewordPrompts: sets.rewordPrompts ?? undefined,
   }
 }
 
@@ -255,25 +253,23 @@ async function formValuesToFields(
     customCss: customCss || null,
     shell: shell.trim() || null,
     theme: themeColor ? await snapshotTheme(themeColor) : null,
-    autoApprove:
-      autoApproveTools.length ||
-      autoApproveShell.length ||
-      autoApprovePaths.length
-        ? {
-            ...(autoApproveTools.length && { tools: autoApproveTools }),
-            ...(autoApproveShell.length && { shell: autoApproveShell }),
-            ...(autoApprovePaths.length && { paths: autoApprovePaths }),
-          }
-        : null,
+    autoApprove: autoApproveTools.length
+        || autoApproveShell.length
+        || autoApprovePaths.length
+      ? {
+        ...(autoApproveTools.length && { tools: autoApproveTools }),
+        ...(autoApproveShell.length && { shell: autoApproveShell }),
+        ...(autoApprovePaths.length && { paths: autoApprovePaths }),
+      }
+      : null,
     // Keep overrides even when no agents are enabled
-    subAgents:
-      subAgentsMode === 'deny' || subAgentIds.length || overrides.length
-        ? {
-            mode: subAgentsMode,
-            agentIds: subAgentIds,
-            ...(overrides.length && { overrides }),
-          }
-        : null,
+    subAgents: subAgentsMode === 'deny' || subAgentIds.length || overrides.length
+      ? {
+        mode: subAgentsMode,
+        agentIds: subAgentIds,
+        ...(overrides.length && { overrides }),
+      }
+      : null,
   }
 
   return fields

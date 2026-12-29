@@ -1,38 +1,60 @@
-import { ModelPicker } from '@/components/chat/models/model-picker'
-import { ReasoningPicker } from '@/components/chat/models/reasoning-picker'
-import { SparklesIcon, XIcon } from '@/components/ui/icons'
+import { AgentItemLabel } from '@/components/chat/sessions/agent-combobox'
+import { AgentModelPicker } from '@/components/chat/sessions/agent-model-picker'
+import { ChevronDownIcon, SparklesIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { Textarea } from '@/components/ui/textarea'
 import { useAccountId } from '@/hooks/account-scope'
-import { normalizeReasoningEffort, useActiveModelSettings } from '@/hooks/chat/model-settings'
-import { useModels } from '@/hooks/chat/models'
 import { useMathMode } from '@/hooks/chat/resolved-settings'
 import { useActiveSession } from '@/hooks/chat/session'
-import { useTimeoutState } from '@/hooks/timeout'
-import { readRewordSettings, rememberRewordPrompt, rememberRewordSettings, type RewordSettings } from '@/lib/chat/reword-store'
-import { writeClipboardText } from '@/lib/clipboard'
+import { rememberRewordPrompt } from '@/lib/chat/reword-store'
 import { getTitlebarHeight } from '@/lib/desktop-titlebar'
 import { toastError } from '@/lib/notifications'
+import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
+import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { MAX_PROMPT_CONTENT_CHARS } from '@cv/core/limits'
-import { DEFAULT_REWORD_CONTEXT } from '@cv/core/reword'
 import { useAction, useMutation } from 'convex/react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { useMessageHighlight, useMessageHighlightMenu } from '../message-highlight-context'
+import { useMessageHighlightMenu } from '../message-highlight-context'
 import { useMessageList } from '../message-list/message-list-context'
 import { RewordContextControls } from './context-controls'
 import { RewordPromptPicker } from './prompt-picker'
 import { startRewordFeedback } from './replacement-feedback'
-import type { RewordSelection } from './selection'
+import { RewordUndoBar } from './reword-undo-bar'
+import { type EditorRewordSelection, editorSelectionRange, editorSelectionRect, type MessageRewordSelection, type RewordSelection } from './selection'
+import { useRewordSettings } from './use-reword-settings'
 
 type RewordPopoverProps = {
   target: RewordSelection
   onClose: () => void
 }
 
-const REWORD_POPOVER_ROOM = 420
+type AppliedMessageState = {
+  mode: 'message'
+  previousTarget: MessageRewordSelection
+  rewrittenMarkdown: string
+  rewrittenFragment: string
+  range?: Range
+  rect: DOMRect
+  prompt: string
+}
+
+type AppliedEditorState = {
+  mode: 'editor'
+  previousTarget: EditorRewordSelection
+  appliedRange: { from: number; to: number }
+  rewrittenFragment: string
+  range?: Range
+  rect: DOMRect
+  prompt: string
+}
+
+type AppliedRewordState = AppliedMessageState | AppliedEditorState
+
+const REWORD_POPOVER_ROOM = 340
 
 /** Reserves room below the anchor so changes in popup height don't move it. */
 function getRewordAnchorRect(rect: DOMRect) {
@@ -47,138 +69,129 @@ function getRewordAnchorRect(rect: DOMRect) {
 export function RewordPopover({ target, onClose }: RewordPopoverProps) {
   const session = useActiveSession()
   if (!session) return null
-  return <RewordForm target={target} onClose={onClose} sessionId={session._id} />
+  return <RewordFlow initialTarget={target} onClose={onClose} sessionId={session._id} />
 }
 
-function useRewordSettings(sessionId: string) {
-  const userId = useAccountId()
-  const active = useActiveModelSettings()
-  const session = useActiveSession()
-  const { models } = useModels()
-  const defaultModel = active.model ?? session?.model
-  const canPickModel = active.editable && !active.modelOverridden
-  const canPickEffort = active.editable && !active.reasoningOverridden
-  const [saved, setSaved] = useState(() => readRewordSettings(userId, sessionId))
-  const modelId = (canPickModel ? saved?.modelId : undefined) || defaultModel?.id || ''
-  const model = modelId === defaultModel?.id
-    ? defaultModel
-    : models.find((candidate) => candidate.id === modelId)
-  const effort = normalizeReasoningEffort(
-    canPickEffort && saved?.modelId === modelId ? saved?.effort : active.reasoningEffort,
-    model?.reasoning,
-  )
-  const context = saved?.context ?? DEFAULT_REWORD_CONTEXT
-
-  useEffect(() => {
-    if (!saved && modelId) {
-      rememberRewordSettings(userId, sessionId, { modelId, effort, context })
-    }
-  }, [saved, modelId, effort, context, sessionId, userId])
-
-  function update(patch: Partial<RewordSettings>, commit = true) {
-    const next = { modelId, effort, context, ...patch }
-    setSaved(next)
-    if (commit) rememberRewordSettings(userId, sessionId, next)
-  }
-
-  function pickModel(next: string) {
-    const candidate = models.find(({ id }) => id === next)
-    update({
-      modelId: next,
-      effort: normalizeReasoningEffort(effort, candidate?.reasoning),
-    })
-  }
-
-  return {
-    modelId,
-    model,
-    effort,
-    context,
-    canPickModel,
-    canPickEffort,
-    pickModel,
-    update,
-  }
-}
-
-function RewordForm(
-  { target, onClose, sessionId }: RewordPopoverProps & { sessionId: string },
-) {
+function RewordFlow({
+  initialTarget,
+  onClose,
+  sessionId,
+}: {
+  initialTarget: RewordSelection
+  onClose: () => void
+  sessionId: Id<'sessions'>
+}) {
   const userId = useAccountId()
   const settings = useRewordSettings(sessionId)
   const generate = useAction(api.actions.messages.reword)
   const edit = useMutation(api.chat.editMessagePart)
   const math = useMathMode()
   const list = useMessageList()
-  const setHighlight = useMessageHighlight()?.setTarget
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const previewRef = useRef<HTMLDivElement>(null)
-  const replacement = useRef<{ cancel?: () => void }>(undefined)
-  const promptId = useId()
+  const pickerTriggerRef = useRef<HTMLButtonElement>(null)
+  const operationRef = useRef<{ cancel?: () => void }>(undefined)
+
+  const [target, setTarget] = useState<RewordSelection>(initialTarget)
   const [prompt, setPrompt] = useState('')
-  const [preview, setPreview] = useState('')
-  const [pending, setPending] = useState<'generate' | 'replace'>()
+  const [pending, setPending] = useState<'generate' | 'undo'>()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [applied, setApplied] = useState<AppliedRewordState>()
+
   const anchor = useMemo(() => ({
     getBoundingClientRect: () => getRewordAnchorRect(target.rect),
   }), [target.rect])
-  const textHighlight = useMemo(() => ({ range: target.range }), [target.range])
+
+  const activeRange = applied ? applied.range : target.range
+  const textHighlight = useMemo(
+    () =>
+      activeRange
+        ? {
+          range: activeRange,
+          ...(target.mode === 'editor' && { allowEditable: true as const }),
+        }
+        : EMPTY_HIGHLIGHT,
+    [activeRange, target.mode],
+  )
   const setHighlightOpen = useMessageHighlightMenu(textHighlight)
 
-  useEffect(() => setHighlightOpen(true), [setHighlightOpen])
+  useEffect(() => {
+    setHighlightOpen(Boolean(activeRange))
+  }, [setHighlightOpen, activeRange])
+
   useEffect(() => () => {
-    replacement.current?.cancel?.()
-    replacement.current = undefined
+    operationRef.current?.cancel?.()
+    operationRef.current = undefined
   }, [])
 
-  useEffect(() => {
-    const body = bodyRef.current
-    const output = previewRef.current
-    if (!preview || !body || !output) return
-    const outer = body.getBoundingClientRect()
-    const inner = output.getBoundingClientRect()
-    // Reveal the preview by scrolling within the popover only.
-    body.scrollTop += Math.max(0, Math.min(inner.top - outer.top, inner.bottom - outer.bottom))
-  }, [preview])
+  function finishAndClose() {
+    onClose()
+    if (target.mode === 'editor' && !target.editor.isDestroyed) {
+      target.editor.view.focus()
+    }
+  }
+
+  function cancelAndClose() {
+    operationRef.current?.cancel?.()
+    operationRef.current = undefined
+    rememberRewordPrompt(userId, prompt)
+    finishAndClose()
+  }
 
   async function submit() {
     if (pending || !settings.modelId) return
     rememberRewordPrompt(userId, prompt)
+    const operation: { cancel?: () => void } = {}
+    operationRef.current = operation
     setPending('generate')
-    setPreview('')
     try {
-      setPreview(await generate({
+      const rewritten = await generate({
         messageId: target.messageId,
         version: target.version,
         part: target.part,
         selection: target.selection,
         prompt,
+        agentId: settings.agentId,
         modelId: settings.modelId,
         effort: settings.effort,
         context: settings.context,
-      }))
-    } catch (error) {
-      toastError(error, 'Could not reword the selection')
-    } finally {
-      setPending(undefined)
-    }
-  }
+        ...(target.mode === 'editor' && { draftText: target.original }),
+      })
+      if (operationRef.current !== operation) return
 
-  async function replace() {
-    if (!preview || pending) return
-    const operation: { cancel?: () => void } = {}
-    replacement.current = operation
-    setPending('replace')
-    try {
-      const { replaceRewordSelection } = await import('./replace')
-      if (replacement.current !== operation) return
-      const text = replaceRewordSelection(target, preview, math)
-      if (!text) {
-        toastError(undefined,
-          'Could not locate the selection. You can still copy the rewrite.')
+      if (target.mode === 'editor') {
+        const { replaceEditorRewordSelection } = await import('./replace')
+        if (operationRef.current !== operation) return
+        const range = replaceEditorRewordSelection(
+          target.editor,
+          target.from,
+          target.to,
+          rewritten,
+        )
+        if (!range) {
+          toastError(undefined, 'Could not locate the selection in the editor.')
+          return
+        }
+        const appliedDomRange = editorSelectionRange(target.editor, range.from, range.to)
+        setApplied({
+          mode: 'editor',
+          previousTarget: target,
+          appliedRange: range,
+          rewrittenFragment: rewritten,
+          range: appliedDomRange,
+          rect: editorSelectionRect(target.editor, range.from, range.to),
+          prompt,
+        })
         return
       }
-      const feedback = startRewordFeedback(target, preview, list)
+
+      const { replaceRewordSelection } = await import('./replace')
+      if (operationRef.current !== operation) return
+      const text = replaceRewordSelection(target, rewritten, math)
+      if (!text) {
+        toastError(undefined, 'Could not locate the selection to replace.')
+        return
+      }
+      const feedback = startRewordFeedback(target, rewritten, list)
       operation.cancel = feedback.cancel
       await edit({
         messageId: target.messageId,
@@ -186,20 +199,146 @@ function RewordForm(
         text,
         rewriteSource: { version: target.version, text: target.original },
       })
-      if (replacement.current !== operation) return
+      if (operationRef.current !== operation) return
       const range = await feedback.finish()
-      if (replacement.current !== operation) return
-      if (range) setHighlight?.({ range, dismissOnClick: true })
-      onClose()
+      if (operationRef.current !== operation) return
+      setApplied({
+        mode: 'message',
+        previousTarget: target,
+        rewrittenMarkdown: text,
+        rewrittenFragment: rewritten,
+        range,
+        rect: range?.getBoundingClientRect() ?? target.rect,
+        prompt,
+      })
     } catch (error) {
-      toastError(error, 'Could not replace the selection')
+      if (operationRef.current === operation) {
+        toastError(error, 'Could not reword the selection')
+      }
     } finally {
       operation.cancel?.()
-      if (replacement.current === operation) {
-        replacement.current = undefined
+      if (operationRef.current === operation) {
+        operationRef.current = undefined
         setPending(undefined)
       }
     }
+  }
+
+  async function undoApplied() {
+    if (!applied || pending) return
+    if (applied.mode === 'editor') {
+      const { previousTarget, appliedRange } = applied
+      const { editor } = previousTarget
+      const undone = editor.commands.undo()
+      if (!undone) {
+        const { replaceEditorRewordSelection } = await import('./replace')
+        replaceEditorRewordSelection(
+          editor,
+          appliedRange.from,
+          appliedRange.to,
+          previousTarget.selection,
+        )
+      }
+      const { from, to } = editor.state.selection
+      setTarget({
+        ...previousTarget,
+        from,
+        to,
+        range: editorSelectionRange(editor, from, to),
+        original: serializeDocumentToMarkdown(editor),
+        rect: editorSelectionRect(editor, from, to),
+      })
+      setPrompt(applied.prompt)
+      setApplied(undefined)
+      return
+    }
+
+    const operation: { cancel?: () => void } = {}
+    operationRef.current = operation
+    setPending('undo')
+    try {
+      const { previousTarget, rewrittenMarkdown, rewrittenFragment, range } = applied
+      const feedbackTarget: MessageRewordSelection = {
+        ...previousTarget,
+        body: bodyForRange(range, previousTarget.body),
+        selection: rewrittenFragment,
+        original: rewrittenMarkdown,
+        range: range ?? previousTarget.range,
+        rect: applied.rect,
+      }
+      const feedback = startRewordFeedback(feedbackTarget, previousTarget.selection, list)
+      operation.cancel = feedback.cancel
+      await edit({
+        messageId: previousTarget.messageId,
+        ...previousTarget.part,
+        text: previousTarget.original,
+        rewriteSource: { version: previousTarget.version, text: rewrittenMarkdown },
+      })
+      if (operationRef.current !== operation) return
+      const restoredRange = await feedback.finish()
+      if (operationRef.current !== operation) return
+      setTarget({
+        ...previousTarget,
+        body: bodyForRange(restoredRange, previousTarget.body),
+        range: restoredRange ?? previousTarget.range,
+        rect: restoredRange?.getBoundingClientRect() ?? previousTarget.rect,
+      })
+      setPrompt(applied.prompt)
+      setApplied(undefined)
+    } catch (error) {
+      if (operationRef.current === operation) {
+        toastError(error, 'Could not undo the rewrite')
+      }
+    } finally {
+      operation.cancel?.()
+      if (operationRef.current === operation) {
+        operationRef.current = undefined
+        setPending(undefined)
+      }
+    }
+  }
+
+  function rewordAgain() {
+    if (!applied) return
+    if (applied.mode === 'editor') {
+      const { previousTarget, appliedRange, rewrittenFragment, range, rect } = applied
+      setTarget({
+        ...previousTarget,
+        from: appliedRange.from,
+        to: appliedRange.to,
+        range: range
+          ?? editorSelectionRange(previousTarget.editor, appliedRange.from,
+            appliedRange.to),
+        selection: rewrittenFragment,
+        original: serializeDocumentToMarkdown(previousTarget.editor),
+        rect,
+      })
+    } else {
+      const { previousTarget, rewrittenMarkdown, rewrittenFragment, range, rect } =
+        applied
+      setTarget({
+        ...previousTarget,
+        body: bodyForRange(range, previousTarget.body),
+        original: rewrittenMarkdown,
+        selection: rewrittenFragment,
+        range: range ?? previousTarget.range,
+        rect,
+      })
+    }
+    setPrompt(applied.prompt)
+    setApplied(undefined)
+  }
+
+  if (applied) {
+    return (
+      <RewordUndoBar
+        rect={applied.rect}
+        undoing={pending === 'undo'}
+        onUndo={() => void undoApplied()}
+        onRewordAgain={rewordAgain}
+        onDone={finishAndClose}
+      />
+    )
   }
 
   return (
@@ -209,12 +348,11 @@ function RewordForm(
         if (open) return
         const accidental = details.reason === 'outside-press'
           || details.reason === 'focus-out'
-        if (accidental && prompt.trim()) {
+        if (accidental && (pickerOpen || prompt.trim() || pending === 'generate')) {
           details.cancel()
           return
         }
-        if (!accidental) rememberRewordPrompt(userId, prompt)
-        onClose()
+        cancelAndClose()
       }}
     >
       <Popover.Content
@@ -222,105 +360,100 @@ function RewordForm(
         align='end'
         collisionAvoidance={{ side: 'none', align: 'shift' }}
         initialFocus={inputRef}
-        className='max-h-(--available-height) w-96 gap-2 overflow-hidden px-3 py-2'
+        className='max-h-(--available-height) w-96 gap-2.5 overflow-hidden px-3.5 py-3'
       >
         <div className='flex shrink-0 items-center justify-between'>
           <Popover.Title className='flex items-center gap-2 text-base'>
             <SparklesIcon className='text-m3-primary size-4' />
             Reword
           </Popover.Title>
-          <Popover.Close
-            render={<RippleButton size='icon-sm' variant='stealth' />}
-            aria-label='Close Reword'
-          >
-            <XIcon />
-          </Popover.Close>
+          <RewordPromptPicker
+            onPick={(value) => {
+              setPrompt(value)
+              inputRef.current?.focus()
+            }}
+          />
         </div>
 
-        <div ref={bodyRef} className='min-h-0 space-y-2 overflow-y-auto overscroll-contain'>
-          <div className='flex flex-col gap-1'>
-            <div className='flex items-center justify-between'>
-              <label htmlFor={promptId}>Prompt</label>
-              <RewordPromptPicker
-                onPick={(value) => {
-                  setPrompt(value)
-                  inputRef.current?.focus()
-                }}
-              />
-            </div>
-            <Textarea
-              ref={inputRef}
-              id={promptId}
-              value={prompt}
-              rows={2}
-              className='max-h-40'
-              maxLength={MAX_PROMPT_CONTENT_CHARS}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder='How should the selected text change?'
-            />
-          </div>
+        <div className='min-h-0 space-y-2.5 overflow-y-auto overscroll-contain'>
+          <Textarea
+            ref={inputRef}
+            aria-label='Prompt'
+            value={prompt}
+            rows={2}
+            className='max-h-40'
+            maxLength={MAX_PROMPT_CONTENT_CHARS}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault()
+                void submit()
+              }
+            }}
+            placeholder='How should the selected text change?'
+          />
 
-          <div className='grid grid-cols-2 gap-2'>
-            <div className='flex min-w-0 flex-col gap-1'>
-              <span>Model</span>
-              <ModelPicker
-                className='w-full'
-                aria-label='Reword model'
-                disabled={!settings.canPickModel}
-                value={settings.modelId}
-                selectedModel={settings.model}
-                onValueChange={settings.pickModel}
-              />
-            </div>
-            <div className='flex min-w-0 flex-col gap-1'>
-              <span>Effort</span>
-              <ReasoningPicker
-                className='w-full'
-                aria-label='Reword effort'
-                disabled={!settings.canPickEffort}
-                value={settings.effort}
-                model={settings.model ?? null}
-                placeholder='Select effort'
-                onValueChange={(effort) => settings.update({ effort })}
-              />
-            </div>
-          </div>
+          <AgentModelPicker
+            agent={{
+              options: settings.agentPicker.options,
+              linkedIds: settings.agentPicker.linkedIds,
+              selectedId: settings.agentId,
+              selectedAgent: settings.selectedAgent,
+              headerAgent: settings.headerAgent,
+              inSession: settings.agentPicker.inSession,
+              loading: settings.agentPicker.loading,
+              allowDeselect: false,
+              onSelect: settings.pickAgent,
+            }}
+            modelSettings={settings.pickerModelSettings}
+            sessionId={sessionId}
+            resetKey={sessionId}
+            triggerRef={pickerTriggerRef}
+            ariaLabel='Reword agent and model picker'
+            side='bottom'
+            align='start'
+            onOpenChange={setPickerOpen}
+            trigger={
+              <RippleButton
+                ref={pickerTriggerRef}
+                type='button'
+                variant='input'
+                aria-label='Select reword agent and model'
+                className={cn(
+                  'w-full justify-between gap-2 py-0 has-[>svg]:pr-3',
+                  settings.headerAgent
+                    ? 'has-[>svg]:pl-1.25'
+                    : 'has-[>svg]:pl-3.5',
+                )}
+              >
+                <AgentItemLabel
+                  agent={settings.headerAgent}
+                  placeholder='Select agent'
+                  className='size-7'
+                />
+                <ChevronDownIcon className='text-muted-foreground size-3.5 shrink-0' />
+              </RippleButton>
+            }
+          />
 
           <RewordContextControls
             context={settings.context}
             update={(patch, commit) =>
               settings.update({ context: { ...settings.context, ...patch } }, commit)}
           />
-
-          {preview && (
-            <div
-              ref={previewRef}
-              role='region'
-              aria-label='Rewrite preview'
-              aria-live='polite'
-              tabIndex={0}
-              className='bg-m3-surface-container-low max-h-[min(12rem,30dvh)] overflow-y-auto overscroll-contain rounded-md p-2 wrap-break-word whitespace-pre-wrap'
-            >
-              {preview}
-            </div>
-          )}
         </div>
 
-        <div className='flex shrink-0 flex-wrap justify-end gap-1'>
-          {preview && (
-            <>
-              <CopyRewriteButton preview={preview} />
-              <RippleButton
-                size='sm'
-                variant='input'
-                disabled={!!pending}
-                onClick={() => void replace()}
-              >
-                {pending === 'replace' ? 'Replacing…' : 'Replace selection'}
-              </RippleButton>
-            </>
-          )}
+        <div className='mt-2 flex shrink-0 justify-end gap-1.5'>
           <RippleButton
+            type='button'
+            size='sm'
+            variant='stealth'
+            onClick={cancelAndClose}
+          >
+            Cancel
+          </RippleButton>
+          <RippleButton
+            type='button'
             size='sm'
             disabled={!!pending || !settings.modelId}
             onClick={() => void submit()}
@@ -333,19 +466,10 @@ function RewordForm(
   )
 }
 
-function CopyRewriteButton({ preview }: { preview: string }) {
-  const [copied, setCopied] = useTimeoutState(false, 2000)
-  async function copy() {
-    try {
-      await writeClipboardText(preview)
-      setCopied(true)
-    } catch (error) {
-      toastError(error, 'Could not copy the rewrite')
-    }
-  }
-  return (
-    <RippleButton size='sm' variant='stealth' onClick={() => void copy()} aria-live='polite'>
-      {copied ? 'Copied' : 'Copy'}
-    </RippleButton>
-  )
+function bodyForRange(range: Range | undefined, fallback: Element): Element {
+  const container = range?.commonAncestorContainer
+  const element = container instanceof Element ? container : container?.parentElement
+  return element?.closest('[data-quote-part] .chat-markdown') ?? fallback
 }
+
+const EMPTY_HIGHLIGHT = { messageIds: new Set<string>() }

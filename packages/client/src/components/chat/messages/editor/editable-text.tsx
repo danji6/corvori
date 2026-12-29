@@ -5,8 +5,15 @@ import React, { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useGrowOnly } from '../grow-only'
 import { useMessage } from '../message-context'
 import { useMessageList } from '../message-list/message-list-context'
+import { captureEditorRewordSelection, type RewordSelection } from '../reword/selection'
 import { SmoothText } from '../smooth-text'
 import { useMessageEdit, useMessageEditDraft } from './message-edit-context'
+
+const RewordPopover = lazy(() =>
+  import('../reword/reword-popover').then(({ RewordPopover }) => ({
+    default: RewordPopover,
+  }))
+)
 
 const importEditor = () =>
   import('./inline-editor').then((module) => ({
@@ -61,10 +68,37 @@ export function EditableText({
   }, [beginShrink, shouldEdit])
 
   const [editorInstance, setEditorInstance] = useState<Editor | null>(null)
+  const [reword, setReword] = useState<RewordSelection>()
   const editorReady = editorInstance !== null
 
   if (!shouldEdit && editorInstance !== null) {
     setEditorInstance(null)
+  }
+  if (!shouldEdit && reword !== undefined) {
+    setReword(undefined)
+  }
+
+  const canReword = Boolean(
+    shouldEdit
+      && msgCtx?.canMutate
+      && !msgCtx.isHidden
+      && msgCtx.selectedVersion !== undefined,
+  )
+
+  function startEditorReword(editor: Editor) {
+    if (!canReword || !msgCtx || !draftCtx) return
+    const partAddress = editingAddress ?? {
+      segmentIndex: segmentIndex ?? 0,
+      partIndex: index ?? 0,
+    }
+    const captured = captureEditorRewordSelection({
+      editor,
+      messageId: msgCtx.id,
+      version: msgCtx.selectedVersion!,
+      part: partAddress,
+      draft: draftCtx.getDraft(),
+    })
+    if (captured) setReword(captured)
   }
 
   const scrollCheckpoint = useRef<(() => boolean) | undefined>(undefined)
@@ -151,12 +185,24 @@ export function EditableText({
                   initialMarkdown={draftCtx!.getDraft()}
                   onChange={draftCtx!.onDraftChange}
                   onSave={editCtx.onSave}
-                  onCancel={editCtx.onCancel}
+                  onCancel={reword ? undefined : editCtx.onCancel}
+                  onReword={canReword ? startEditorReword : undefined}
                   pendingSelection={editCtx.pendingSelection}
                   onReady={setEditorInstance}
                 />
               </Suspense>
             </div>
+            {reword && (
+              <Suspense fallback={null}>
+                <RewordPopover
+                  target={reword}
+                  onClose={() => {
+                    setReword(undefined)
+                    editorInstance?.view.focus()
+                  }}
+                />
+              </Suspense>
+            )}
           </>
         )
         : children}

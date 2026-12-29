@@ -26,6 +26,7 @@ test('creation persists the agent and every prompt scope together', async () => 
       prompts: defaults.prompts,
       compactionPrompts: [prompt],
       impersonationPrompts: [prompt],
+      rewordPrompts: [prompt],
       reminderPrompts: [
         {
           id: 'reminder',
@@ -43,10 +44,11 @@ test('creation persists the agent and every prompt scope together', async () => 
   expect(agent.fields).not.toHaveProperty('prompts')
   expect(agent.fields).not.toHaveProperty('compactionPrompts')
   expect(agent.fields).not.toHaveProperty('impersonationPrompts')
+  expect(agent.fields).not.toHaveProperty('rewordPrompts')
   expect(
     rows
       .filter((row) => row.table === 'prompts')
       .map((row) => row.fields.scope),
-  ).toEqual(['own', 'own', 'own', 'compaction', 'impersonation'])
+  ).toEqual(['own', 'own', 'own', 'compaction', 'impersonation', 'rewordOperation'])
   expect(rows.filter((row) => row.table === 'reminders')).toHaveLength(1)
 })

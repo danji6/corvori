@@ -1,5 +1,4 @@
 import { DiscreteRangeSlider } from '@/components/ui/discrete-slider'
-import { LabeledCheckbox } from '@/components/ui/labeled-checkbox'
 import { REWORD_CONTEXT_STOPS, type RewordContext } from '@cv/core/reword'
 
 const CONTEXT_STOPS = REWORD_CONTEXT_STOPS.map((value) => {
@@ -14,15 +13,7 @@ type RewordContextControlsProps = {
 
 export function RewordContextControls({ context, update }: RewordContextControlsProps) {
   return (
-    <fieldset className='min-w-0 space-y-1'>
-      <legend className='text-sm font-medium'>Context</legend>
-      <LabeledCheckbox
-        size='sm'
-        checked={context.includeFullMessage}
-        onCheckedChange={(includeFullMessage) => update({ includeFullMessage })}
-      >
-        Include the full message
-      </LabeledCheckbox>
+    <div role='group' aria-label='Context' className='min-w-0'>
       <DiscreteRangeSlider
         stops={CONTEXT_STOPS}
         before={{ label: 'Earlier messages', value: context.before }}
@@ -30,6 +21,6 @@ export function RewordContextControls({ context, update }: RewordContextControls
         onValueChange={(side, value) => update({ [side]: value }, false)}
         onValueCommitted={(side, value) => update({ [side]: value })}
       />
-    </fieldset>
+    </div>
   )
 }

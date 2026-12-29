@@ -1,13 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  EMPTY_AGENT_FORM,
-  EMPTY_AGENT_PROMPT_SETS,
-  agentToFormValues,
-  formValuesToCreate,
-  formValuesToPatch,
-  newAgentFormValues,
-  splitAgentForm,
-} from '@/components/chat/entities/agent/agent-form'
+import { agentToFormValues, EMPTY_AGENT_FORM, EMPTY_AGENT_PROMPT_SETS, formValuesToCreate, formValuesToPatch, newAgentFormValues, splitAgentForm } from '@/components/chat/entities/agent/agent-form'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SYSTEM_PROMPT } from '@cv/convex/model/defaults'
 import { agentMutableFieldsValidator } from '@cv/convex/validators/agents'
@@ -70,6 +62,7 @@ describe('new agent form', () => {
       name: 'Writer',
       compactionPrompts: [PROMPT],
       impersonationPrompts: [PROMPT],
+      rewordPrompts: [PROMPT],
       reminderPrompts: [
         {
           id: 'r1',
@@ -85,6 +78,7 @@ describe('new agent form', () => {
     expect(args.name).toBe('Writer')
     expect(args.compactionPrompts).toEqual([PROMPT])
     expect(args.impersonationPrompts).toEqual([PROMPT])
+    expect(args.rewordPrompts).toEqual([PROMPT])
     expect(args.reminderPrompts?.[0].interval).toBe(2)
     expect(args.autoApprove?.paths).toEqual(['/project'])
     expect(args).not.toHaveProperty('agentId')
@@ -204,10 +198,12 @@ describe('agent update payload', () => {
     )
     const patch = await formValuesToPatch(AGENT_ID, values)
     const created = await formValuesToCreate(values)
-    for (const name of [
-      'codeBlockHighlighting',
-      'codeBlockLineNumbers',
-    ] as const) {
+    for (
+      const name of [
+        'codeBlockHighlighting',
+        'codeBlockLineNumbers',
+      ] as const
+    ) {
       expect(values[name]).toBe(false)
       expect(patch[name]).toBe(false)
       expect(created[name]).toBe(false)

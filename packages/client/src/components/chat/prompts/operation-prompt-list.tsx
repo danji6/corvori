@@ -1,13 +1,6 @@
-import {
-  ConfirmDialog,
-  RippleButton,
-  Switch,
-  TooltipButton,
-} from '@/components/ui'
-import {
-  type SortableHandleProps,
-  SortableList,
-} from '@/components/ui/sortable-list'
+import { ConfirmDialog, RippleButton, Switch, TooltipButton } from '@/components/ui'
+import { ClipboardPasteIcon, CopyIcon, GripVerticalIcon, PencilIcon, PlusIcon, RotateCcwIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
+import { type SortableHandleProps, SortableList } from '@/components/ui/sortable-list'
 import { useAccountId } from '@/hooks/account-scope'
 import { usePromptClipboard } from '@/hooks/chat/prompt-clipboard'
 import { useOperationPromptEditorView } from '@/hooks/chat/prompt-editor'
@@ -15,15 +8,6 @@ import type { Prompt } from '@/lib/chat'
 import { getEditorDraft, promptDraftKey } from '@/lib/chat/editor-draft-store'
 import { newPrompt } from '@/lib/chat/prompts'
 import { normalizeOperationPrompt } from '@cv/core/prompts'
-import {
-  ClipboardPasteIcon,
-  CopyIcon,
-  GripVerticalIcon,
-  PencilIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  TrashIcon as Trash2Icon,
-} from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 
 import { PromptEditor } from './prompt-editor'
@@ -31,7 +15,7 @@ import { PromptEditor } from './prompt-editor'
 type OperationPromptListProps = {
   prompts: Prompt[]
   onChange: (prompts: Prompt[]) => void
-  kind: 'compaction' | 'impersonation'
+  kind: 'compaction' | 'impersonation' | 'reword'
   createDefaults: () => Prompt[]
 }
 
@@ -76,36 +60,35 @@ export function OperationPromptList({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap justify-end gap-1">
+    <div className='flex flex-col gap-2'>
+      <div className='flex flex-wrap justify-end gap-1'>
         <ConfirmDialog
-          variant="destructive"
+          variant='destructive'
           title={`Reset ${kind} prompts?`}
           description={`This will replace your ${kind} prompts with the default prompts.`}
-          confirmText="Reset"
+          confirmText='Reset'
           onConfirm={() => onChange(createDefaults())}
         >
-          <RippleButton size="sm" variant="input">
+          <RippleButton size='sm' variant='input'>
             <RotateCcwIcon />
             Reset
           </RippleButton>
         </ConfirmDialog>
         <RippleButton
-          size="sm"
-          variant="input"
+          size='sm'
+          variant='input'
           disabled={!pasteData}
           onClick={() =>
-            pasteData &&
-            onChange([
+            pasteData
+            && onChange([
               ...prompts,
               normalizeOperationPrompt(newPrompt(pasteData)),
-            ])
-          }
+            ])}
         >
           <ClipboardPasteIcon />
           Paste
         </RippleButton>
-        <RippleButton size="sm" variant="input" onClick={handleAdd}>
+        <RippleButton size='sm' variant='input' onClick={handleAdd}>
           <PlusIcon />
           Add
         </RippleButton>
@@ -114,18 +97,15 @@ export function OperationPromptList({
         items={prompts}
         keys={(p) => p.id}
         onReorder={onChange}
-        className="flex flex-col gap-2"
+        className='flex flex-col gap-2'
         render={(prompt, _index, handleProps) => (
           <OperationPromptRow
             prompt={prompt}
             handleProps={handleProps}
             onToggle={(enabled) =>
               onChange(
-                prompts.map((p) =>
-                  p.id === prompt.id ? { ...p, enabled } : p,
-                ),
-              )
-            }
+                prompts.map((p) => p.id === prompt.id ? { ...p, enabled } : p),
+              )}
             onCopy={() => copy(prompt)}
             onEdit={() => view.open(prompt.id)}
             onDelete={() => setDeleteId(prompt.id)}
@@ -133,9 +113,9 @@ export function OperationPromptList({
         )}
       />
       {prompts.length === 0 && (
-        <p className="text-muted-foreground p-2 text-center text-xs">
-          No prompts. Saving an empty list restores inherited prompts or
-          built-in defaults.
+        <p className='text-muted-foreground p-2 text-center text-xs'>
+          No prompts. Saving an empty list restores inherited prompts or built-in
+          defaults.
         </p>
       )}
       {editing && (
@@ -152,10 +132,10 @@ export function OperationPromptList({
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
-        title="Delete prompt?"
-        description="This action cannot be undone."
-        confirmText="Delete"
-        variant="destructive"
+        title='Delete prompt?'
+        description='This action cannot be undone.'
+        confirmText='Delete'
+        variant='destructive'
         onConfirm={() => {
           onChange(prompts.filter((p) => p.id !== deleteId))
           setDeleteId(null)
@@ -181,49 +161,49 @@ function OperationPromptRow({
   onDelete: () => void
 }) {
   return (
-    <div className="bg-m3-surface-container-low border-input flex w-full items-center gap-1 rounded-full border py-1.5 pr-1.5 pl-2">
+    <div className='bg-m3-surface-container-low border-input flex w-full items-center gap-1 rounded-full border py-1.5 pr-1.5 pl-2'>
       <button
-        type="button"
+        type='button'
         {...handleProps}
         aria-label={`Reorder ${prompt.name}`}
-        className="text-muted-foreground mr-2 flex size-8 shrink-0 items-center justify-center"
+        className='text-muted-foreground mr-2 flex size-8 shrink-0 items-center justify-center'
       >
         <GripVerticalIcon />
       </button>
-      <span className="min-w-0 flex-1 truncate text-sm">{prompt.name}</span>
-      <span className="text-muted-foreground mr-2 text-xs capitalize">
+      <span className='min-w-0 flex-1 truncate text-sm'>{prompt.name}</span>
+      <span className='text-muted-foreground mr-2 text-xs capitalize'>
         {prompt.role}
       </span>
       <Switch
         checked={prompt.enabled}
         onCheckedChange={onToggle}
         aria-label={`Enable ${prompt.name}`}
-        size="sm"
-        className="mr-1"
+        size='sm'
+        className='mr-1'
       />
       <TooltipButton
-        tooltip="Copy"
+        tooltip='Copy'
         aria-label={`Copy ${prompt.name}`}
-        size="icon"
-        variant="stealth"
+        size='icon'
+        variant='stealth'
         onClick={onCopy}
       >
         <CopyIcon />
       </TooltipButton>
       <TooltipButton
-        tooltip="Edit"
+        tooltip='Edit'
         aria-label={`Edit ${prompt.name}`}
-        size="icon"
-        variant="stealth"
+        size='icon'
+        variant='stealth'
         onClick={onEdit}
       >
         <PencilIcon />
       </TooltipButton>
       <TooltipButton
-        tooltip="Delete"
+        tooltip='Delete'
         aria-label={`Delete ${prompt.name}`}
-        size="icon"
-        variant="stealth"
+        size='icon'
+        variant='stealth'
         onClick={onDelete}
       >
         <Trash2Icon />

@@ -1,34 +1,17 @@
 import type { MessageRow } from '@/lib/chat/rows'
 import { exportSchemeCss } from '@/lib/theme'
-import {
-  deleteMessage,
-  deleteMessageAttachment,
-  deleteMessageParts,
-  deleteMessagesFrom,
-  deleteWorkGroup,
-  editMessage,
-} from '@cv/convex/model/chat/mutations'
+import { deleteMessage, deleteMessageAttachment, deleteMessageParts, deleteMessagesFrom, deleteWorkGroup, editMessage } from '@cv/convex/model/chat/mutations'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { resolveReplyQuotes } from '@cv/convex/model/chat/replies'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import type {
-  DeleteMessageAttachmentArgs,
-  DeleteMessagePartsArgs,
-  DeleteMessagesFromArgs,
-  DeleteWorkGroupArgs,
-  EditMessageArgs,
-  MessageWindowArgs,
-  ReplyQuote,
-  ReplyReference,
-  SendMessageArgs,
-} from '@cv/convex/validators/messages'
+import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs, EditMessageArgs, MessageWindowArgs, ReplyQuote, ReplyReference, SendMessageArgs } from '@cv/convex/validators/messages'
 import { messagePosition } from '@cv/core/message-position'
 import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { PlanPresentationPart } from '@cv/core/utils/presented-plan'
-import { type UIMessage, isFileUIPart } from 'ai'
+import { isFileUIPart, type UIMessage } from 'ai'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
@@ -50,20 +33,19 @@ const NOTE_TAIL_COUNT = 35
 
 function message(id: string, time: number, type?: NoteType) {
   const text = noteText(id)
-  const parts: UIMessage['parts'] =
-    id === 'work'
-      ? [
-          {
-            type: 'tool-read_file',
-            toolCallId: 'read',
-            state: 'output-available',
-            input: { path: 'notes.md' },
-            output: 'File contents',
-          },
-        ]
-      : type === 'command' || type === 'contextReset'
-        ? []
-        : [{ type: 'text', text }]
+  const parts: UIMessage['parts'] = id === 'work'
+    ? [
+      {
+        type: 'tool-read_file',
+        toolCallId: 'read',
+        state: 'output-available',
+        input: { path: 'notes.md' },
+        output: 'File contents',
+      },
+    ]
+    : type === 'command' || type === 'contextReset'
+    ? []
+    : [{ type: 'text', text }]
   return {
     _id: id,
     _creationTime: time,
@@ -86,8 +68,8 @@ function message(id: string, time: number, type?: NoteType) {
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
     if (params.get('keyboardEdit') === 'preview') {
-      return '## Progress\n\n- **Done** with `bun test`\n- [Details](#details)\n\n' +
-        '![Screenshot](attachment:example)\n\n' + 'More details. '.repeat(32)
+      return '## Progress\n\n- **Done** with `bun test`\n- [Details](#details)\n\n'
+        + '![Screenshot](attachment:example)\n\n' + 'More details. '.repeat(32)
     }
     if (params.has('scrollReword')) {
       return 'An earlier paragraph in this message.\n\n'.repeat(16)
@@ -100,16 +82,16 @@ function noteText(id: string) {
         .join('\n')
     }
     if (params.has('selectionFooter')) {
-      return 'Start of the message.\n\n' +
-        'Last paragraph with `inline code`.  \nFinal line of the message.'
+      return 'Start of the message.\n\n'
+        + 'Last paragraph with `inline code`.  \nFinal line of the message.'
     }
     if (params.has('selectionDividers')) {
       return '# Wide heading\n\n## Second heading\n\n---\n\nThe next paragraph.'
     }
     if (params.has('selectionInlineCode')) {
-      return '- `fileResults: "structured"` returned objects from `write_file`, ' +
-        '`edit_file`, and `read_file`. Malformed IDs produced ' +
-        'JavaScript `Error` objects.'
+      return '- `fileResults: "structured"` returned objects from `write_file`, '
+        + '`edit_file`, and `read_file`. Malformed IDs produced '
+        + 'JavaScript `Error` objects.'
     }
     return Array.from(
       { length: 36 },
@@ -117,12 +99,11 @@ function noteText(id: string) {
         `**Message paragraph ${index + 1}** has enough text to wrap at a narrow width.`,
     ).join('\n\n')
   }
-  const text =
-    id === 'workspace'
-      ? '<system-reminder>\n\n**Workspace details**\n\n' +
-        'long-path/'.repeat(50) +
-        '\n\n</system-reminder>'
-      : `Content for ${id}`
+  const text = id === 'workspace'
+    ? '<system-reminder>\n\n**Workspace details**\n\n'
+      + 'long-path/'.repeat(50)
+      + '\n\n</system-reminder>'
+    : `Content for ${id}`
   return text
 }
 
@@ -139,13 +120,13 @@ function noteExtra(type?: NoteType) {
   return type === 'workspace'
     ? { label: 'Reverse Engineering' }
     : type === 'command'
-      ? {
-          name: 'timeout',
-          argument: '30',
-          status: 'failed',
-          error: 'Command failed',
-        }
-      : undefined
+    ? {
+      name: 'timeout',
+      argument: '30',
+      status: 'failed',
+      error: 'Command failed',
+    }
+    : undefined
 }
 
 const params = new URLSearchParams(location.search)
@@ -230,11 +211,11 @@ if (backgrounds) {
       const parts = segment.parts.map((part): UIMessage['parts'][number] =>
         part.type === 'text'
           ? {
-              ...part,
-              state: 'streaming',
-              text: part.text + '\n\nStreaming more text.\n\n'.repeat(20),
-            }
-          : part,
+            ...part,
+            state: 'streaming',
+            text: part.text + '\n\nStreaming more text.\n\n'.repeat(20),
+          }
+          : part
       )
       return { ...entry, segments: [{ ...segment, parts }] }
     })
@@ -462,14 +443,11 @@ function initialMessages() {
   }
   if (params.has('groupedReply')) return groupedReplyMessages()
   if (params.has('compaction')) return compactionMessages()
-  const showHistory =
-    params.has('editHistory') ||
-    params.has('shellComposer') ||
-    params.has('composer')
+  const showHistory = params.has('editHistory')
+    || params.has('shellComposer')
+    || params.has('composer')
   if (showHistory) {
-    return Array.from({ length: 32 }, (_, index) =>
-      message(`history${index}`, index),
-    )
+    return Array.from({ length: 32 }, (_, index) => message(`history${index}`, index))
   }
   if (params.has('todoWork')) {
     return params.get('todoWork') === 'malformed'
@@ -502,12 +480,9 @@ function initialMessages() {
     message('workspace', 41, 'workspace'),
     message('skills', 42, 'skills'),
     message('command', 43, 'command'),
-    ...Array.from({ length: Number(params.get('extraNotes') ?? 0) }, (_, i) =>
-      message(`note${i}`, 44 + i / 1000, 'skills'),
-    ),
-    ...Array.from({ length: NOTE_TAIL_COUNT }, (_, i) =>
-      message(`after${i}`, 50 + i),
-    ),
+    ...Array.from({ length: Number(params.get('extraNotes') ?? 0) },
+      (_, i) => message(`note${i}`, 44 + i / 1000, 'skills')),
+    ...Array.from({ length: NOTE_TAIL_COUNT }, (_, i) => message(`after${i}`, 50 + i)),
   ]
 }
 
@@ -629,14 +604,14 @@ function selectionAvatarMessages() {
     reasoning,
     {
       type: 'text',
-      text: 'First paragraph checks the `example` and describes the next steps ' +
-        'with enough text to wrap onto another line in the transcript.',
+      text: 'First paragraph checks the `example` and describes the next steps '
+        + 'with enough text to wrap onto another line in the transcript.',
     },
     read,
     {
       type: 'text',
-      text: 'Second paragraph describes the findings from `example` in enough ' +
-        'detail to wrap onto another line in the transcript.',
+      text: 'Second paragraph describes the findings from `example` in enough '
+        + 'detail to wrap onto another line in the transcript.',
     },
     { ...read, toolCallId: 'read-again' },
     { type: 'text', text: 'Final paragraph explains what to check next.' },
@@ -663,12 +638,12 @@ function attachmentMessages() {
   }
   const second = params.has('wrappedAttachments')
     ? {
-        type: 'file' as const,
-        url: 'attachment:report',
-        attachmentId: 'report-file',
-        mediaType: 'application/pdf',
-        filename: 'project-report-with-a-long-attachment-name.pdf',
-      }
+      type: 'file' as const,
+      url: 'attachment:report',
+      attachmentId: 'report-file',
+      mediaType: 'application/pdf',
+      filename: 'project-report-with-a-long-attachment-name.pdf',
+    }
     : file('second.png')
   const textFile = {
     ...file('build.ts'),
@@ -678,8 +653,9 @@ function attachmentMessages() {
     first,
     params.has('textAttachment') ? textFile : second,
   ]
-  if (!attachmentGuest)
+  if (!attachmentGuest) {
     parts.unshift({ type: 'text', text: 'Keep this caption' })
+  }
   const sender = { type: 'user', id: 'owner' }
   return [
     {
@@ -745,13 +721,13 @@ function messageDb() {
     sessions: [{ _id: 'notes', ownerId: 'owner' }],
     streams: params.has('busyDelete')
       ? [
-          {
-            _id: 'busy-stream',
-            sessionId: 'notes',
-            command: { kind: 'chat' },
-            leaseExpiresAt: Date.now() + 60000,
-          },
-        ]
+        {
+          _id: 'busy-stream',
+          sessionId: 'notes',
+          command: { kind: 'chat' },
+          leaseExpiresAt: Date.now() + 60000,
+        },
+      ]
       : [],
     userSessions: [
       {
@@ -771,7 +747,7 @@ function messageDb() {
         _id: `${row._id}:${segment.segmentIndex}`,
         messageId: row._id,
         version: row.selectedVersion,
-      })),
+      }))
     ),
   })
   return { ...db, ctx: Object.assign(db.ctx, { userId, role: 'user' }) }
@@ -836,13 +812,13 @@ function thinkingWorkMessages() {
             ...(params.get('thinkingWork') === 'single'
               ? []
               : [
-                  {
-                    type: 'reasoning',
-                    text: 'Second thinking block.',
-                    state: 'done',
-                    duration: 62_000,
-                  },
-                ]),
+                {
+                  type: 'reasoning',
+                  text: 'Second thinking block.',
+                  state: 'done',
+                  duration: 62_000,
+                },
+              ]),
             ...(params.has('mixedThinking')
               ? message('work', 0).segments[0].parts
               : []),
@@ -885,9 +861,8 @@ function compactionMessages() {
       },
     ],
   }
-  const history = Array.from({ length: selectionSummary ? 2 : 16 }, (_, index) =>
-    message(`before${index}`, index - 16),
-  )
+  const history = Array.from({ length: selectionSummary ? 2 : 16 },
+    (_, index) => message(`before${index}`, index - 16))
   return [...history, command, summary]
 }
 
@@ -991,8 +966,7 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
     { type: 'text', text: 'File changes finished.' },
   ]
   if (params.has('shellReplay')) {
-    const output =
-      '\x1b[32mChecks passed.\x1b[0m\r\n'.repeat(2000) + 'Replay complete'
+    const output = '\x1b[32mChecks passed.\x1b[0m\r\n'.repeat(2000) + 'Replay complete'
     work.segments[0].parts = Array.from({ length: 40 }, (_, index) => ({
       type: 'tool-shell' as const,
       toolCallId: `replay-${index}`,
@@ -1002,9 +976,8 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
     }))
   }
   if (!longShell) return [work]
-  const history = Array.from({ length: 16 }, (_, index) =>
-    message(`before${index}`, index - 16),
-  )
+  const history = Array.from({ length: 16 },
+    (_, index) => message(`before${index}`, index - 16))
   return [...history, work]
 }
 
@@ -1045,18 +1018,16 @@ function tailWorkMessages() {
       { ...work, metadata: { duration: 8300 } },
       ...(params.has('backgroundNotes')
         ? [
-            message('mcp', 45.1, 'mcp'),
-            message('skills', 45.2, 'skills'),
-            { ...message('continued', 45.3), role: 'assistant' },
-          ]
+          message('mcp', 45.1, 'mcp'),
+          message('skills', 45.2, 'skills'),
+          { ...message('continued', 45.3), role: 'assistant' },
+        ]
         : []),
       { ...message('next', 46), sender: { type: 'user', id: 'owner' } },
     ]
   }
   return [
-    ...Array.from({ length: 35 }, (_, index) =>
-      message(`before${index}`, index),
-    ),
+    ...Array.from({ length: 35 }, (_, index) => message(`before${index}`, index)),
     work,
   ]
 }
@@ -1244,13 +1215,11 @@ function mixedWorkCommands(index: number, payload: number): UIMessage['parts'] {
 
 function workWithHistory(work: ReturnType<typeof message>) {
   return [
-    ...Array.from({ length: 10 }, (_, index) =>
-      message(`before${index}`, index - 10)
-    ),
+    ...Array.from({ length: 10 }, (_, index) => message(`before${index}`, index - 10)),
     work,
-    ...(params.has('tail') ? [] : Array.from({ length: 10 }, (_, index) =>
-      message(`after${index}`, index + 2)
-    )),
+    ...(params.has('tail')
+      ? []
+      : Array.from({ length: 10 }, (_, index) => message(`after${index}`, index + 2))),
   ]
 }
 
@@ -1335,38 +1304,37 @@ function shellMessages() {
     state: 'output-available' as const,
     input: { cmd: `printf ${id}`, cwd },
     ...(storedOutput && id === 'user' && { outputRef: 'stored-user-output' }),
-    output:
-      id === 'user' && params.has('interactiveShell')
-        ? {
-            jobId: 'user-job',
-            status: 'running',
-            exitCode: null,
-            waiting: false,
-            term: 'Test input: ',
-            termOffset: 0,
-          }
-        : id === 'agent2'
-          ? {
-              jobId,
-              ...(!migrated && { jobNumber: 3 }),
-              status: 'background',
-              exitCode: null,
-              text: '',
-              term: '',
-              termOffset: 0,
-            }
-          : `${id} output`,
+    output: id === 'user' && params.has('interactiveShell')
+      ? {
+        jobId: 'user-job',
+        status: 'running',
+        exitCode: null,
+        waiting: false,
+        term: 'Test input: ',
+        termOffset: 0,
+      }
+      : id === 'agent2'
+      ? {
+        jobId,
+        ...(!migrated && { jobNumber: 3 }),
+        status: 'background',
+        exitCode: null,
+        text: '',
+        term: '',
+        termOffset: 0,
+      }
+      : `${id} output`,
   })
   const parts = [
     [shell('user', shellCwd ? 'workspace://scripts/' : undefined)],
     [
       failedShell
         ? {
-            ...shell('agent1', 'session://tasks/example/'),
-            state: 'output-error',
-            output: undefined,
-            errorText: 'Shell launch failed.',
-          }
+          ...shell('agent1', 'session://tasks/example/'),
+          state: 'output-error',
+          output: undefined,
+          errorText: 'Shell launch failed.',
+        }
         : shell('agent1', shellCwd ? 'session://tasks/example/' : undefined),
       { type: 'step-start' },
       shell('agent2', shellCwd ? 'agent://tools/example/' : undefined),
@@ -1468,7 +1436,7 @@ const optimisticStore = {
     return [...cache].flatMap(([key, value]) =>
       key.startsWith(prefix)
         ? [{ args: JSON.parse(key.slice(prefix.length)), value }]
-        : [],
+        : []
     )
   },
   setQuery(
@@ -1481,9 +1449,21 @@ const optimisticStore = {
 } as OptimisticLocalStore
 
 const rewordModels = [
-  { id: 'fixture-first', label: 'First model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
-  { id: 'fixture-second', label: 'Second model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+  {
+    id: 'fixture-first',
+    label: 'First model',
+    reasoning: { type: 'effort', efforts: ['low', 'high'] },
+  },
+  {
+    id: 'fixture-second',
+    label: 'Second model',
+    reasoning: { type: 'effort', efforts: ['low', 'high'] },
+  },
 ]
+const secondRewordAgent = {
+  _id: 'reword-agent-2',
+  name: 'Copy Editor',
+}
 let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
 
 function query(name: string, args: Record<string, unknown>) {
@@ -1510,9 +1490,20 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (params.has('reword')) {
     if (name === 'models:list') return { models: rewordModels }
-    if (name === 'agents:get') return { ...fixtureAgent, ownerId: 'owner' }
-    if (name === 'agents:list') return [fixtureAgent]
+    if (name === 'agents:get') {
+      const target = args.agentId === secondRewordAgent._id
+        ? secondRewordAgent
+        : fixtureAgent
+      return { ...target, ownerId: 'owner' }
+    }
+    if (name === 'agents:list') return [fixtureAgent, secondRewordAgent]
     if (name === 'sessionAgents:list') return [fixtureAgent]
+    if (name === 'settings:getUserCategories') {
+      return {
+        agent: { categories: [], items: [] },
+        model: { categories: [], items: [] },
+      }
+    }
     if (name === 'prompts:list' && args.scope === 'reword') return savedRewordPrompts
   }
   if ((attachmentActions || selectedQuotes) && name === 'chat:replyAttachment') {
@@ -1598,12 +1589,12 @@ function query(name: string, args: Record<string, unknown>) {
       processingMessageId: liveThinking
         ? 'work'
         : bufferedWorkActive
-          ? 'buffered-work'
-          : 'continuation',
+        ? 'buffered-work'
+        : 'continuation',
     }
   }
   const readOnly = new URLSearchParams(location.search).has('readOnly')
-  if (name === 'settings:get')
+  if (name === 'settings:get') {
     return {
       ...DEFAULT_SETTINGS,
       ...(backgrounds && {
@@ -1614,6 +1605,7 @@ function query(name: string, args: Record<string, unknown>) {
         ? false
         : DEFAULT_SETTINGS.groupBySender,
     }
+  }
   if (backgrounds && name === 'appearances:get') {
     return {
       theme: {
@@ -1623,14 +1615,16 @@ function query(name: string, args: Record<string, unknown>) {
       },
     }
   }
-  if (name === 'users:getProfile')
+  if (name === 'users:getProfile') {
     return {
       _id: attachmentGuest ? 'guest' : readOnly ? 'viewer' : 'owner',
-      role: (livePlan || pendingPlanReview || params.has('shellComposer')) && !params.has('nonAdmin')
+      role: (livePlan || pendingPlanReview || params.has('shellComposer'))
+          && !params.has('nonAdmin')
         ? 'admin'
         : 'user',
     }
-  if (name === 'sessions:get')
+  }
+  if (name === 'sessions:get') {
     return {
       _id: 'notes',
       ownerId: 'owner',
@@ -1641,6 +1635,7 @@ function query(name: string, args: Record<string, unknown>) {
       ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
       ...(params.has('reword') && { model: rewordModels[0], reasoningEffort: 'high' }),
     }
+  }
   const hasPlan = params.has('plan') || planTranscript
   if (name === 'plans:get' && hasPlan) {
     return { status: 'draft', content: planContent }
@@ -1661,8 +1656,8 @@ function query(name: string, args: Record<string, unknown>) {
     return `${location.origin}/fixture-search-output.json`
   }
   if (
-    name === 'shellJobs:reference' &&
-    (args.jobId === '3' || args.jobId === 'shell-agent-job')
+    name === 'shellJobs:reference'
+    && (args.jobId === '3' || args.jobId === 'shell-agent-job')
   ) {
     if (params.has('missingShellReference')) return null
     const source = messages.find((message) => message._id === 'shell1')
@@ -1713,8 +1708,8 @@ function query(name: string, args: Record<string, unknown>) {
       }
     }
     if (
-      params.has('unloadedDeleteTail') &&
-      messages.some((row) => row._id === 'sibling')
+      params.has('unloadedDeleteTail')
+      && messages.some((row) => row._id === 'sibling')
     ) {
       return {
         page: messages.filter((row) => row._id !== 'sibling'),
@@ -1737,8 +1732,8 @@ function query(name: string, args: Record<string, unknown>) {
         position: messagePosition(message),
       })) as WindowMessage[]
       // Limit the initial tail so a seek has to load the target's range.
-      const initialTail =
-        !windowArgs.anchor && !windowArgs.range && windowArgs.direction === 'older'
+      const initialTail = !windowArgs.anchor && !windowArgs.range
+        && windowArgs.direction === 'older'
       const tailLimit = unloadedShell ? 1 : NOTE_TAIL_COUNT
       return readMessageWindow(
         history,
@@ -1752,8 +1747,9 @@ function query(name: string, args: Record<string, unknown>) {
       atTail: !args.anchor,
     }
   }
-  if (name.endsWith(':list') || name === 'chat:processingMessageSegments')
+  if (name.endsWith(':list') || name === 'chat:processingMessageSegments') {
     return []
+  }
   return null
 }
 
@@ -1769,8 +1765,9 @@ export const notesClient = {
     args: Record<string, unknown>,
   ) {
     const name = getFunctionName(reference)
-    if (planModeClient && name === 'sessions:getMode')
+    if (planModeClient && name === 'sessions:getMode') {
       return planModeClient.watchQuery(reference, args)
+    }
     const key = queryKey(name, args)
     return {
       onUpdate(callback: () => void) {
@@ -1788,23 +1785,32 @@ export const notesClient = {
   async action(reference: FunctionReference<'action'>, args: {
     data: string
     selection?: string
+    agentId?: string
     context?: unknown
+    draftText?: string
   }) {
     const name = getFunctionName(reference)
     if (params.has('reword') && name === 'actions/messages:reword') {
-      if (args.selection !== rewordSelection()) throw new Error('Unexpected rewrite selection')
+      const allowed = new Set([rewordSelection(), 'Rewritten.'])
+      if (!args.selection || !allowed.has(args.selection)) {
+        throw new Error('Unexpected rewrite selection')
+      }
       document.body.dataset.rewordContext = JSON.stringify(args.context)
+      document.body.dataset.rewordAgent = args.agentId ?? ''
+      document.body.dataset.rewordDraft = args.draftText ?? ''
       return params.has('longRewordPreview')
         ? 'Rewritten paragraph with more detail.\n\n'.repeat(30).trimEnd()
         : 'Rewritten.'
     }
-    if (name === 'actions/terminals:list')
+    if (name === 'actions/terminals:list') {
       return {
         jobs: terminalJobs(),
       }
-    if (name === 'actions/terminals:write')
-      document.body.dataset.terminalInput =
-        (document.body.dataset.terminalInput ?? '') + args.data
+    }
+    if (name === 'actions/terminals:write') {
+      document.body.dataset.terminalInput = (document.body.dataset.terminalInput ?? '')
+        + args.data
+    }
   },
   async mutation(
     reference: FunctionReference<'mutation'>,
@@ -1883,30 +1889,33 @@ export const notesClient = {
     if (params.has('reword') && name === 'chat:editMessagePart') {
       const { messageId, text } = args
       if (typeof text !== 'string') throw new Error('Invalid rewrite edit')
-      messages = messages.map((message) => message._id === messageId
-        ? {
-          ...message,
-          segments: [{
-            ...message.segments[0],
-            parts: [{ type: 'text', text }],
-          }],
-        }
-        : message)
+      messages = messages.map((message) =>
+        message._id === messageId
+          ? {
+            ...message,
+            segments: [{
+              ...message.segments[0],
+              parts: [{ type: 'text', text }],
+            }],
+          }
+          : message
+      )
       refresh()
       return false
     }
-    if (planModeClient && name === 'sessions:setMode')
+    if (planModeClient && name === 'sessions:setMode') {
       return planModeClient.mutation(reference, args, options)
+    }
     if (name === 'chat:invokeAgent' && params.has('activeAgent')) {
       document.body.dataset.agentInvoked = 'true'
       return
     }
     if (
-      params.has('deleteSteps') &&
-      (name === 'chat:deleteMessagesFrom' ||
-        name === 'chat:deleteMessageParts' ||
-        name === 'chat:deleteWorkGroup' ||
-        name === 'chat:deleteMessage')
+      params.has('deleteSteps')
+      && (name === 'chat:deleteMessagesFrom'
+        || name === 'chat:deleteMessageParts'
+        || name === 'chat:deleteWorkGroup'
+        || name === 'chat:deleteMessage')
     ) {
       const hold = params.has('holdMessageDeletion')
       if (hold) {
@@ -1967,8 +1976,9 @@ export const notesClient = {
       }
     }
     if (replyQuoteEditing && name === 'chat:editMessage') {
-      if (params.has('rejectQuoteRemoval'))
+      if (params.has('rejectQuoteRemoval')) {
         throw new Error('Quote removal rejected')
+      }
       const { ctx, rows } = messageDb()
       const deleted = await editMessage(ctx, args as EditMessageArgs)
       if (deleted) {
@@ -1987,11 +1997,11 @@ export const notesClient = {
       messages = messages.map((row) =>
         row._id === args.messageId
           ? ({
-              ...row,
-              ...quotes,
-              segments: [{ ...row.segments[0], parts }],
-            } as typeof row)
-          : row,
+            ...row,
+            ...quotes,
+            segments: [{ ...row.segments[0], parts }],
+          } as typeof row)
+          : row
       )
       refresh()
       return deleted
@@ -2095,8 +2105,9 @@ export const notesClient = {
       const selected = new Set([args.messageId, ...(args.groupMembers ?? [])])
       messages = messages.filter((m) => !selected.has(m._id))
     }
-    if (name === 'chat:deleteMessagesFrom' && anchor)
+    if (name === 'chat:deleteMessagesFrom' && anchor) {
       messages = messages.filter((m) => m._creationTime < anchor._creationTime)
+    }
     refresh()
   },
 } as unknown as ConvexReactClient
@@ -2124,13 +2135,16 @@ function terminalJobs() {
       startedAt: Date.now(),
     }]
   }
-  if (params.has('longShell'))
+  if (params.has('longShell')) {
     document.body.dataset.verifyWaiting = String(verifyWaiting)
+  }
   if (params.has('interactiveShell')) return [interactiveShellJob]
-  if (verifyWaiting)
+  if (verifyWaiting) {
     return [{ ...interactiveShellJob, jobId: 'verify-job', waiting: true }]
-  if (submittedShellWaiting)
+  }
+  if (submittedShellWaiting) {
     return [{ ...interactiveShellJob, jobId: 'submitted-job', waiting: true }]
+  }
   return []
 }
 
@@ -2172,8 +2186,7 @@ export function publishSubmittedShellOutput(event: Event) {
             status: submittedShellWaiting ? 'running' : 'done',
             exitCode: submittedShellWaiting ? null : 0,
             waiting: submittedShellWaiting,
-            term:
-              result === 'empty-exit' ? '' : 'Command output\r\n'.repeat(30),
+            term: result === 'empty-exit' ? '' : 'Command output\r\n'.repeat(30),
           },
         },
       ],
@@ -2198,7 +2211,7 @@ async function deleteFixtureAttachment(args: DeleteMessageAttachmentArgs) {
     messages = messages.map((row) =>
       row._id === args.messageId
         ? ({ ...row, segments: [{ ...row.segments[0], parts }] } as typeof row)
-        : row,
+        : row
     )
   }
   return deleted

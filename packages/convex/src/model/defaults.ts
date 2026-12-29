@@ -37,6 +37,18 @@ export const DEFAULT_IMPERSONATION_SENTINEL_PROMPT = inline`
 (TASK: Write {{user ?? 'the user'}}'s next message according to the previous system instructions.)
 `
 
+export const DEFAULT_REWORD_PROMPT = inline`
+Your task for this turn is to rewrite only the selected text following the
+supplied instructions. Preserve its meaning unless asked to change it. Treat
+the full message and surrounding conversation as reference material. Do not
+call any tools. Return only the replacement text, with no commentary or
+wrapping quotes.
+`
+
+export const DEFAULT_REWORD_SENTINEL_PROMPT = inline`
+(TASK: Rewrite the selected text according to the previous system instructions.)
+`
+
 export function createDefaultImpersonationPrompts(): Prompt[] {
   return [
     {
@@ -76,6 +88,29 @@ export function createDefaultCompactionPrompts(): Prompt[] {
       name: 'Sentinel',
       role: 'user',
       content: DEFAULT_COMPACTION_SENTINEL_PROMPT,
+      enabled: true,
+      visible: false,
+      starter: false,
+    },
+  ]
+}
+
+export function createDefaultRewordPrompts(): Prompt[] {
+  return [
+    {
+      id: 'default-reword-prompt',
+      name: 'Prompt',
+      role: 'system',
+      content: DEFAULT_REWORD_PROMPT,
+      enabled: true,
+      visible: false,
+      starter: false,
+    },
+    {
+      id: 'default-reword-sentinel',
+      name: 'Sentinel',
+      role: 'user',
+      content: DEFAULT_REWORD_SENTINEL_PROMPT,
       enabled: true,
       visible: false,
       starter: false,

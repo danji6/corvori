@@ -22,6 +22,7 @@ export type RichTextEditorProps = {
   onChange: (markdown: string) => void
   onSave?: () => void
   onCancel?: () => void
+  onReword?: (editor: Editor) => void
   pendingSelection?: PendingSelection | null
   onReady?: (editor: Editor) => void
   /** Whether to wrap the editor in the formatting/script bubble menu. */
@@ -41,6 +42,7 @@ export function InlineEditor({
   onChange,
   onSave,
   onCancel,
+  onReword,
   pendingSelection,
   onReady,
   showBubbleMenu = false,
@@ -121,7 +123,7 @@ export function InlineEditor({
   }, [editor])
 
   const contentEl = (
-    <EditorContextMenu editor={editor} onCancel={onCancel}>
+    <EditorContextMenu editor={editor} onCancel={onCancel} onReword={onReword}>
       <EditorContent editor={editor} />
     </EditorContextMenu>
   )

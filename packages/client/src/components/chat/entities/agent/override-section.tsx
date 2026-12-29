@@ -5,7 +5,10 @@ import { Controller } from 'react-hook-form'
 
 import type { AgentFormValues } from './agent-form'
 
-type OverridableName = 'compactionPrompts' | 'impersonationPrompts'
+type OverridableName =
+  | 'compactionPrompts'
+  | 'impersonationPrompts'
+  | 'rewordPrompts'
 
 /**
  * Renders an "Override" toggle for an agent field that inherits the user's
@@ -49,7 +52,7 @@ export function OverrideSection<K extends OverridableName>({
               <SettingsList.Item
                 unclickable
                 unhoverable
-                orientation="vertical"
+                orientation='vertical'
                 help={help}
               >
                 {children(
@@ -69,7 +72,7 @@ export function OverrideLabel({ children }: { children?: React.ReactNode }) {
   return (
     <>
       {children}
-      <span className="text-muted-foreground text-xs"> (Override)</span>
+      <span className='text-muted-foreground text-xs'> (Override)</span>
     </>
   )
 }

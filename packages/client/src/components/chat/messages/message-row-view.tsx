@@ -5,7 +5,7 @@ import { useAuthorProfile } from '@/hooks/chat/author-profile'
 import { type TranscriptEnvironment, useTranscriptEnvironment } from '@/hooks/chat/transcript-environment'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
 import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
-import { canBranchMessage } from '@/lib/chat/messages'
+import { canBranchMessage, isHiddenMessage } from '@/lib/chat/messages'
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
@@ -257,9 +257,19 @@ function RowShellBody({
     [message.parts],
   )
 
+  const selectedVersion = messageMeta?.selectedVersion
+  const isHidden = isHiddenMessage(messageMeta)
   const messageCtx = useMemo(
-    () => ({ id: message.id, canEdit, canMutate, canBranch, content }),
-    [message.id, canEdit, canMutate, canBranch, content],
+    () => ({
+      id: message.id,
+      canEdit,
+      canMutate,
+      canBranch,
+      selectedVersion,
+      isHidden,
+      content,
+    }),
+    [message.id, canEdit, canMutate, canBranch, selectedVersion, isHidden, content],
   )
 
   const { look, code } = appearance

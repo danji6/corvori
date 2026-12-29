@@ -54,6 +54,7 @@ export const createAgentArgsValidator = v.object({
   reminderPrompts: v.optional(v.array(reminderPromptValidator)),
   compactionPrompts: v.optional(v.array(promptValidator)),
   impersonationPrompts: v.optional(v.array(promptValidator)),
+  rewordPrompts: v.optional(v.array(promptValidator)),
   ...agentMutableFieldsValidator,
 })
 

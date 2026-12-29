@@ -5,16 +5,21 @@ import type { ReasoningEffort } from '@cv/core/types'
 import { createAccountLocalStorage } from '../local-storage-store'
 
 export type RewordSettings = {
+  agentId?: string
   modelId: string
   effort?: ReasoningEffort
   context: RewordContext
 }
 
+type StoredContext =
+  | (RewordContext & { includeFullMessage?: boolean })
+  | RewordContextLimit
+
 type RewordStore = {
   chats?: Record<
     string,
     Omit<RewordSettings, 'context'> & {
-      context: RewordContext | RewordContextLimit
+      context?: StoredContext
     }
   >
   recents?: string[]

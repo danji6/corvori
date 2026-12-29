@@ -7,6 +7,7 @@ type Props = {
   root: RefObject<HTMLElement | null>
   layoutVersion: number
   replacesNativeSelection: boolean
+  allowEditable?: boolean
 }
 
 type Edges = { top: number; right: number; bottom: number; left: number }
@@ -16,7 +17,7 @@ const blockPadding = 1
 
 /** Paints a rounded surface along each selected run of text. */
 export function MessageTextHighlight(
-  { range, root, layoutVersion, replacesNativeSelection }: Props,
+  { range, root, layoutVersion, replacesNativeSelection, allowEditable = false }: Props,
 ) {
   const [lines, setLines] = useState<Edges[]>([])
 
@@ -26,7 +27,7 @@ export function MessageTextHighlight(
     const ancestor = range.commonAncestorContainer
     const element = ancestor instanceof Element ? ancestor : ancestor.parentElement
 
-    const measure = () => setLines(measureLines(range, container))
+    const measure = () => setLines(measureLines(range, container, allowEditable))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(container)
@@ -36,7 +37,7 @@ export function MessageTextHighlight(
       observer.disconnect()
       container.removeEventListener('scroll', measure, true)
     }
-  }, [range, root, layoutVersion])
+  }, [range, root, layoutVersion, allowEditable])
 
   return lines.map(({ top, right, bottom, left }, index) => (
     <div
@@ -55,7 +56,11 @@ export function MessageTextHighlight(
   ))
 }
 
-function measureLines(range: Range, container: HTMLElement): Edges[] {
+function measureLines(
+  range: Range,
+  container: HTMLElement,
+  allowEditable: boolean,
+): Edges[] {
   const origin = container.getBoundingClientRect()
   const ancestor = range.commonAncestorContainer
   if (!container.contains(ancestor)) return []
@@ -69,7 +74,7 @@ function measureLines(range: Range, container: HTMLElement): Edges[] {
   let node = ancestor instanceof Text ? ancestor : walker.nextNode()
   for (; node; node = walker.nextNode()) {
     if (!range.intersectsNode(node)) continue
-    if (!readOnlyMessageSurface(container, node)) continue
+    if (!allowEditable && !readOnlyMessageSurface(container, node)) continue
     if (node.parentElement?.closest('button, [aria-hidden="true"]')) continue
     const start = node === range.startContainer ? range.startOffset : 0
     const end = node === range.endContainer ? range.endOffset : node.textContent!.length

@@ -2,7 +2,7 @@ import { trackUntilSettled } from '@/lib/scroll-settle'
 
 import { normalizeSelectionText } from '../message-edit-selection'
 import type { useMessageList } from '../message-list/message-list-context'
-import type { RewordSelection } from './selection'
+import type { MessageRewordSelection } from './selection'
 
 type MessageList = ReturnType<typeof useMessageList>
 
@@ -26,7 +26,7 @@ function rangeAtOffset(body: Element, offset: number, length: number) {
   }
 }
 
-function locateReplacement(target: RewordSelection, replacement: string) {
+function locateReplacement(target: MessageRewordSelection, replacement: string) {
   const { body, messageId, part, offset, selection } = target
   const transcript = body.closest('[data-slot="transcript-window"]')
   const address = `${part.segmentIndex}:${part.partIndex}`
@@ -57,7 +57,7 @@ function alignRange(range: Range, viewportTop: number) {
 
 /** Holds the viewport until the new Markdown renders, then aligns the changed line. */
 export function startRewordFeedback(
-  target: RewordSelection,
+  target: MessageRewordSelection,
   replacement: string,
   list: MessageList,
 ) {

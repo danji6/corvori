@@ -108,6 +108,7 @@ export function ChatSettingsDialog() {
   const libraryReminders = useReminderItems('library')
   const compactionPrompts = usePromptItems('compaction')
   const impersonationPrompts = usePromptItems('impersonation')
+  const rewordPrompts = usePromptItems('rewordOperation')
 
   const [pendingAvatar, setPendingAvatar] = useState<File | null>(null)
   const [avatarCleared, setAvatarCleared] = useState(false)
@@ -149,6 +150,7 @@ export function ChatSettingsDialog() {
         libraryReminders,
         compactionPrompts,
         impersonationPrompts,
+        rewordPrompts,
         override: getSettingsOverride(userId),
       }),
     )

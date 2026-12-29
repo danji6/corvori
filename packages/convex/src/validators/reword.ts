@@ -8,7 +8,11 @@ const contextLimit = v.union(...REWORD_CONTEXT_STOPS.map((stop) => v.literal(sto
 const contextSettings = v.object({
   before: contextLimit,
   after: contextLimit,
-  includeFullMessage: v.boolean(),
+  includeFullMessage: v.optional(v.boolean()),
+})
+const normalizedContextSettings = v.object({
+  before: contextLimit,
+  after: contextLimit,
 })
 
 export const rewordArgs = v.object({
@@ -17,16 +21,18 @@ export const rewordArgs = v.object({
   part: partAddressValidator,
   selection: v.string(),
   prompt: v.string(),
+  agentId: v.optional(v.id('agents')),
   modelId: v.string(),
   effort: v.optional(reasoningEffortValidator),
   context: v.union(contextLimit, contextSettings),
+  draftText: v.optional(v.string()),
 })
 
 export type RewordArgs = Infer<typeof rewordArgs>
 
 export const rewordReadArgs = v.object({
   ...rewordArgs.fields,
-  context: contextSettings,
+  context: normalizedContextSettings,
   subject: v.string(),
 })
 

@@ -55,6 +55,28 @@ export async function prepareToolReplay(
   }
 }
 
+/** Loads provider definitions pre-authorized by a session cache query. */
+export async function prepareCachedToolReplay(
+  ctx: ActionCtx,
+  frozen: ToolManifest,
+  authorizedRefs: readonly string[],
+): Promise<ToolReplay> {
+  const authorized = new Set(authorizedRefs)
+  const manifest: ToolManifest = {
+    ...frozen,
+    definitions: frozen.definitions?.filter(
+      (entry) => !entry.definitionRef || authorized.has(entry.definitionRef),
+    ),
+  }
+  const definitions = await frozenDefinitions(
+    ctx,
+    manifest,
+    {} as StreamExecutionArgs,
+    { authorized },
+  )
+  return { wireDefinitions: wireDefinitions(definitions) }
+}
+
 function wireDefinitions(definitions: ToolDefinition[]) {
   const native = definitions
     .filter(({ name }) => !ToolNames.isPlanDraftTool(name))

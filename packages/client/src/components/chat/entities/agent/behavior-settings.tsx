@@ -3,7 +3,7 @@ import { md } from '@/components/markdown'
 import { SettingsList } from '@/components/ui'
 import { usePromptItems } from '@/hooks/chat/prompts'
 import type { MathMode, ScrollMode } from '@/lib/chat'
-import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts } from '@cv/convex/model/defaults'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, createDefaultRewordPrompts } from '@cv/convex/model/defaults'
 import type { Control } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
 
@@ -21,6 +21,7 @@ export function BehaviorGeneralSettings({
 }) {
   const userCompaction = usePromptItems('compaction')
   const userImpersonation = usePromptItems('impersonation')
+  const userReword = usePromptItems('rewordOperation')
 
   return (
     <SettingsList>
@@ -82,6 +83,25 @@ export function BehaviorGeneralSettings({
             onChange={onChange}
             kind='impersonation'
             createDefaults={createDefaultImpersonationPrompts}
+          />
+        )}
+      </OverrideSection>
+
+      <OverrideSection
+        control={control}
+        name='rewordPrompts'
+        label='Reword prompts'
+        seed={() =>
+          userReword.length
+            ? userReword
+            : createDefaultRewordPrompts()}
+      >
+        {(value, onChange) => (
+          <OperationPromptList
+            prompts={value}
+            onChange={onChange}
+            kind='reword'
+            createDefaults={createDefaultRewordPrompts}
           />
         )}
       </OverrideSection>

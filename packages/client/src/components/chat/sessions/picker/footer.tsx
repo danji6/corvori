@@ -8,8 +8,20 @@ import { defaultModelReasoning, normalizeReasoningEffort } from '@cv/core/model-
 
 import { reasoningEffortOptions } from '../../models/reasoning-options'
 
+export type PickerModelSettings = Pick<
+  ActiveModelSettingsState,
+  | 'model'
+  | 'setModel'
+  | 'reasoningEffort'
+  | 'setReasoningEffort'
+  | 'editable'
+  | 'loading'
+  | 'modelOverridden'
+  | 'reasoningOverridden'
+>
+
 type PickerFooterProps = {
-  settings?: ActiveModelSettingsState
+  settings?: PickerModelSettings
   disabled: boolean
   expanded: boolean
   mobile: boolean
@@ -53,7 +65,7 @@ export function PickerFooter({
 }
 
 type ReasoningButtonsProps = {
-  settings: ActiveModelSettingsState
+  settings: PickerModelSettings
   disabled: boolean
   size?: React.ComponentProps<typeof ToggleGroup.Item>['size']
 }

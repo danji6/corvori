@@ -1,13 +1,10 @@
 import type { ModelMessage } from '@ai-sdk/provider-utils'
 import type { Prompt, PromptMarker, PromptSource } from '@cv/core/types/prompts'
 
-import {
-  createDefaultCompactionPrompts,
-  createDefaultImpersonationPrompts,
-} from '../defaults'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, createDefaultRewordPrompts } from '../defaults'
 import { findPromptMarker, promptItemKey } from './markers'
-import { mergeOrderedPromptItems } from './merge'
 import type { PromptOrderRef } from './merge'
+import { mergeOrderedPromptItems } from './merge'
 
 type WirePrompt = Prompt
 type WireMarker = PromptMarker
@@ -112,6 +109,10 @@ export function resolveImpersonationPrompts(prompts: Prompt[]): Prompt[] {
   return prompts.length > 0 ? prompts : createDefaultImpersonationPrompts()
 }
 
+export function resolveRewordPrompts(prompts: Prompt[]): Prompt[] {
+  return prompts.length > 0 ? prompts : createDefaultRewordPrompts()
+}
+
 export function buildExtraInstructions(instructions?: string) {
   const parts = []
   const trimmedInstructions = instructions?.trim()
@@ -133,11 +134,9 @@ function toModelMessages(
 ): ModelMessage[] {
   return items
     .filter(
-      (item): item is Prompt =>
-        isPrompt(item) && item.enabled && !isStarter(item),
+      (item): item is Prompt => isPrompt(item) && item.enabled && !isStarter(item),
     )
     .map(
-      (p) =>
-        ({ role: p.role, content: render(p.content) }) satisfies ModelMessage,
+      (p) => ({ role: p.role, content: render(p.content) }) satisfies ModelMessage,
     )
 }

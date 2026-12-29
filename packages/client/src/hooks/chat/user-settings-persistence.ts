@@ -118,6 +118,7 @@ export function useUserSettingsPersistence({
       libraryReminders: values.libraryReminders,
       compactionPrompts: values.compactionPrompts,
       impersonationPrompts: values.impersonationPrompts,
+      rewordPrompts: values.rewordPrompts,
     })
     const { enabled, ...fontOverride } = values.override.fonts
 

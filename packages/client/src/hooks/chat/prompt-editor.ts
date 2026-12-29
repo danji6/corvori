@@ -1,4 +1,4 @@
-import { type ViewHandle, useView } from '@/hooks/view'
+import { useView, type ViewHandle } from '@/hooks/view'
 
 /**
  * `?view=` segments owned by the prompt editors, nested below whichever
@@ -21,9 +21,9 @@ export function useReminderEditorView(): ViewHandle {
   return useView(REMINDER_EDITOR_VIEW)
 }
 
-/** Keeps the two operation editors independent within the same settings view. */
+/** Keeps the operation editors independent within the same settings view. */
 export function useOperationPromptEditorView(
-  kind: 'compaction' | 'impersonation',
+  kind: 'compaction' | 'impersonation' | 'reword',
 ): ViewHandle {
   return useView(kind)
 }

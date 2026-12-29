@@ -21,9 +21,16 @@ type MeasuredSelection =
   | HighlightTarget
   | { attachment: HTMLElement }
   | { link: HTMLAnchorElement }
+
 type MultiTargetSelection = { targets: readonly HighlightTarget[] }
+
 type MessageGroupSelection = { messageIds: ReadonlySet<string> }
-type TextSelection = { range: Range; dismissOnClick?: true }
+
+type TextSelection = {
+  range: Range
+  dismissOnClick?: true
+  allowEditable?: true
+}
 
 type SurfaceSelection =
   | MeasuredSelection
@@ -306,6 +313,7 @@ export function MessageHighlightLayer(props: MessageHighlightLayerProps) {
           root={props.root}
           layoutVersion={props.layoutVersion}
           replacesNativeSelection={!text.dismissOnClick}
+          allowEditable={Boolean(text.allowEditable)}
         />
       )}
     </>

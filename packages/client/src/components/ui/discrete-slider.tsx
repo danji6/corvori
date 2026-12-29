@@ -22,21 +22,33 @@ export function DiscreteRangeSlider<Value>({
   onValueChange,
   onValueCommitted,
 }: DiscreteRangeSliderProps<Value>) {
+  const beforeLabelId = useId()
+  const afterLabelId = useId()
   if (stops.length < 2) return null
-  const outer = stops.at(-1)?.label
+
+  const beforeStop = stops.find((stop) => stop.value === before.value) ?? stops[0]
+  const afterStop = stops.find((stop) => stop.value === after.value) ?? stops[0]
+  const originValue = stops[0].value
+
   return (
-    <div className='flex flex-col gap-1'>
+    <div className='flex flex-col gap-0.5'>
+      <div className='text-muted-foreground grid grid-cols-2 text-xs leading-tight'>
+        <span id={beforeLabelId} className='px-0.5'>{before.label}</span>
+        <span id={afterLabelId} className='px-0.5 text-right'>{after.label}</span>
+      </div>
+
       <div className='relative grid grid-cols-2' data-slot='discrete-range-slider'>
         <div
           aria-hidden='true'
-          className='bg-m3-surface-container-highest pointer-events-none absolute inset-x-2 bottom-3 h-1 rounded-full'
+          className='bg-m3-surface-container-highest pointer-events-none absolute inset-x-2 top-1/2 h-1 -translate-y-1/2 rounded-full'
         />
         <div
           aria-hidden='true'
-          className='bg-m3-outline pointer-events-none absolute bottom-1 left-1/2 z-10 h-5 w-px'
+          className='bg-m3-outline pointer-events-none absolute top-1/2 left-1/2 z-10 h-4 w-px -translate-y-1/2'
         />
         <SliderHalf
           side='before'
+          labelId={beforeLabelId}
           stops={[...stops].reverse()}
           endpoint={before}
           onValueChange={onValueChange}
@@ -44,19 +56,37 @@ export function DiscreteRangeSlider<Value>({
         />
         <SliderHalf
           side='after'
+          labelId={afterLabelId}
           stops={stops}
           endpoint={after}
           onValueChange={onValueChange}
           onValueCommitted={onValueCommitted}
         />
       </div>
+
       <div
         aria-hidden='true'
-        className='text-muted-foreground grid grid-cols-3 text-xs'
+        className='grid grid-cols-3 text-xs leading-tight tabular-nums'
       >
-        <span>{outer}</span>
-        <span className='text-center'>{stops[0].label}</span>
-        <span className='text-right'>{outer}</span>
+        <span
+          className={cn(
+            'px-0.5 whitespace-nowrap',
+            beforeStop.value === originValue
+              ? 'text-muted-foreground'
+              : 'text-foreground',
+          )}
+        >
+          {beforeStop.valueText}
+        </span>
+        <span className='text-muted-foreground text-center'>{stops[0].label}</span>
+        <span
+          className={cn(
+            'px-0.5 text-right whitespace-nowrap',
+            afterStop.value === originValue ? 'text-muted-foreground' : 'text-foreground',
+          )}
+        >
+          {afterStop.valueText}
+        </span>
       </div>
     </div>
   )
@@ -64,12 +94,16 @@ export function DiscreteRangeSlider<Value>({
 
 type SliderHalfProps<Value> =
   & Pick<DiscreteRangeSliderProps<Value>, 'stops' | 'onValueChange' | 'onValueCommitted'>
-  & { side: Side; endpoint: Endpoint<Value> }
+  & { side: Side; labelId: string; endpoint: Endpoint<Value> }
 
-function SliderHalf<Value>(
-  { side, stops, endpoint, onValueChange, onValueCommitted }: SliderHalfProps<Value>,
-) {
-  const labelId = useId()
+function SliderHalf<Value>({
+  side,
+  labelId,
+  stops,
+  endpoint,
+  onValueChange,
+  onValueCommitted,
+}: SliderHalfProps<Value>) {
   const before = side === 'before'
   const last = stops.length - 1
   const home = before ? last : 0
@@ -78,6 +112,7 @@ function SliderHalf<Value>(
   const fill = index === home
     ? '0'
     : `calc(${100 * Math.abs(index - home) / last}% + 0.5rem)`
+
   return (
     <Slider.Root
       min={0}
@@ -87,18 +122,8 @@ function SliderHalf<Value>(
       value={index}
       onValueChange={(next) => onValueChange(side, stops[next].value)}
       onValueCommitted={(next) => onValueCommitted?.(side, stops[next].value)}
-      className={cn(
-        'relative row-span-3 grid min-w-0 grid-rows-subgrid text-sm leading-tight',
-        !before && 'text-right',
-      )}
+      className='relative min-w-0'
     >
-      <span id={labelId} className='px-0.5'>{endpoint.label}</span>
-      <span
-        aria-hidden='true'
-        className='text-muted-foreground px-0.5 whitespace-nowrap tabular-nums'
-      >
-        {stops[index].valueText}
-      </span>
       <Slider.Control className='flex h-7 touch-none items-center px-2'>
         <Slider.Track
           data-slot='discrete-slider-track'
@@ -107,8 +132,10 @@ function SliderHalf<Value>(
         >
           <div
             aria-hidden='true'
-            className={cn('bg-m3-primary absolute h-full rounded-full',
-              before ? '-right-2' : '-left-2')}
+            className={cn(
+              'bg-m3-primary absolute h-full rounded-full',
+              before ? '-right-2' : '-left-2',
+            )}
             style={{ width: fill }}
           />
           <div

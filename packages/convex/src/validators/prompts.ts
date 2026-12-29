@@ -8,7 +8,8 @@ export const promptScopeValidator = v.union(
   v.literal('library'), // referenced by id from `promptOrder`
   v.literal('compaction'),
   v.literal('impersonation'),
-  v.literal('reword'),
+  v.literal('reword'), // saved reword instruction presets
+  v.literal('rewordOperation'), // operation prompts appended during reword
 )
 
 export type PromptScope = Infer<typeof promptScopeValidator>

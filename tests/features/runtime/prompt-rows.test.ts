@@ -1,14 +1,7 @@
 /// <reference types="bun-types" />
 import { promptItemKey } from '@cv/convex/model/prompt/markers'
 import { mergePrompts } from '@cv/convex/model/prompt/prompts'
-import {
-  create,
-  list,
-  replaceScope,
-  resolveSets,
-  seed,
-  update,
-} from '@cv/convex/model/prompts'
+import { create, list, replaceScope, resolveSets, seed, update } from '@cv/convex/model/prompts'
 import { list as listReminders } from '@cv/convex/model/reminders'
 import type { PromptScope } from '@cv/convex/validators/prompts'
 import { MAX_PROMPT_CONTENT_CHARS, MAX_SCOPE_PROMPTS } from '@cv/core/limits'
@@ -85,8 +78,8 @@ function makeCtx(rows: Row[] = []) {
           const matches = store.filter((row) =>
             index === 'by_agentId_scope_order'
               ? row.agentId === captured.agentId && row.scope === captured.scope
-              : row.ownerId === captured.ownerId &&
-                row.scope === captured.scope,
+              : row.ownerId === captured.ownerId
+                && row.scope === captured.scope
           )
 
           const query = {
@@ -99,8 +92,7 @@ function makeCtx(rows: Row[] = []) {
             ) => {
               const test = predicate({
                 field: (name) => name,
-                eq: (field, value) => (row) =>
-                  row[field as keyof Row] === value,
+                eq: (field, value) => (row) => row[field as keyof Row] === value,
               })
               return {
                 ...query,
@@ -248,9 +240,8 @@ describe('replaceScope', () => {
 
   test('rejects a list over the per-scope cap', async () => {
     const { ctx } = makeCtx()
-    const items = Array.from({ length: MAX_SCOPE_PROMPTS + 1 }, (_, i) =>
-      prompt({ id: `p${i}` }),
-    )
+    const items = Array.from({ length: MAX_SCOPE_PROMPTS + 1 },
+      (_, i) => prompt({ id: `p${i}` }))
 
     await expect(
       replaceScope(ctx, { scope: 'library', items }),
@@ -269,7 +260,7 @@ describe('replaceScope', () => {
   })
 })
 
-for (const scope of ['compaction', 'impersonation'] as const) {
+for (const scope of ['compaction', 'impersonation', 'rewordOperation'] as const) {
   describe(`${scope} scope isolation`, () => {
     test('user settings and fallback exclude every agent override', async () => {
       const user = row(scope, prompt({ id: 'user' }), 0)
@@ -339,7 +330,9 @@ for (const scope of ['compaction', 'impersonation'] as const) {
   })
 }
 
-for (const scope of ['library', 'compaction', 'impersonation'] as const) {
+for (
+  const scope of ['library', 'compaction', 'impersonation', 'rewordOperation'] as const
+) {
   test(`${scope} rejects markers on create, update, replace and seed`, async () => {
     const marker = { type: 'message-history' } as const
     const existing = row(scope, prompt(), 0)

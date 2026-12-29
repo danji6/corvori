@@ -1,17 +1,30 @@
+import { orderContextNotes } from '@cv/core/context-notes'
 import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
+
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
+import { minRole } from '../../lib/roles'
 import type { RewordHistoryArgs, RewordReadArgs } from '../../validators/reword'
 import { effectiveAgentSelection } from '../agent/modelOverride'
 import { requireMessageMutation } from '../chat/messageMutationGuards'
+import { resolve as resolveMcpServers } from '../mcp/servers'
 import { getSegmentRow } from '../messageContents'
 import { isTextPart, textFromParts } from '../messages'
+import { mergePrompts, removeStarterPrompts, resolveRewordPrompts } from '../prompt/prompts'
 import { withModelParts } from '../promptEvaluation/messageParts'
+import { listItems as listPromptEvaluationItems } from '../promptEvaluation/records'
+import { resolveSets as resolvePromptSets } from '../prompts'
 import { resolveModelReasoning } from '../provider/known'
 import { _getProviderForModel } from '../provider/providers'
+import { getBySessionAgent as getSessionCache } from '../session/cache'
 import { requireEnabled } from '../session/memberships'
+import { getState } from '../session/state'
+import { getByOwnerId as getSettings } from '../settings'
+import { contextNoteMatchesVersion } from '../stream/contextNotes'
 import { readHistoryBoundary } from '../stream/historyBoundary'
+import { listDoneHistory } from '../stream/providerHistory'
+import type { ToolManifest } from '../tool/manifest'
 import { findUserBySubject } from '../users'
 
 type HistoryBounds = Omit<RewordHistoryArgs, 'cursor'>
@@ -25,14 +38,205 @@ export async function readReword(ctx: QueryCtx, args: RewordReadArgs) {
   )
   requireEnabled(session)
   await requireSelection(ctx, message, args)
-  const { before, after, includeFullMessage } = args.context
-  const [provider, earlier, later, fullMessage] = await Promise.all([
-    resolveRewordModel(ctx, session, user._id, args),
-    before === 0 ? undefined : earlierContext(ctx, message),
-    after === 0 ? undefined : laterContext(ctx, message),
-    includeFullMessage ? messageText(ctx, message) : undefined,
+
+  const agent = await resolveRewordAgent(ctx, session, user._id, args.agentId)
+  const { before, after } = args.context
+  const filesystemAccess = minRole(user.role, 'admin')
+
+  const [provider, sessionCache, promptSets, messageFullText] = await Promise.all([
+    resolveRewordModel(ctx, session, user._id, agent, args),
+    before === 'full'
+      ? getSessionCache(ctx, session._id, agent._id, filesystemAccess)
+      : null,
+    resolvePromptSets(ctx, agent),
+    args.draftText !== undefined ? undefined : messageText(ctx, message),
   ])
-  return { ...provider, earlier, later, fullMessage }
+
+  const fullMessage = (args.draftText ?? messageFullText ?? '').trim()
+  const agentPrompts = removeStarterPrompts(
+    mergePrompts({ ...agent, prompts: promptSets.own }, promptSets.library),
+  )
+
+  const rewordPrompts = resolveRewordPrompts(promptSets.rewordOperation)
+
+  const prefix = sessionCache?.tools?.contextId
+    ? await loadPrefixContext(ctx, {
+      session,
+      agent,
+      invoker: user,
+      message,
+      sessionCache,
+      agentPrompts,
+      after,
+      hasDraft: args.draftText !== undefined,
+      filesystemAccess,
+    })
+    : undefined
+
+  const needsEarlier = !prefix && before !== 0
+  const needsLater = after !== 0
+    && (!prefix || after !== 'full' || args.draftText !== undefined)
+  const [earlier, later] = await Promise.all([
+    needsEarlier ? earlierContext(ctx, message) : undefined,
+    needsLater ? laterContext(ctx, message) : undefined,
+  ])
+
+  return {
+    ...provider,
+    sessionId: session._id,
+    agentId: agent._id,
+    agentPrompts,
+    rewordPrompts,
+    fullMessage,
+    earlier,
+    later,
+    prefix,
+  }
+}
+
+type PrefixLoadArgs = {
+  session: Doc<'sessions'>
+  agent: Doc<'agents'>
+  invoker: Doc<'users'>
+  message: Doc<'messages'>
+  sessionCache: Doc<'sessionCache'>
+  agentPrompts: ReturnType<typeof removeStarterPrompts>
+  after: RewordReadArgs['context']['after']
+  hasDraft: boolean
+  filesystemAccess: boolean
+}
+
+async function loadPrefixContext(
+  ctx: QueryCtx,
+  {
+    session,
+    agent,
+    invoker,
+    message,
+    sessionCache,
+    agentPrompts,
+    after,
+    hasDraft,
+    filesystemAccess,
+  }: PrefixLoadArgs,
+) {
+  const includeLaterInHistory = !hasDraft && after === 'full'
+  const [
+    promptEvaluationRows,
+    state,
+    ownerSettings,
+    mcpServers,
+    authorizedRefs,
+    boundary,
+    laterReset,
+  ] = await Promise.all([
+    sessionCache.promptEvaluationId
+      ? listPromptEvaluationItems(ctx, sessionCache.promptEvaluationId)
+      : undefined,
+    getState(ctx, session._id),
+    getSettings(ctx, agent.ownerId),
+    filesystemAccess && agent.tools?.includes('mcp_access')
+      ? resolveMcpServers(ctx, agent.ownerId, {
+        withCredentials: false,
+        agentId: agent._id,
+        sessionId: session._id,
+      })
+      : [],
+    authorizeManifestRefs(ctx, agent.ownerId, sessionCache.tools),
+    readHistoryBoundary(ctx, session._id, message._creationTime, true),
+    includeLaterInHistory
+      ? nextContextReset(ctx, session._id, message._creationTime)
+      : null,
+  ])
+
+  const upper = includeLaterInHistory
+    ? (laterReset ? laterReset._creationTime - 1 : Date.now() + 1)
+    : hasDraft
+    ? message._creationTime - 1
+    : message._creationTime
+
+  const rawRows = await listDoneHistory(ctx, session._id, boundary.floor, upper)
+  const ordered = boundary.summary
+    ? [
+      boundary.summary,
+      ...rawRows.filter((row) => row._id !== boundary.summary!._id),
+    ]
+    : rawRows
+  const visible = await Promise.all(
+    ordered.map(async (row) => {
+      if (row.type === 'mcp' && row.sender.id !== agent._id) return null
+      if (!(await contextNoteMatchesVersion(ctx, row))) return null
+      return withModelParts(ctx, row)
+    }),
+  )
+  const historyRows = orderContextNotes(visible.filter((row) => row !== null))
+  const promptItems = promptEvaluationRows?.length
+    ? promptEvaluationRows.map(({ item }) => item)
+    : agentPrompts
+  const targetIsLast = !hasDraft
+    && historyRows.at(-1)?._id === message._id
+
+  return {
+    session,
+    agent,
+    invoker,
+    ownerSettings,
+    sessionCache,
+    mcpServers,
+    authorizedRefs,
+    promptItems,
+    historyRows,
+    cacheIdState: state?.cacheId,
+    includeTargetInUserMessage: !targetIsLast,
+  }
+}
+
+async function authorizeManifestRefs(
+  ctx: QueryCtx,
+  ownerId: Id<'users'>,
+  manifest: ToolManifest | undefined,
+) {
+  const refs = (manifest?.definitions ?? [])
+    .map((entry) => entry.definitionRef)
+    .filter((ref): ref is string => Boolean(ref))
+  if (!refs.length) return []
+
+  const checks = await Promise.all(
+    [...new Set(refs)].map(async (ref) => {
+      const tool = await ctx.db
+        .query('mcpCatalogTools')
+        .withIndex('by_definitionRef',
+          (q) => q.eq('definitionRef', ref as Id<'_storage'>))
+        .unique()
+      const catalog = tool ? await ctx.db.get(tool.catalogId) : null
+      return catalog?.ownerId === ownerId && catalog.state === 'ready'
+        ? ref
+        : null
+    }),
+  )
+  return checks.filter((ref): ref is string => ref !== null)
+}
+
+async function resolveRewordAgent(
+  ctx: QueryCtx,
+  session: Doc<'sessions'>,
+  userId: Id<'users'>,
+  requestedAgentId?: Id<'agents'>,
+) {
+  const agentId = requestedAgentId ?? session.activeAgentId
+  if (!agentId) error('No active agent', 409)
+  const agent = await ctx.db.get(agentId)
+  if (!agent) error('Agent not found', 404)
+  if (agent.ownerId === userId || agent._id === session.activeAgentId) {
+    return agent
+  }
+  const linked = await ctx.db
+    .query('sessionAgents')
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', session._id).eq('agentId', agent._id))
+    .unique()
+  if (!linked) error('The requested agent is not available in this chat', 403)
+  return agent
 }
 
 async function earlierContext(ctx: QueryCtx, message: Doc<'messages'>) {
@@ -46,14 +250,7 @@ async function earlierContext(ctx: QueryCtx, message: Doc<'messages'>) {
 
 async function laterContext(ctx: QueryCtx, message: Doc<'messages'>) {
   const { sessionId, _creationTime: floor } = message
-  const reset = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_type_status',
-      (q) =>
-        q.eq('sessionId', sessionId).eq('type', 'contextReset').eq('status', 'done')
-          .gt('_creationTime', floor))
-    .order('asc')
-    .first()
+  const reset = await nextContextReset(ctx, sessionId, floor)
   return {
     bounds: {
       sessionId,
@@ -62,6 +259,23 @@ async function laterContext(ctx: QueryCtx, message: Doc<'messages'>) {
       order: 'asc',
     } satisfies HistoryBounds,
   }
+}
+
+function nextContextReset(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+  floor: number,
+) {
+  return ctx.db
+    .query('messages')
+    .withIndex('by_sessionId_type_status', (q) =>
+      q
+        .eq('sessionId', sessionId)
+        .eq('type', 'contextReset')
+        .eq('status', 'done')
+        .gt('_creationTime', floor))
+    .order('asc')
+    .first()
 }
 
 async function requireSelection(
@@ -80,10 +294,9 @@ async function resolveRewordModel(
   ctx: QueryCtx,
   session: Doc<'sessions'>,
   userId: Id<'users'>,
+  agent: Doc<'agents'>,
   { modelId, effort }: RewordReadArgs,
 ) {
-  const agent = session.activeAgentId && await ctx.db.get(session.activeAgentId)
-  if (!agent) error('No active agent', 409)
   const current = effectiveAgentSelection(session, agent.modelOverride)
   const ownsAgent = agent.ownerId === userId
   if (modelId !== current.modelId && (!ownsAgent || agent.modelOverride)) {
@@ -94,14 +307,20 @@ async function resolveRewordModel(
     modelId,
   })
   if (
-    !credentials?.providerId || !credentials.model
+    !credentials?.providerId
+    || !credentials.model
     || credentials.model.available === false
   ) {
     error('The selected model is unavailable', 409)
   }
-  const capability = resolveModelReasoning(credentials.providerId,
-    credentials.model.reasoning)
-  const currentEffort = normalizeReasoningEffort(current.reasoningEffort, capability)
+  const capability = resolveModelReasoning(
+    credentials.providerId,
+    credentials.model.reasoning,
+  )
+  const currentEffort = normalizeReasoningEffort(
+    current.reasoningEffort,
+    capability,
+  )
   const requestedEffort = normalizeReasoningEffort(effort, capability)
   if (
     (!ownsAgent || agent.modelOverride?.reasoningEffort !== undefined)
@@ -127,10 +346,13 @@ export async function readRewordHistory(
 ) {
   const result = await ctx.db
     .query('messages')
-    .withIndex('by_sessionId_status_contextEligible',
-      (q) =>
-        q.eq('sessionId', sessionId).eq('status', 'done').eq('contextEligible', true)
-          .gt('_creationTime', floor).lt('_creationTime', upper))
+    .withIndex('by_sessionId_status_contextEligible', (q) =>
+      q
+        .eq('sessionId', sessionId)
+        .eq('status', 'done')
+        .eq('contextEligible', true)
+        .gt('_creationTime', floor)
+        .lt('_creationTime', upper))
     .filter((q) =>
       q.and(
         q.neq(q.field('type'), 'summary'),

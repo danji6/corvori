@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
+import { Skeleton } from '@/components/ui/skeleton'
 import { TrashButton } from '@/components/ui/trash-button'
 import { useAccountId } from '@/hooks/account-scope'
 import { newPrompt } from '@/lib/chat/prompts'
@@ -13,7 +14,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { MAX_PROMPT_NAME_CHARS } from '@cv/core/limits'
 import { useMutation, useQuery } from 'convex/react'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 const VIEWS = [
   { value: 'recent', label: 'Recent' },
@@ -27,8 +28,10 @@ export function RewordPromptPicker({ onPick }: { onPick: (prompt: string) => voi
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<'recent' | 'saved'>('recent')
   const [savingPrompt, setSavingPrompt] = useState<string>()
-  const saved = useQuery(api.prompts.list,
-    open && view === 'saved' ? { scope: 'reword' } : 'skip')
+  const saved = useQuery(api.prompts.list, { scope: 'reword' })
+  const showSavedSkeleton = useDelayedLoading(
+    open && view === 'saved' && saved === undefined,
+  )
 
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -46,9 +49,17 @@ export function RewordPromptPicker({ onPick }: { onPick: (prompt: string) => voi
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <Popover.Trigger
-        render={<RippleButton size='sm' variant='stealth' type='button' />}
+        render={
+          <RippleButton
+            size='icon-sm'
+            variant='stealth'
+            type='button'
+            aria-label='Prompts'
+            title='Prompts'
+          />
+        }
       >
-        Prompts
+        <BookmarkIcon />
       </Popover.Trigger>
       <Popover.Content align='end' className='w-72 p-3'>
         {savingPrompt
@@ -112,20 +123,39 @@ export function RewordPromptPicker({ onPick }: { onPick: (prompt: string) => voi
                   </RippleButton>
                 )
                 : <p className='text-muted-foreground text-sm'>No recent prompts</p>)}
-              {view === 'saved' && (
-                <p role='status' className='text-muted-foreground empty:hidden'>
-                  {saved === undefined
-                    ? 'Loading saved prompts…'
-                    : saved.length
-                    ? ''
-                    : 'No saved prompts'}
-                </p>
+              {view === 'saved' && showSavedSkeleton && (
+                <div
+                  className='space-y-1.5'
+                  role='status'
+                  aria-label='Loading saved prompts'
+                >
+                  <Skeleton className='h-8 w-full rounded-lg' />
+                  <Skeleton className='h-8 w-3/4 rounded-lg' />
+                </div>
+              )}
+              {view === 'saved' && saved?.length === 0 && (
+                <p className='text-muted-foreground text-sm'>No saved prompts</p>
               )}
             </>
           )}
       </Popover.Content>
     </Popover>
   )
+}
+
+function useDelayedLoading(loading: boolean, delayMs = 150) {
+  const [shown, setShown] = useState(false)
+
+  useEffect(() => {
+    if (!loading) return
+    const timer = window.setTimeout(() => setShown(true), delayMs)
+    return () => {
+      window.clearTimeout(timer)
+      setShown(false)
+    }
+  }, [loading, delayMs])
+
+  return loading && shown
 }
 
 function PromptRowButton({ label, onClick }: { label: string; onClick: () => void }) {

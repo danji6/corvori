@@ -26,13 +26,17 @@ export async function replayLanguageModel(
 ) {
   return wrapToolTransport(model, {
     ...replayMiddleware(replay),
+    wrapGenerate: async ({ doGenerate }) => {
+      const response = await doGenerate()
+      return {
+        ...response,
+        content: response.content.filter((part) => !part.type.startsWith('tool-')),
+      }
+    },
     wrapStream: async ({ doStream }) => {
       const response = await doStream()
       const stream = response.stream.pipeThrough(
-        new TransformStream<
-          LanguageModelV4StreamPart,
-          LanguageModelV4StreamPart
-        >({
+        new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
           transform(chunk, controller) {
             if (!chunk.type.startsWith('tool-')) controller.enqueue(chunk)
           },
@@ -96,10 +100,7 @@ function dispatchMiddleware(runtime: SessionTools): LanguageModelMiddleware {
 
 function dispatchStream(runtime: SessionTools) {
   const suppressed = new Set<string>()
-  return new TransformStream<
-    LanguageModelV4StreamPart,
-    LanguageModelV4StreamPart
-  >({
+  return new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
     async transform(chunk, controller) {
       const toolStart = chunk.type === 'tool-input-start'
       if (
@@ -127,12 +128,8 @@ function needsRouting(name: string, runtime: SessionTools) {
   if (!runtime.wireDefinitions.some(entry => entry.name === name)) return true
   if (isExecTool(name)) return runtime.current.names.length === 0
   return !sameDefinition(
-    runtime.frozen.definitions?.find(entry =>
-      providerToolName(entry.name) === name
-    ),
-    runtime.current.definitions?.find(entry =>
-      providerToolName(entry.name) === name
-    ),
+    runtime.frozen.definitions?.find(entry => providerToolName(entry.name) === name),
+    runtime.current.definitions?.find(entry => providerToolName(entry.name) === name),
   )
 }
 

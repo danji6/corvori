@@ -48,11 +48,13 @@ export function useAgentPromptSets(
   const reminders = useReminderRows('own', agentId)
   const compaction = usePromptRows('compaction', agentId)
   const impersonation = usePromptRows('impersonation', agentId)
+  const reword = usePromptRows('rewordOperation', agentId)
 
   return useMemo(() => {
     if (!agentId) return EMPTY_AGENT_PROMPT_SETS
-    if (!prompts || !reminders || !compaction || !impersonation)
+    if (!prompts || !reminders || !compaction || !impersonation || !reword) {
       return undefined
+    }
 
     return {
       prompts: prompts.map((row) => row.item),
@@ -64,8 +66,11 @@ export function useAgentPromptSets(
       impersonationPrompts: impersonation.length
         ? impersonation.map((row) => row.item).filter(isPrompt)
         : null,
+      rewordPrompts: reword.length
+        ? reword.map((row) => row.item).filter(isPrompt)
+        : null,
     }
-  }, [agentId, prompts, reminders, compaction, impersonation])
+  }, [agentId, prompts, reminders, compaction, impersonation, reword])
 }
 
 /** Persists the agent editor's scopes, one mutation per scope. */
@@ -93,6 +98,11 @@ export function useAgentPromptSetsSave() {
           agentId,
           items: sets.impersonationPrompts ?? [],
         }),
+        replacePrompts({
+          scope: 'rewordOperation',
+          agentId,
+          items: sets.rewordPrompts ?? [],
+        }),
       ])
     },
     [replacePrompts, replaceReminders],
@@ -105,6 +115,7 @@ export type UserPromptSets = {
   libraryReminders: ReminderPrompt[]
   compactionPrompts: Prompt[]
   impersonationPrompts: Prompt[]
+  rewordPrompts: Prompt[]
 }
 
 /** Persists the settings dialog's prompt sets, one mutation per scope. */
@@ -127,6 +138,10 @@ export function useUserPromptSetsSave() {
         replacePrompts({
           scope: 'impersonation',
           items: sets.impersonationPrompts,
+        }),
+        replacePrompts({
+          scope: 'rewordOperation',
+          items: sets.rewordPrompts,
         }),
       ])
     },

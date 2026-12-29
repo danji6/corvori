@@ -3,7 +3,7 @@ import { FONT_OVERRIDE_KEYS } from '@/hooks/font'
 import { providerForm } from '@/lib/provider-settings'
 import { type SettingsOverride } from '@/lib/settings-override'
 import { generateId } from '@/lib/utils'
-import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, DEFAULT_SETTINGS, SOURCE_COLOR } from '@cv/convex/model/defaults'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts, createDefaultRewordPrompts, DEFAULT_SETTINGS, SOURCE_COLOR } from '@cv/convex/model/defaults'
 import { isSearchEngineId, type WebSearchInstance } from '@cv/core/types'
 
 import type { SettingsFormValues, WebSearchInstanceFormValues } from './settings-schema'
@@ -49,6 +49,7 @@ export function defaultSettingsValues() {
     libraryReminders: [],
     compactionPrompts: createDefaultCompactionPrompts(),
     impersonationPrompts: createDefaultImpersonationPrompts(),
+    rewordPrompts: createDefaultRewordPrompts(),
     providers: [],
   }
 }
@@ -61,6 +62,7 @@ type LoadedSettingsInput = {
   libraryReminders: ReturnType<typeof useReminderItems>
   compactionPrompts: ReturnType<typeof usePromptItems>
   impersonationPrompts: ReturnType<typeof usePromptItems>
+  rewordPrompts: ReturnType<typeof usePromptItems>
   override: SettingsOverride
 }
 
@@ -72,6 +74,7 @@ export function loadedSettingsValues({
   libraryReminders,
   compactionPrompts,
   impersonationPrompts,
+  rewordPrompts,
   override,
 }: LoadedSettingsInput) {
   const fontsEnabled = FONT_OVERRIDE_KEYS.some(
@@ -145,6 +148,9 @@ export function loadedSettingsValues({
     impersonationPrompts: impersonationPrompts.length
       ? impersonationPrompts
       : createDefaultImpersonationPrompts(),
+    rewordPrompts: rewordPrompts.length
+      ? rewordPrompts
+      : createDefaultRewordPrompts(),
     providers: providers.map(providerForm),
   }
 }

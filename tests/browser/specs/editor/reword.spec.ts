@@ -5,7 +5,14 @@ const fixture = '/?fixture=notes&id=notes&keyboardEdit&activeAgent&reword'
 
 async function openReword(page: Page, selectionText = 'Change this.') {
   const selected = page.getByText(selectionText, { exact: true })
-  await selected.scrollIntoViewIfNeeded()
+  await selected.waitFor({ state: 'visible' })
+  // Center the target clear of the sticky composer, let the scroll event reach virtua,
+  // and wait until virtua releases its scroll pointer-events lock.
+  await selected.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  await page.evaluate(() =>
+    new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  )
+  await expect(selected).toHaveCSS('pointer-events', 'auto')
   await selected.evaluate((element) => {
     const range = document.createRange()
     range.selectNodeContents(element)
@@ -18,23 +25,9 @@ async function openReword(page: Page, selectionText = 'Change this.') {
   return page.getByRole('dialog', { name: 'Reword', exact: true })
 }
 
-async function dragContextHandle(page: Page, side: 'before' | 'after') {
-  const track = await page.locator(
-    `[data-slot="discrete-slider-track"][data-side="${side}"]`,
-  )
-    .boundingBox()
-  if (!track) throw new Error('Missing context track')
-  const slider = page.getByRole('slider', {
-    name: side === 'before' ? 'Earlier messages' : 'Later messages',
-  })
-  const y = track.y + track.height / 2
-  await page.mouse.move(track.x + (side === 'before' ? track.width - 2 : 2), y)
-  await page.mouse.down()
-  await page.mouse.move(track.x + track.width * (side === 'before' ? 0.79 : 0.21), y)
-  await expect(slider).toHaveAttribute('aria-valuetext', '2k tokens')
-  await page.mouse.move(track.x + track.width * (side === 'before' ? 0.72 : 0.28), y)
-  await expect(slider).toHaveAttribute('aria-valuetext', '4k tokens')
-  await page.mouse.up()
+async function openCombinedPicker(reword: ReturnType<Page['getByRole']>, page: Page) {
+  await reword.getByRole('button', { name: 'Select reword agent and model' }).click()
+  return page.getByRole('dialog', { name: 'Reword agent and model picker' })
 }
 
 test('keeps the previous one-sided context setting as earlier messages', async ({ page }) => {
@@ -49,14 +42,13 @@ test('keeps the previous one-sided context setting as earlier messages', async (
     .toHaveAttribute('aria-valuetext', '16k tokens')
   await expect(reword.getByRole('slider', { name: 'Later messages' }))
     .toHaveAttribute('aria-valuetext', '0 tokens')
-  await expect(reword.getByRole('checkbox', { name: 'Include the full message' }))
-    .not.toBeChecked()
+  await expect(reword.getByRole('checkbox')).toHaveCount(0)
 })
 
-test('keeps Reword in place as its contents grow', async ({ page }) => {
-  const viewport = { width: 360, height: 520 }
+test('keeps Reword in place as prompt grows and supports Cancel', async ({ page }) => {
+  const viewport = { width: 420, height: 520 }
   await page.setViewportSize(viewport)
-  await page.goto(`${fixture}&longRewordPreview`)
+  await page.goto(fixture)
   const reword = await openReword(page)
   const positioner = reword.locator('..')
   const prompt = reword.getByRole('textbox', { name: 'Prompt', exact: true })
@@ -69,52 +61,37 @@ test('keeps Reword in place as its contents grow', async ({ page }) => {
     .toBeGreaterThan(initial.height)
   expect(await positioner.boundingBox()).toMatchObject({ x: initial.x, y: initial.y })
 
-  await reword.getByRole('button', { name: 'Reword', exact: true }).click()
-  const preview = reword.getByRole('region', { name: 'Rewrite preview' })
-  await expect(preview).toBeInViewport()
-  const scrollY = await page.evaluate(() => window.scrollY)
-  const previewScrollTop = await preview.evaluate((element) => {
-    element.scrollTop = element.scrollHeight
-    return element.scrollTop
-  })
-  expect(previewScrollTop).toBeGreaterThan(0)
-  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY)
-  await expect(reword.getByRole('button', { name: 'Close Reword' }))
-    .toBeInViewport({ ratio: 1 })
-  await expect(reword.getByRole('button', { name: 'Replace selection' }))
-    .toBeInViewport({ ratio: 1 })
-  const copy = reword.getByRole('button', { name: 'Copy', exact: true })
-  await expect(copy).toBeInViewport({ ratio: 1 })
-  await copy.click()
-  await expect(reword.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
-  await expect(reword.getByRole('button', { name: 'Reword', exact: true }))
-    .toBeInViewport({ ratio: 1 })
+  await expect(reword.getByRole('button', { name: 'Close Reword' })).toHaveCount(0)
+  await expect(reword.getByRole('button', { name: 'Prompts' })).toBeVisible()
+  await expect(reword.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+  await expect(reword.getByRole('button', { name: 'Reword', exact: true })).toBeVisible()
 
-  const expanded = await positioner.boundingBox()
-  if (!expanded) throw new Error('Missing expanded Reword positioner')
-  expect(expanded).toMatchObject({ x: initial.x, y: initial.y })
-  expect(expanded.y + expanded.height).toBeLessThanOrEqual(viewport.height)
+  await reword.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(reword).toHaveCount(0)
 })
 
 for (const direction of ['grows', 'shrinks'] as const) {
-  test(`keeps the rewritten passage in place and highlights it when the message ${direction}`, async ({ page }) => {
-    await page.clock.install()
+  test(`applies rewrite in-place, keeps it aligned when message ${direction}, and supports Undo`, async ({ page }) => {
     await page.setViewportSize({ width: 720, height: 650 })
     const grows = direction === 'grows'
     const size = grows ? 'longRewordPreview' : 'shortReword'
     const selection = grows ? 'Change this.' : 'Change this. '.repeat(32).trimEnd()
     const rewrittenLine = grows ? 'Rewritten paragraph with more detail.' : 'Rewritten.'
     await page.goto(`${fixture}&${size}&scrollReword`)
+    // Wait until initial scroll-to-bottom has settled and dismissed the loading overlay.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    await expect(page.locator('.transcript-loader-enter')).toHaveCount(0)
     const reword = await openReword(page, selection)
-    await reword.getByRole('button', { name: 'Reword', exact: true }).click()
-    const preview = reword.getByRole('region', { name: 'Rewrite preview' })
-    await expect(preview).toContainText(rewrittenLine)
     const highlight = page.locator('[data-slot="message-text-highlight"]')
     const before = await highlight.evaluateAll((lines) =>
       Math.min(...lines.map((line) => line.getBoundingClientRect().top))
     )
-    await reword.getByRole('button', { name: 'Replace selection' }).click()
+
+    await reword.getByRole('button', { name: 'Reword', exact: true }).click()
     await expect(reword).toHaveCount(0)
+
+    const undoBar = page.getByRole('dialog', { name: 'Reword result' })
+    await expect(undoBar).toBeVisible()
 
     const rewritten = page.locator('[data-slot="text-block"] strong')
     await expect(rewritten.first()).toHaveText(rewrittenLine)
@@ -125,63 +102,87 @@ for (const direction of ['grows', 'shrinks'] as const) {
       return range.getClientRects()[0].top
     })
     expect(Math.abs(firstLine - (before + 1))).toBeLessThan(3)
-    await page.clock.fastForward(5000)
     if (grows) expect(await highlight.count()).toBeGreaterThan(1)
     else await expect(highlight).toHaveCount(1)
-    await page.mouse.click(4, 4)
-    await expect(highlight).toHaveCount(0)
+
+    // Undo restores the original text in-place and reopens the Reword popover.
+    await undoBar.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Reword', exact: true })).toBeVisible()
+    await expect(rewritten.first()).toHaveText(selection)
   })
 }
 
-test('rewords selected text, remembers controls, and manages saved prompts', async ({ page }) => {
+test('reuses combined picker, auto-adjusts sliders on agent/model switch, and manages saved prompts', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto(fixture)
   let reword = await openReword(page)
   const prompt = reword.getByRole('textbox', { name: 'Prompt', exact: true })
   const earlier = reword.getByRole('slider', { name: 'Earlier messages' })
   const later = reword.getByRole('slider', { name: 'Later messages' })
-  const fullMessage = reword.getByRole('checkbox', { name: 'Include the full message' })
+  const pickerTrigger = reword.getByRole('button', {
+    name: 'Select reword agent and model',
+  })
   await expect(prompt).toBeFocused()
   const highlight = page.locator('[data-slot="message-text-highlight"]')
   await expect(highlight).toBeVisible()
-  await expect(earlier).toHaveAttribute('aria-valuetext', '0 tokens')
-  await expect(later).toHaveAttribute('aria-valuetext', '0 tokens')
-  await expect(fullMessage).not.toBeChecked()
-  await expect(reword.getByLabel('Reword model')).toContainText('First model')
-  await expect(reword.getByLabel('Reword effort')).toContainText('High')
 
-  await dragContextHandle(page, 'before')
-  await expect(later).toHaveAttribute('aria-valuetext', '0 tokens')
-  await dragContextHandle(page, 'after')
-  await expect(earlier).toHaveAttribute('aria-valuetext', '4k tokens')
-
-  await reword.getByLabel('Reword model').click()
-  await page.getByText('Second model', { exact: true }).click()
-  await reword.getByLabel('Reword effort').click()
-  await page.getByRole('option', { name: 'Low', exact: true }).click()
-
-  await earlier.press('End')
-  await earlier.press('ArrowLeft')
-  await expect(earlier).toHaveAttribute('aria-valuetext', '2k tokens')
-  await earlier.press('Home')
+  // Defaults to cache-safe Full / 0 with "Current agent (cached)".
   await expect(earlier).toHaveAttribute('aria-valuetext', 'Full')
-  await fullMessage.click()
-  await expect(fullMessage).toBeChecked()
+  await expect(later).toHaveAttribute('aria-valuetext', '0 tokens')
+  await expect(pickerTrigger).toHaveText('Current agent (cached)')
+
+  // Verify the 1k snap point via keyboard stepping from 0.
+  await later.press('ArrowRight')
+  await expect(later).toHaveAttribute('aria-valuetext', '1k tokens')
+  await later.press('ArrowRight')
+  await expect(later).toHaveAttribute('aria-valuetext', '2k tokens')
+  await later.press('Home')
+  await expect(later).toHaveAttribute('aria-valuetext', '0 tokens')
+
+  // Switching model away from session default snaps sliders to 1k / 1k.
+  let combined = await openCombinedPicker(reword, page)
+  await combined.getByText('Second model', { exact: true }).click()
+  await combined.getByRole('button', { name: 'Low', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(earlier).toHaveAttribute('aria-valuetext', '1k tokens')
+  await expect(later).toHaveAttribute('aria-valuetext', '1k tokens')
+  await expect(pickerTrigger).toHaveText('Current agent')
+
+  // Switching model back to session default restores Full / 0 and "(cached)".
+  combined = await openCombinedPicker(reword, page)
+  await combined.getByText('First model', { exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(earlier).toHaveAttribute('aria-valuetext', 'Full')
-  await expect(later).toHaveAttribute('aria-valuetext', '4k tokens')
+  await expect(later).toHaveAttribute('aria-valuetext', '0 tokens')
+  await expect(pickerTrigger).toContainText('Current agent (cached)')
+
+  // Switching to a separate agent snaps to 1k / 1k and is remembered per session.
+  combined = await openCombinedPicker(reword, page)
+  await combined.getByRole('tab', { name: 'All agents' }).click()
+  await combined.getByText('Copy Editor', { exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(pickerTrigger).toContainText('Copy Editor')
+  await expect(earlier).toHaveAttribute('aria-valuetext', '1k tokens')
+  await expect(later).toHaveAttribute('aria-valuetext', '1k tokens')
+
   await prompt.fill('Make it clearer.')
   await page.mouse.click(4, 4)
   await expect(reword).toBeVisible()
-  await reword.getByRole('button', { name: 'Close Reword' }).click()
+  await reword.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(reword).toHaveCount(0)
   await expect(highlight).toHaveCount(0)
 
+  // Reload and verify agent, effort, and slider values persisted per session.
   await page.reload()
   reword = await openReword(page)
-  await expect(earlier).toHaveAttribute('aria-valuetext', 'Full')
-  await expect(later).toHaveAttribute('aria-valuetext', '4k tokens')
-  await expect(fullMessage).toBeChecked()
-  await expect(reword.getByLabel('Reword model')).toContainText('Second model')
-  await expect(reword.getByLabel('Reword effort')).toContainText('Low')
+  await expect(reword.getByRole('button', { name: 'Select reword agent and model' }))
+    .toContainText('Copy Editor')
+  await expect(reword.getByRole('slider', { name: 'Earlier messages' }))
+    .toHaveAttribute('aria-valuetext', '1k tokens')
+  await expect(reword.getByRole('slider', { name: 'Later messages' }))
+    .toHaveAttribute('aria-valuetext', '1k tokens')
+
+  // Icon-only bookmark Prompts button in header manages recents & saved prompts.
   await reword.getByRole('button', { name: 'Prompts' }).click()
   const picker = page.getByRole('dialog', { name: 'Reword prompts' })
   await picker.getByRole('button', { name: 'Save prompt: Make it clearer.' }).click()
@@ -195,7 +196,8 @@ test('rewords selected text, remembers controls, and manages saved prompts', asy
   await expect(picker.getByText('No recent prompts')).toBeVisible()
   await picker.getByRole('tab', { name: 'Saved' }).click()
   await savedPrompt.click()
-  await expect(prompt).toHaveValue('Make it clearer.')
+  await expect(reword.getByRole('textbox', { name: 'Prompt', exact: true }))
+    .toHaveValue('Make it clearer.')
 
   await reword.getByRole('button', { name: 'Prompts' }).click()
   await picker.getByRole('tab', { name: 'Saved' }).click()
@@ -208,22 +210,64 @@ test('rewords selected text, remembers controls, and manages saved prompts', asy
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(picker.getByText('No saved prompts')).toBeVisible()
   await reword.getByRole('button', { name: 'Prompts' }).click()
-  await expect(prompt).toHaveValue('Make it clearer.')
 
+  // Submit applies in-place and sends the chosen agent + context.
   await reword.getByRole('button', { name: 'Reword', exact: true }).click()
-  await expect(reword.getByText('Rewritten.')).toBeVisible()
-  const submittedContext = await page.locator('body').getAttribute('data-reword-context')
-  expect(JSON.parse(submittedContext ?? 'null')).toEqual({
-    before: 'full',
-    after: 4096,
-    includeFullMessage: true,
-  })
-  await reword.getByRole('button', { name: 'Replace selection' }).click()
-  await expect(reword).toHaveCount(0)
-  await expect(highlight).toBeVisible()
+  const undoBar = page.getByRole('dialog', { name: 'Reword result' })
+  await expect(undoBar).toBeVisible()
+  expect(
+    JSON.parse(await page.locator('body').getAttribute('data-reword-context') ?? 'null'),
+  )
+    .toEqual({ before: 1024, after: 1024 })
+  expect(await page.locator('body').getAttribute('data-reword-agent'))
+    .toBe('reword-agent-2')
+
   const message = page.locator('[data-slot="text-block"]').filter({
     hasText: 'Keep this too.',
   })
   await expect(message).toHaveText('Keep this. Rewritten. Keep this too.')
   await expect(message.locator('strong')).toHaveText('Rewritten.')
+
+  await undoBar.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(undoBar).toHaveCount(0)
+  await expect(highlight).toHaveCount(0)
+})
+
+test('exposes Reword Selection in the context menu while editing a message', async ({ page }) => {
+  await page.goto(fixture)
+  const target = page.getByText('Change this.', { exact: true })
+  // Select the phrase before opening Edit so ProseMirror restores the exact selection.
+  await target.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const selection = document.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+  })
+  await target.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+
+  const editor = page.locator('[data-slot="text-block"] [contenteditable="true"]')
+  await expect(editor).toBeVisible()
+  await editor.locator('p').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Reword Selection', exact: true }).click()
+
+  const reword = page.getByRole('dialog', { name: 'Reword', exact: true })
+  const highlight = page.locator('[data-slot="message-text-highlight"]')
+  await expect(reword).toBeVisible()
+  await expect(highlight).toBeVisible()
+  await reword.getByRole('button', { name: 'Reword', exact: true }).click()
+
+  const undoBar = page.getByRole('dialog', { name: 'Reword result' })
+  await expect(undoBar).toBeVisible()
+  await expect(highlight).toBeVisible()
+  await expect(editor).toContainText('Keep this. Rewritten. Keep this too.')
+  expect(await page.locator('body').getAttribute('data-reword-draft'))
+    .toContain('Change this.')
+
+  // Undo restores the text in the editor draft and reopens the popover.
+  await undoBar.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(editor).toContainText('Keep this. Change this. Keep this too.')
+  await expect(page.getByRole('dialog', { name: 'Reword', exact: true })).toBeVisible()
+  await expect(highlight).toBeVisible()
 })

@@ -247,6 +247,7 @@ import type * as model_provider_usageMiddleware from "../model/provider/usageMid
 import type * as model_rateLimits from "../model/rateLimits.js";
 import type * as model_reminders from "../model/reminders.js";
 import type * as model_reword_generate from "../model/reword/generate.js";
+import type * as model_reword_prefix from "../model/reword/prefix.js";
 import type * as model_reword_reads from "../model/reword/reads.js";
 import type * as model_reword_surroundingContext from "../model/reword/surroundingContext.js";
 import type * as model_scheduledEvents from "../model/scheduledEvents.js";
@@ -850,6 +851,7 @@ declare const fullApi: ApiFromModules<{
   "model/rateLimits": typeof model_rateLimits;
   "model/reminders": typeof model_reminders;
   "model/reword/generate": typeof model_reword_generate;
+  "model/reword/prefix": typeof model_reword_prefix;
   "model/reword/reads": typeof model_reword_reads;
   "model/reword/surroundingContext": typeof model_reword_surroundingContext;
   "model/scheduledEvents": typeof model_scheduledEvents;

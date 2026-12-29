@@ -72,6 +72,7 @@ export type CreateAgentArgs<AgentId extends string = string> =
     reminderPrompts?: ReminderPrompt[]
     compactionPrompts?: Prompt[]
     impersonationPrompts?: Prompt[]
+    rewordPrompts?: Prompt[]
   }
 
 export type UpdateAgentArgs<AgentId extends string = string> =

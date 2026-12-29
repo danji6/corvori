@@ -102,6 +102,7 @@ export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
     reminderPrompts,
     compactionPrompts,
     impersonationPrompts,
+    rewordPrompts,
     categoryEdit,
     ...rest
   } = args
@@ -150,6 +151,7 @@ export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
     const [scope, items] of [
       ['compaction', compactionPrompts],
       ['impersonation', impersonationPrompts],
+      ['rewordOperation', rewordPrompts],
     ] as const
   ) {
     if (items?.length) {
