@@ -17,6 +17,7 @@ const VIEWPORT_PAD = 8
 const SUBMENU_OFFSET = 4
 
 type ContextMenuContextValue = {
+  open: boolean
   point: OpenContextMenuPoint | null
   menuRef: React.RefObject<HTMLDivElement | null>
   triggerRef: React.RefObject<HTMLDivElement | null>
@@ -275,7 +276,7 @@ function ContextMenuRoot({
 
   return (
     <ContextMenuContext.Provider
-      value={{ point, menuRef, triggerRef, triggerProps, show, close }}
+      value={{ open: shown, point, menuRef, triggerRef, triggerProps, show, close }}
     >
       {children}
     </ContextMenuContext.Provider>
@@ -291,12 +292,13 @@ function ContextMenuTrigger({
   className?: string
   onMouseDown?: React.MouseEventHandler<HTMLDivElement>
 }) {
-  const { triggerRef, triggerProps } = useContextMenu()
+  const { open, triggerRef, triggerProps } = useContextMenu()
 
   return (
     <div
       ref={triggerRef}
       data-context-menu-trigger
+      data-popup-open={open ? '' : undefined}
       className={className ? `contents ${className}` : 'contents'}
       {...triggerProps}
       onMouseDown={onMouseDown}

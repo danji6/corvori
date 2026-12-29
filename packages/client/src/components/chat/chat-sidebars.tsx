@@ -131,14 +131,21 @@ function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
   )
 }
 
+const WEB_LEFT_COLLAPSED_WIDTH = 23.5
+
 const LeftSidebar = memo(function LeftSidebar() {
   const newSession = useNewSession()
 
   return (
-    <ChatSidebar side='left'>
+    <ChatSidebar
+      side='left'
+      collapsedWidth={desktopPlatform ? undefined : WEB_LEFT_COLLAPSED_WIDTH}
+    >
       <Sidebar.Panel className='[--sidebar-floating-top:var(--bar-height,4.5rem)]'>
         <Sidebar.Collapsed>
-          <Sidebar.Header className={cn('items-center', !desktopPlatform && 'pt-3')}>
+          <Sidebar.Header
+            className={cn('items-center', !desktopPlatform && 'pt-19')}
+          >
             <QuickTooltip text='New Session' side='right'>
               <NewSessionButton collapsed onClick={newSession} />
             </QuickTooltip>
@@ -323,7 +330,7 @@ function NavigationToggle({
   side,
   expandable = true,
 }: NavigationToggleProps) {
-  const { toggle, close, isOpen, isMobile, hoverTriggerHandlers } = useSidebar()
+  const { toggle, close, isOpen, isDocked, isMobile, hoverTriggerHandlers } = useSidebar()
   const { open: openSearch, available: canSearch } = useChatSearch()
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -332,6 +339,12 @@ function NavigationToggle({
 
   const Container = desktopPlatform ? 'div' : Pill
   const navButtonClass = 'text-muted-foreground relative h-10 min-w-15'
+  const alignWebLeftRail = !desktopPlatform && !isMobile && side === 'left'
+  const horizontalClass = side === 'right'
+    ? 'right-2'
+    : alignWebLeftRail && !isDocked
+    ? 'left-[calc(0.5rem-var(--sidebar-collapsed-width,52px))]'
+    : 'left-2'
 
   return (
     <Container
@@ -340,8 +353,9 @@ function NavigationToggle({
       data-side={side}
       className={cn(
         'top-2 z-45',
-        isMobile ? 'fixed' : 'absolute w-max',
-        side === 'left' ? 'left-2' : 'right-2',
+        isMobile ? 'fixed' : 'absolute w-max', // dprint-ignore
+        alignWebLeftRail && 'transition-[left] duration-200 ease-in-out motion-reduce:transition-none',
+        horizontalClass,
       )}
     >
       <Tooltip.Provider delay={200}>

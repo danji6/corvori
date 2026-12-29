@@ -1,3 +1,4 @@
+import { ContextMenu } from '@/components/ui/context-menu'
 import { Sidebar } from '@/components/ui/sidebar'
 import { useState } from 'react'
 import '@/globals.css'
@@ -10,6 +11,7 @@ export function SidebarFixture() {
   const initialWidth = Number(params.get('initial') ?? '') || 520
   const [browserTab, setBrowserTab] = useState(params.get('tab') === 'browser')
   const [savedWidth, setSavedWidth] = useState<number | null>(null)
+  const [lastAction, setLastAction] = useState('')
 
   if (resizable) {
     return (
@@ -19,6 +21,7 @@ export function SidebarFixture() {
           className='flex min-w-0 flex-1 flex-col p-4'
         >
           <span data-testid='saved-width'>{savedWidth ?? ''}</span>
+          <span data-testid='last-action'>{lastAction}</span>
         </main>
         <Sidebar
           side={side}
@@ -58,7 +61,21 @@ export function SidebarFixture() {
                 </div>
               </Sidebar.Header>
               <Sidebar.Content>
-                <div>{browserTab ? 'Browser content' : 'Session content'}</div>
+                <ContextMenu>
+                  <ContextMenu.Trigger>
+                    <div data-testid='sidebar-context-target' className='p-4'>
+                      {browserTab ? 'Browser content' : 'Session content'}
+                    </div>
+                  </ContextMenu.Trigger>
+                  <ContextMenu.Content>
+                    <ContextMenu.Item onSelect={() => setLastAction('pin')}>
+                      Pin item
+                    </ContextMenu.Item>
+                    <ContextMenu.Item onSelect={() => setLastAction('duplicate')}>
+                      Duplicate item
+                    </ContextMenu.Item>
+                  </ContextMenu.Content>
+                </ContextMenu>
               </Sidebar.Content>
             </Sidebar.Expanded>
           </Sidebar.Panel>

@@ -47,8 +47,11 @@ test('reopens on successive right clicks and lets Shift bypass the menu', () => 
     )
   })
   const trigger = container.querySelector('span')!
+  const triggerWrapper = container.querySelector('[data-context-menu-trigger]')!
 
+  expect(triggerWrapper.hasAttribute('data-popup-open')).toBe(false)
   expect(openMenu(trigger)).toBe(true)
+  expect(triggerWrapper.hasAttribute('data-popup-open')).toBe(true)
   expect(openMenu(trigger)).toBe(true)
   expect(openMenu(trigger, 60)).toBe(true)
   expect(menu()?.querySelector('button')?.textContent).toBe('Copy')
@@ -56,6 +59,7 @@ test('reopens on successive right clicks and lets Shift bypass the menu', () => 
 
   expect(openMenu(trigger, 60, true)).toBe(false)
   expect(menu()).toBeNull()
+  expect(triggerWrapper.hasAttribute('data-popup-open')).toBe(false)
   expect(openPoints).toEqual([40, 40, 60])
 })
 

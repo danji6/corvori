@@ -66,6 +66,7 @@ test('standalone sidebar controls stay in the title bar and outside the sidebars
   await expectInTitlebar(notifications)
   const leftPanelBox = (await leftPanel.boundingBox())!
   const leftToggleBox = (await openSessions.boundingBox())!
+  expect(leftToggleBox.width).toBeCloseTo(leftToggleBox.height, 0)
   expect(leftToggleBox.x + leftToggleBox.width / 2).toBeCloseTo(
     leftPanelBox.x + leftPanelBox.width / 2,
     0,

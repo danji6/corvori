@@ -147,6 +147,29 @@ for (const side of ['left', 'right'] as const) {
       (await otherControls.boundingBox())!.height,
       0,
     )
+    if (side === 'left') {
+      const panelBox = (await panel.boundingBox())!
+      const controlsBox = (await controls.boundingBox())!
+      const toggleBox = (await toggle.boundingBox())!
+      const rightToggleBox = (
+        await page.getByRole('button', { name: 'Open session details' }).boundingBox()
+      )!
+      const collapsedHeader = panel.locator(
+        '[data-slot="sidebar-collapsed"] [data-slot="sidebar-header"] button',
+      ).first()
+      const headerButtonBox = (await collapsedHeader.boundingBox())!
+      expect(toggleBox.width).toBeCloseTo(rightToggleBox.width, 0)
+      expect(toggleBox.height).toBeCloseTo(rightToggleBox.height, 0)
+      expect(toggleBox.width).toBeGreaterThan(toggleBox.height)
+      expect(controlsBox.x).toBeCloseTo(8, 0)
+      expect(controlsBox.x + controlsBox.width / 2).toBeCloseTo(
+        panelBox.x + panelBox.width / 2,
+        0,
+      )
+      expect(headerButtonBox.y).toBeGreaterThan(
+        controlsBox.y + controlsBox.height,
+      )
+    }
     await toggle.click()
     await expect(panel).toHaveAttribute('data-collapsed', 'false')
     await expect.poll(async () => {
@@ -189,7 +212,7 @@ test('sidebars stay desktop when collapsed at tablet widths and auto-collapse to
 
   // At 820px collapsed sidebars keep desktop mode; opening one overlays instead of crushing main.
   await expect(leftPanel).toHaveAttribute('data-collapsed', 'true')
-  expect((await leftPanel.boundingBox())!.width).toBe(52)
+  expect((await leftPanel.boundingBox())!.width).toBe(94)
   const mainAt820 = (await main.boundingBox())!
   await openLeft.click()
   await expect(leftPanel).toHaveAttribute('data-collapsed', 'false')
@@ -301,6 +324,11 @@ test('floating and overlay browser sidebars become resizable when switching to t
   await toggle.click()
   await expect(panel).toHaveAttribute('data-overlay', '')
   await expect(handle).toBeVisible()
+  await expect(surface).toHaveCSS('opacity', '1')
+  await expect.poll(async () => {
+    const box = (await surface.boundingBox())!
+    return Math.round(box.x + box.width)
+  }).toBe(812)
   const mainAt820 = (await main.boundingBox())!.width
   const overlayHandle = (await handle.boundingBox())!
   const overlayX = overlayHandle.x + overlayHandle.width / 2
@@ -370,5 +398,45 @@ test('switching from a wider floating browser tab to Session latches until re-en
     320,
   )
   await page.mouse.click(200, 200)
+  await expect(panel).not.toHaveAttribute('data-floating', '')
+})
+
+test('right-clicking and hovering a context menu keeps the floating sidebar open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?fixture=sidebar&side=right&resizable=1&collapsed=1')
+
+  const panel = page.locator('[data-slot="sidebar-panel"]')
+  const toggle = page.getByRole('button', { name: 'Toggle session details' })
+  const target = page.getByTestId('sidebar-context-target')
+
+  await toggle.hover()
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  // Opening a portaled context menu and hovering over it must not dismiss the floating sidebar.
+  await target.click({ button: 'right' })
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  const pinItem = menu.getByRole('menuitem', { name: 'Pin item' })
+  await pinItem.hover()
+  await page.waitForTimeout(300)
+  await expect(panel).toHaveAttribute('data-floating', '')
+  await expect(menu).toBeVisible()
+
+  // Selecting an item runs the action and keeps the floating sidebar open while over it.
+  await pinItem.click()
+  await expect(menu).toHaveCount(0)
+  await expect(page.getByTestId('last-action')).toHaveText('pin')
+  await page.waitForTimeout(250)
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  // Escape dismisses only the context menu; leaving afterwards dismisses the floating sidebar.
+  await target.click({ button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Duplicate item' }).hover()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  await page.mouse.move(200, 200)
   await expect(panel).not.toHaveAttribute('data-floating', '')
 })

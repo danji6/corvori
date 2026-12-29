@@ -426,7 +426,8 @@ function SidebarPanelDesktop({
       )}
       className={cn(
         'group/sidebar sticky top-0 h-dvh shrink-0 self-start',
-        widthTransition.animating && 'transition-[width] duration-200 ease-in-out',
+        widthTransition.animating
+          && 'transition-[width] duration-200 ease-in-out motion-reduce:transition-none',
         isDocked ? 'w-(--sidebar-width)' : 'w-(--sidebar-collapsed-width)',
         floatingOrOverlay ? 'z-42' : 'z-31',
       )}
@@ -552,8 +553,10 @@ function SidebarExpanded({ children, className }: React.ComponentProps<'div'>) {
         'bg-m3-surface-container-low absolute z-10 flex flex-col overflow-clip',
         side === 'left' ? 'items-start' : 'items-end',
         !isExpanded && 'pointer-events-none',
-        docking && 'transition-[inset,border-radius,box-shadow] duration-200 ease-in-out',
-        animateFloatingWidth && 'transition-[width] duration-200 ease-in-out',
+        docking
+          && 'transition-[inset,border-radius,box-shadow] duration-200 ease-in-out motion-reduce:transition-none',
+        animateFloatingWidth
+          && 'transition-[width] duration-200 ease-in-out motion-reduce:transition-none',
         isFloatingSurface
           ? cn(
             'top-(--sidebar-floating-top,0.5rem) bottom-2 w-(--sidebar-width) rounded-2xl border shadow-xl',
@@ -572,7 +575,8 @@ function SidebarExpanded({ children, className }: React.ComponentProps<'div'>) {
         data-slot='sidebar-expanded'
         className={cn(
           'relative flex h-full w-(--sidebar-width) max-w-full shrink-0 flex-col overflow-clip',
-          docking && 'transition-[padding-top] duration-200 ease-in-out',
+          docking
+            && 'transition-[padding-top] duration-200 ease-in-out motion-reduce:transition-none',
           className,
         )}
       >
