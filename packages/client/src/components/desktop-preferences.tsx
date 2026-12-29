@@ -66,6 +66,18 @@ export function DesktopPreferences({
           checked={info.nativeDecorations}
           onCheckedChange={value => void change('nativeDecorations', value)}
         />
+        <SettingsList.Switch
+          label='Use custom titlebar buttons'
+          disabled={dirty || info.nativeDecorations}
+          description={actionError(errors.customTitlebarButtons)
+            ?? (dirty
+              ? 'Save or discard changes before changing titlebar buttons.'
+              : info.nativeDecorations
+              ? 'Turn off native window decorations to use custom titlebar buttons.'
+              : 'Draw window controls matching the app UI instead of system overlay buttons.')}
+          checked={info.customTitlebarButtons}
+          onCheckedChange={value => void change('customTitlebarButtons', value)}
+        />
         {networkSettings?.(
           info,
           enabled => void change('lanEnabled', enabled),

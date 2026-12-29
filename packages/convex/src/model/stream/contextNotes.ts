@@ -197,7 +197,7 @@ export async function contextNoteMatchesVersion(
   return !anchor || anchor.selectedVersion === extra.anchorVersion
 }
 
-/** Preserves selected-version notes on anchor deletion and removes other versions. */
+/** Preserves selected version notes on anchor deletion and removes other versions. */
 export async function releaseAnchoredContextNotes(
   ctx: MutationCtx,
   message: Doc<'messages'>,

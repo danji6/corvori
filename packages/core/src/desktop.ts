@@ -28,6 +28,7 @@ export type Preferences = {
   minimized: boolean
   lanEnabled: boolean
   nativeDecorations: boolean
+  customTitlebarButtons: boolean
 }
 
 export type DesktopInfo = Preferences & {
@@ -82,13 +83,32 @@ export type DesktopBridge = {
   respondPrompt(id: number, response: DesktopPromptResponse): Promise<void>
 }
 
+export type WindowControlsBridge = {
+  minimize(): Promise<void>
+  toggleMaximize(): Promise<void>
+  close(): Promise<void>
+  isMaximized(): Promise<boolean>
+  onMaximizedChange(listener: (maximized: boolean) => void): () => void
+}
+
 declare global {
   interface Window {
     corvori?: DesktopBridge
+    corvoriWindow?: WindowControlsBridge
   }
 }
 
 export type SavedPreferences = Partial<Preferences> & { pendingLan?: boolean }
+
+export type TitlebarMode = 'overlay' | 'custom' | 'native'
+
+export function titlebarMode(
+  prefs: Pick<Preferences, 'nativeDecorations' | 'customTitlebarButtons'>,
+): TitlebarMode {
+  if (prefs.nativeDecorations) return 'native'
+  if (prefs.customTitlebarButtons) return 'custom'
+  return 'overlay'
+}
 
 export function preferences(value: SavedPreferences): Preferences {
   return {
@@ -98,5 +118,6 @@ export function preferences(value: SavedPreferences): Preferences {
     // An interrupted sharing change must restart on loopback.
     lanEnabled: value.pendingLan === undefined && value.lanEnabled === true,
     nativeDecorations: value.nativeDecorations === true,
+    customTitlebarButtons: value.customTitlebarButtons === true,
   }
 }

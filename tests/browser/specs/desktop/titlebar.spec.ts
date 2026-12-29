@@ -177,3 +177,97 @@ test('standalone sidebar controls stay in the title bar and outside the sidebars
   await page.keyboard.press('Escape')
   await expect(openDetails).toBeVisible()
 })
+
+test('custom titlebar buttons align with header controls, invoke actions, and stay usable over dialogs', async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = []
+    let maximized = false
+    const listeners = new Set<(value: boolean) => void>()
+    const win = window as unknown as {
+      __windowCalls?: string[]
+      corvoriWindow?: {
+        minimize(): Promise<void>
+        toggleMaximize(): Promise<void>
+        close(): Promise<void>
+        isMaximized(): Promise<boolean>
+        onMaximizedChange(listener: (value: boolean) => void): () => void
+      }
+    }
+    win.__windowCalls = calls
+    win.corvoriWindow = {
+      async minimize() {
+        calls.push('minimize')
+      },
+      async toggleMaximize() {
+        calls.push('toggleMaximize')
+        maximized = !maximized
+        for (const listener of listeners) listener(maximized)
+      },
+      async close() {
+        calls.push('close')
+      },
+      async isMaximized() {
+        return maximized
+      },
+      onMaximizedChange(listener) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    }
+  })
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?fixture=empty-chat&withNavigation&id=other-session')
+
+  const controls = page.locator('[data-slot="window-controls"]')
+  const rightControls = page.locator('[data-slot="mobile-nav-toggle"][data-side="right"]')
+  const minimize = controls.getByRole('button', { name: 'Minimize' })
+  const maximize = controls.getByRole('button', { name: 'Maximize' })
+  const close = controls.getByRole('button', { name: 'Close' })
+
+  await expect(controls).toBeVisible()
+  await expectInTitlebar(minimize)
+  await expectInTitlebar(maximize)
+  await expectInTitlebar(close)
+
+  const controlsBox = (await controls.boundingBox())!
+  const rightControlsBox = (await rightControls.boundingBox())!
+  expect(rightControlsBox.x + rightControlsBox.width).toBeLessThanOrEqual(
+    controlsBox.x + 1,
+  )
+
+  const navButtonBox = (
+    await rightControls.getByRole('button', { name: /Notifications/ }).boundingBox()
+  )!
+  const minimizeBox = (await minimize.boundingBox())!
+  expect(minimizeBox.y + minimizeBox.height / 2).toBeCloseTo(
+    navButtonBox.y + navButtonBox.height / 2,
+    0,
+  )
+
+  await minimize.click()
+  await maximize.click()
+  const restore = controls.getByRole('button', { name: 'Restore' })
+  await expect(restore).toBeVisible()
+  await restore.click()
+  await expect(maximize).toBeVisible()
+  await close.click()
+
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __windowCalls?: string[] }).__windowCalls,
+    ),
+  ).toEqual(['minimize', 'toggleMaximize', 'toggleMaximize', 'close'])
+
+  // Window controls stay clickable above open modal dialogs without closing them.
+  await page.goto('/?fixture=script-menus&view=scripts')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await controls.locator('button[aria-label="Minimize"]').click()
+  await expect(dialog).toBeVisible()
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __windowCalls?: string[] }).__windowCalls,
+    ),
+  ).toEqual(['minimize'])
+})

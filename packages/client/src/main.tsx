@@ -1,4 +1,5 @@
 import { AppErrorFallback, ErrorBoundary } from '@/components/ui/error-boundary'
+import { WindowControls } from '@/components/window-controls'
 import { installFonts } from '@/fonts'
 import { installTitlebar } from '@/lib/desktop-titlebar'
 import { preventImplicitDrag } from '@/lib/implicit-drag'
@@ -16,6 +17,7 @@ document.addEventListener('dragstart', preventImplicitDrag, true)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <WindowControls />
     <ConvexClientProvider>
       <ErrorBoundary fallback={(props) => <AppErrorFallback {...props} />}>
         <App />

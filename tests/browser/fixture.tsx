@@ -1,5 +1,6 @@
 import { DesktopPromptHost } from '@/components/desktop-prompt-host'
 import { NavigationRouter } from '@/components/navigation-router'
+import { WindowControls } from '@/components/window-controls'
 import { AccountScope } from '@/hooks/account-scope'
 import { usePromptPreviews } from '@/hooks/chat/prompt-previews'
 import { installTitlebar } from '@/lib/desktop-titlebar'
@@ -331,6 +332,7 @@ installTitlebar()
 document.addEventListener('dragstart', preventImplicitDrag, true)
 createRoot(document.getElementById('root')!).render(
   <AccountScope userId={userId}>
+    <WindowControls />
     <NavigationRouter>{fixture}</NavigationRouter>
   </AccountScope>,
 )

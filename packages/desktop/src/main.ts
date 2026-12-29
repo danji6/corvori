@@ -1,5 +1,5 @@
 import { APP_NAME } from '@cv/core/const'
-import { type DesktopPromptRequest, type Preferences, preferences } from '@cv/core/desktop'
+import { type DesktopPromptRequest, type Preferences, preferences, titlebarMode } from '@cv/core/desktop'
 import { app, type BrowserWindow, clipboard, dialog, ipcMain, shell, type Tray } from 'electron'
 import { connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
 import type { LauncherState } from './launcher'
@@ -17,6 +17,7 @@ let tray: Tray | undefined
 let canHideToTray = false
 let control: BrowserWindow
 let view: BrowserWindow | undefined
+let pendingView: BrowserWindow | undefined
 let runner: ReturnType<typeof startRunner> | undefined
 let local: Ready | undefined
 let quitting = false
@@ -103,6 +104,7 @@ async function createLauncher() {
 
 async function start() {
   ipcMain.handle('desktop', handle)
+  ipcMain.handle('window-controls', handleWindowControls)
   control = await createLauncher()
   const trayHost = await trayHostAvailable()
   tray = installMenu({
@@ -288,8 +290,8 @@ function createWorkspace(
     return askWorkspace(request)
   }
 
-  const native = preferences(saved).nativeDecorations
-  const win = workspace(origin, askLink, bounds, key, native)
+  const mode = titlebarMode(preferences(saved))
+  const win = workspace(origin, askLink, bounds, key, mode)
   close(win)
   win.on('page-title-updated', event => {
     if (!key) event.preventDefault()
@@ -316,11 +318,14 @@ async function recreateWorkspace(focus: boolean) {
     maximized: previous.isMaximized(),
   }
   const next = createWorkspace(origin, bounds, key)
+  pendingView = next
   try {
     await next.loadURL(sameOriginUrl(previous.webContents.getURL(), origin))
   } catch (error) {
     next.destroy()
     throw error
+  } finally {
+    if (pendingView === next) pendingView = undefined
   }
   if (quitting || view !== previous) return next.destroy()
   view = next
@@ -446,10 +451,13 @@ async function preference(
   if (key === 'login') {
     setLogin(value)
   }
-  if (key === 'nativeDecorations') {
+  if (key === 'nativeDecorations' || key === 'customTitlebarButtons') {
     await transition(async () => {
-      save({ nativeDecorations: value })
-      await applyDecorations(sender === 'launcher')
+      const previous = titlebarMode(preferences(saved))
+      save({ [key]: value })
+      if (titlebarMode(preferences(saved)) !== previous) {
+        await applyDecorations(sender === 'launcher')
+      }
     })
     return
   }
@@ -474,6 +482,44 @@ async function prepareUpdate(target: PromptSurface) {
   if (!await allowStop('Restart', target) || quitting) return false
   await stop(true)
   return true
+}
+
+function handleWindowControls(
+  event: Electron.IpcMainInvokeEvent,
+  action: string,
+) {
+  const win = event.sender === view?.webContents
+    ? view
+    : event.sender === pendingView?.webContents
+    ? pendingView
+    : undefined
+  if (!win || win.isDestroyed()) throw new Error('Untrusted sender')
+  const frame = event.senderFrame
+  const origin = local ? loopback(local.port) : destination
+  const url = frame ? URL.parse(frame.url) : null
+  if (!frame || frame !== event.sender.mainFrame || !origin || url?.origin !== origin) {
+    throw new Error('Untrusted sender')
+  }
+  if (titlebarMode(preferences(saved)) !== 'custom') {
+    throw new Error('Custom titlebar buttons are disabled')
+  }
+  switch (action) {
+    case 'minimize':
+      win.minimize()
+      return
+    case 'toggleMaximize':
+      if (win.isFullScreen()) win.setFullScreen(false)
+      else if (win.isMaximized()) win.unmaximize()
+      else win.maximize()
+      return
+    case 'close':
+      win.close()
+      return
+    case 'isMaximized':
+      return win.isMaximized() || win.isFullScreen()
+    default:
+      throw new Error('Unknown window operation')
+  }
 }
 
 async function handle(

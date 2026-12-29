@@ -30,16 +30,21 @@ html[data-desktop] {
     max-height: calc(100dvh - var(--bar-height));
   }
 
-  &[data-desktop='darwin'] {
+  &[data-desktop='darwin']:not([data-window-controls='custom']) {
     --bar-left: env(titlebar-area-x, 88px);
     --bar-right: 0px;
+  }
+
+  &[data-window-controls='custom'] {
+    --bar-left: 0px;
+    --bar-right: 136px;
   }
 
   /* Sign-in, profile setup and error screens have no sidebars. */
   body:not(:has([data-slot='chat-area']))::before {
     content: '';
     position: fixed;
-    inset: 0 0 auto;
+    inset: 0 var(--bar-right) auto var(--bar-left);
     height: var(--bar-height);
     app-region: drag;
   }
@@ -70,8 +75,10 @@ html[data-desktop] {
     }
   }
 
-  &:not([data-desktop='darwin']) [data-slot='sidebar-panel'][data-side='right'],
-  &[data-desktop='darwin'] [data-slot='sidebar-panel'][data-side='left'] {
+  &:where(:not([data-desktop='darwin']), [data-window-controls='custom'])
+    [data-slot='sidebar-panel'][data-side='right'],
+  &[data-desktop='darwin']:not([data-window-controls='custom'])
+    [data-slot='sidebar-panel'][data-side='left'] {
     &[data-surface-mode='docked'] [data-slot='sidebar-expanded'] {
       padding-top: var(--bar-height);
     }

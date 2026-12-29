@@ -1,5 +1,6 @@
 import type { BrowserShortcut, DesktopBridge, DesktopPrompt } from '@cv/core/desktop'
 import { contextBridge, ipcRenderer } from 'electron'
+import { CUSTOM_TITLEBAR_ARG, exposeWindowControls } from './window-controls'
 
 const api: DesktopBridge = {
   browserView: bounds => ipcRenderer.invoke('desktop', 'browserView', bounds),
@@ -37,4 +38,7 @@ const api: DesktopBridge = {
   respondPrompt: (id, response) =>
     ipcRenderer.invoke('desktop', 'prompt:respond', id, response),
 }
-if (process.isMainFrame) contextBridge.exposeInMainWorld('corvori', api)
+if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld('corvori', api)
+  if (process.argv.includes(CUSTOM_TITLEBAR_ARG)) exposeWindowControls()
+}

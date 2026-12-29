@@ -1,4 +1,5 @@
 import { APP_NAME } from '@cv/core/const'
+import type { TitlebarMode } from '@cv/core/desktop'
 import { app, BrowserWindow, screen, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
@@ -6,6 +7,7 @@ import { openExternalLink } from './external-links'
 import { allowedRequest, allowedWorkspacePermission } from './policy'
 import type { PromptFn } from './prompts'
 import { configureTitlebar, windowOptions } from './titlebar'
+import { CUSTOM_TITLEBAR_ARG } from './window-controls'
 
 export type WindowVisibility = {
   visible: boolean
@@ -62,15 +64,23 @@ export function workspace(
   ask: PromptFn,
   bounds?: Electron.Rectangle,
   key?: string,
-  nativeDecorations = false,
+  mode: TitlebarMode = 'overlay',
 ) {
   const partition = key
     ? 'persist:local'
     : 'persist:remote-' + createHash('sha256').update(origin).digest('hex')
+  const preload = key
+    ? join(app.getAppPath(), 'preload.cjs')
+    : mode === 'custom'
+    ? join(app.getAppPath(), 'window-controls-preload.cjs')
+    : undefined
+  const additionalArguments = key && mode === 'custom'
+    ? [CUSTOM_TITLEBAR_ARG]
+    : undefined
 
   const win = new BrowserWindow({
     ...windowBounds(bounds),
-    ...windowOptions(nativeDecorations),
+    ...windowOptions(mode),
     minWidth: 620,
     minHeight: 470,
     show: false,
@@ -80,11 +90,12 @@ export function workspace(
       contextIsolation: true,
       nodeIntegration: false,
       partition,
-      preload: key ? join(app.getAppPath(), 'preload.cjs') : undefined,
+      preload,
+      additionalArguments,
     },
   })
 
-  configureTitlebar(win, nativeDecorations)
+  configureTitlebar(win, mode)
 
   const contents = win.webContents
   const session = contents.session

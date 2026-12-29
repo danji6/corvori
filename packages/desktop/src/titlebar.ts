@@ -1,5 +1,5 @@
 import { APP_NAME } from '@cv/core/const'
-import { TITLEBAR_HEIGHT } from '@cv/core/desktop'
+import { TITLEBAR_HEIGHT, type TitlebarMode } from '@cv/core/desktop'
 import { colord } from 'colord'
 import { app, type BrowserWindow, type BrowserWindowConstructorOptions, nativeTheme } from 'electron'
 import { join } from 'node:path'
@@ -44,10 +44,17 @@ export function launcherOptions(
 }
 
 export function windowOptions(
-  nativeDecorations = false,
+  mode: TitlebarMode = 'overlay',
 ): BrowserWindowConstructorOptions {
   const base = baseWindowOptions()
-  if (nativeDecorations) return base
+  if (mode === 'native') return base
+  if (mode === 'custom') {
+    return {
+      ...base,
+      titleBarStyle: 'hidden',
+      titleBarOverlay: false,
+    }
+  }
   return {
     ...base,
     titleBarStyle: 'hidden',
@@ -62,19 +69,31 @@ export function configureLauncherWindow(win: BrowserWindow) {
   })
 }
 
+function notifyMaximized(win: BrowserWindow) {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return
+  win.webContents.send('window-maximized', win.isMaximized() || win.isFullScreen())
+}
+
 export function configureTitlebar(
   win: BrowserWindow,
-  nativeDecorations = false,
+  mode: TitlebarMode = 'overlay',
 ) {
   const contents = win.webContents
   contents.on('did-change-theme-color', (_, color) => {
     if (!color) return
     win.setBackgroundColor(color)
-    if (!nativeDecorations && process.platform !== 'darwin') {
+    if (mode === 'overlay' && process.platform !== 'darwin') {
       win.setTitleBarOverlay(overlay(colord(color).isDark()))
     }
   })
-  if (nativeDecorations) return
+  if (mode === 'native') return
+  if (mode === 'custom') {
+    if (process.platform === 'darwin') win.setWindowButtonVisibility(false)
+    win.on('maximize', () => notifyMaximized(win))
+    win.on('unmaximize', () => notifyMaximized(win))
+    win.on('enter-full-screen', () => notifyMaximized(win))
+    win.on('leave-full-screen', () => notifyMaximized(win))
+  }
   // Advertise the layout to both local and remote clients without a remote bridge.
   contents.setUserAgent(
     contents.getUserAgent() + ` ${APP_NAME}Desktop/` + process.platform,

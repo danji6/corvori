@@ -28,7 +28,12 @@ async function run(command: string[]) {
 async function build() {
   await mkdir(application, { recursive: true })
   const result = await Bun.build({
-    entrypoints: ['bootstrap.ts', 'launcher.ts', 'preload.ts']
+    entrypoints: [
+      'bootstrap.ts',
+      'launcher.ts',
+      'preload.ts',
+      'window-controls-preload.ts',
+    ]
       .map(name => join(source, name)),
     target: 'node',
     format: 'cjs',

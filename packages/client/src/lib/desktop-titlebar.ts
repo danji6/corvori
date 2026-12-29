@@ -9,6 +9,10 @@ export const desktopPlatform = typeof navigator === 'undefined'
   ? undefined
   : desktopPattern.exec(navigator.userAgent)?.[1]
 
+export const hasCustomWindowControls = typeof window !== 'undefined'
+  && !!desktopPlatform
+  && !!window.corvoriWindow
+
 type WindowControlsOverlay = EventTarget & {
   getTitlebarAreaRect(): DOMRect
 }
@@ -33,6 +37,7 @@ export function installTitlebar() {
   if (!desktopPlatform && !isDesktop) return
   const root = document.documentElement
   if (desktopPlatform) root.dataset.desktop = desktopPlatform
+  if (hasCustomWindowControls) root.dataset.windowControls = 'custom'
 
   root.style.setProperty('--bar-min-height', `${TITLEBAR_HEIGHT}px`)
 
