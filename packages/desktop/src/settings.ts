@@ -8,12 +8,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { readEnvFile } from '~/scripts/runner/env-file'
+import type { SavedViews } from './last-view'
 import type { Ready } from './runner'
 
 type Saved = SavedPreferences & {
   mode?: 'local' | 'remote'
   remote?: string
   bounds?: Electron.Rectangle
+  lastViews?: SavedViews
 }
 
 export const profile = profilePaths()

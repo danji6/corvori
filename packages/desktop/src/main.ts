@@ -2,6 +2,7 @@ import { APP_NAME } from '@cv/core/const'
 import { type DesktopPromptRequest, type Preferences, preferences, titlebarMode } from '@cv/core/desktop'
 import { app, type BrowserWindow, clipboard, dialog, ipcMain, shell, type Tray } from 'electron'
 import { connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
+import { createLastViewTracker, restoredViewUrl } from './last-view'
 import type { LauncherState } from './launcher'
 import { launcherWindow, page, trustedSender } from './launcher-window'
 import { installMenu, trayHostAvailable } from './menu'
@@ -86,6 +87,7 @@ function close(win: BrowserWindow) {
       return
     }
     if (!preferences(saved).tray) return void quit()
+    if (win === view) flushLastView(win)
     if (win === control && stage) background = true
     if (canHideToTray) win.hide()
     else win.minimize()
@@ -153,6 +155,22 @@ async function fallbackPrompt(request: DesktopPromptRequest) {
 
 const prompts = createPromptManager(fallbackPrompt, url => clipboard.writeText(url))
 
+const lastViews = createLastViewTracker({
+  getSavedViews: () => saved.lastViews,
+  persist: views => save({ lastViews: views }),
+  isCurrent: win => win === view,
+})
+
+function flushLastView(win: BrowserWindow) {
+  const update = lastViews.flush(win)
+  if (!update.changed) return
+  try {
+    save({ lastViews: update.lastViews })
+  } catch {
+    // A disconnected profile drive must not block hiding the window.
+  }
+}
+
 type PromptSurface = 'launcher' | 'workspace'
 
 function canPrompt(win: BrowserWindow | undefined): win is BrowserWindow {
@@ -201,15 +219,22 @@ async function confirmSwitchServer() {
 }
 
 function discardView() {
-  if (view && !view.isDestroyed()) {
+  const current = view
+  view = undefined
+  if (!current) return
+  const viewUpdate = lastViews.detach(current)
+  const destroyed = current.isDestroyed()
+  if (!destroyed || viewUpdate.changed) {
     try {
-      save({ bounds: view.getNormalBounds() })
+      save({
+        ...(!destroyed && { bounds: current.getNormalBounds() }),
+        ...(viewUpdate.changed && { lastViews: viewUpdate.lastViews }),
+      })
     } catch {
       // A disconnected profile drive must not prevent service shutdown.
     }
-    view.destroy()
   }
-  view = undefined
+  if (!destroyed) current.destroy()
 }
 
 async function stop(snapshot = false) {
@@ -292,6 +317,7 @@ function createWorkspace(
 
   const mode = titlebarMode(preferences(saved))
   const win = workspace(origin, askLink, bounds, key, mode)
+  lastViews.track(win, origin, Boolean(key))
   close(win)
   win.on('page-title-updated', event => {
     if (!key) event.preventDefault()
@@ -322,14 +348,23 @@ async function recreateWorkspace(focus: boolean) {
   try {
     await next.loadURL(sameOriginUrl(previous.webContents.getURL(), origin))
   } catch (error) {
+    lastViews.cancel(next)
     next.destroy()
     throw error
   } finally {
     if (pendingView === next) pendingView = undefined
   }
-  if (quitting || view !== previous) return next.destroy()
+  if (quitting || view !== previous) {
+    lastViews.cancel(next)
+    return next.destroy()
+  }
+  lastViews.cancel(previous)
   view = next
-  save({ bounds })
+  const viewUpdate = lastViews.flush(next)
+  save({
+    bounds,
+    ...(viewUpdate.changed && { lastViews: viewUpdate.lastViews }),
+  })
   restoreWindow(next, state, focus)
   if (!previous.isDestroyed()) previous.destroy()
 }
@@ -345,7 +380,7 @@ async function display(origin: string, key?: string) {
   const win = createWorkspace(origin, saved.bounds, key)
   view = win
   try {
-    await win.loadURL(origin)
+    await win.loadURL(restoredViewUrl(origin, saved.lastViews, Boolean(key)))
     if (view !== win || quitting) return
     stage = ''
     control.hide()
