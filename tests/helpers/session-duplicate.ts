@@ -1,4 +1,5 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
+import { messagePosition } from '@cv/core/message-position'
 
 export type Row = Record<string, unknown> & { _id: string }
 
@@ -22,8 +23,10 @@ export function makeCtx() {
     sessionProfiles: [],
     displayProfiles: [],
     plans: [],
+    planPresentations: [],
     sessionState: [],
     messages: [],
+    messageQuoteLinks: [],
     messageContents: [],
     streamDeltas: [],
     attachments: [],
@@ -45,6 +48,8 @@ export function makeCtx() {
       delete: async (id: string) => void deletedBlobs.push(id),
     },
     db: {
+      normalizeId: (table: string, id: string) =>
+        tables[table]?.some((row) => row._id === id) ? id : null,
       get: async (id: string) => all().find((row) => row._id === id) ?? null,
       insert: async (table: string, doc: Row) => {
         const _id = `${table}_${nextId++}`
@@ -69,22 +74,30 @@ export function makeCtx() {
           filter: null,
         }
         return Object.assign(fullTable, {
-          withIndex: (_index: string, build?: (q: unknown) => unknown) => {
-            const captured: Record<string, unknown> = {}
-            const eqQuery = {
+          withIndex: (index: string, build?: (q: unknown) => unknown) => {
+            const predicates: Array<(row: Row) => boolean> = []
+            const indexQuery = {
               eq: (field: string, value: unknown) => {
-                captured[field] = value
-                return eqQuery
+                predicates.push((row) =>
+                  // `undefined` eq matches absent fields, like real indexes
+                  value === undefined
+                    ? row[field] === undefined
+                    : row[field] === value
+                )
+                return indexQuery
+              },
+              lte: (field: string, value: unknown) => {
+                predicates.push((row) => {
+                  const candidate = row[field]
+                  if (candidate === undefined || value === undefined) return false
+                  return (candidate as string | number) <= (value as string | number)
+                })
+                return indexQuery
               },
             }
-            build?.(eqQuery)
+            build?.(indexQuery)
             const indexed = tables[table].filter((row) =>
-              Object.entries(captured).every(([key, value]) =>
-                // `undefined` eq matches absent fields, like real indexes
-                value === undefined
-                  ? row[key] === undefined
-                  : row[key] === value
-              )
+              predicates.every((match) => match(row))
             )
 
             const applyFilter = (fn: (q: unknown) => boolean) =>
@@ -95,12 +108,21 @@ export function makeCtx() {
                   neq: (a: unknown, b: unknown) => a !== b,
                 })
               )
-            const sortBySegment = (rows: Row[], direction: string) =>
-              [...rows].sort((a, b) =>
+            const sortRows = (rows: Row[], direction: string) => {
+              if (index === 'by_sessionId_position') {
+                return [...rows].sort((a, b) => {
+                  const left = String(a.position ?? '')
+                  const right = String(b.position ?? '')
+                  const cmp = left < right ? -1 : left > right ? 1 : 0
+                  return direction === 'desc' ? -cmp : cmp
+                })
+              }
+              return [...rows].sort((a, b) =>
                 direction === 'desc'
                   ? (b.segmentIndex as number) - (a.segmentIndex as number)
                   : (a.segmentIndex as number) - (b.segmentIndex as number)
               )
+            }
 
             let rows = indexed
             let direction = 'asc'
@@ -113,10 +135,10 @@ export function makeCtx() {
                 direction = dir
                 return builder
               },
-              collect: async () => sortBySegment(rows, direction),
+              collect: async () => sortRows(rows, direction),
               take: async (count: number) => rows.slice(0, count),
               unique: async () => rows[0] ?? null,
-              first: async () => sortBySegment(rows, direction)[0] ?? null,
+              first: async () => sortRows(rows, direction)[0] ?? null,
             }
             return builder
           },
@@ -170,12 +192,20 @@ export function seedMessage(
   parts: unknown[],
 ) {
   const messageId = `msg_${++messageSeed}`
+  const creationTime = typeof overrides._creationTime === 'number'
+    ? overrides._creationTime
+    : messageSeed
+  const position = typeof overrides.position === 'string'
+    ? overrides.position
+    : messagePosition({ _id: messageId, _creationTime: creationTime })
   tables.messages.push({
     sender: { type: 'user', id: OWNER },
     role: 'user',
     status: 'done',
     selectedVersion: 1,
     versionCount: 1,
+    _creationTime: creationTime,
+    position,
     ...overrides,
     _id: messageId,
   })

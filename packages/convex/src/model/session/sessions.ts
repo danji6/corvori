@@ -9,7 +9,7 @@ import { resolveSessionModel } from './models'
 import { requireOwnedAgent } from './sessionAccess'
 import { setApprovalMode as setStateApprovalMode } from './state'
 
-export { duplicate } from './sessionDuplicate'
+export { branch, copySession, duplicate } from './sessionDuplicate'
 export { list } from './sessionQueries'
 export { get } from './sessionQueries'
 export { getSidebarItem } from './sessionQueries'

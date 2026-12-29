@@ -4,7 +4,7 @@ import { v } from 'convex/values'
 
 import { action, internalAction } from '../_generated/server'
 import { sessionArchiveValidator } from '../validators/sessionArchives'
-import { createSessionArgsValidator } from '../validators/sessions'
+import { branchSessionArgsValidator, createSessionArgsValidator } from '../validators/sessions'
 
 export const clearBrowser = action({
   args: { sessionId: v.id('sessions') },
@@ -50,6 +50,12 @@ export const duplicate = action({
   },
   handler: async (ctx, args) =>
     (await import('../model/session/fileActions')).duplicateSession(ctx, args),
+})
+
+export const branch = action({
+  args: branchSessionArgsValidator.fields,
+  handler: async (ctx, args) =>
+    (await import('../model/session/fileActions')).branchSession(ctx, args),
 })
 
 export const regenerateTitle = action({

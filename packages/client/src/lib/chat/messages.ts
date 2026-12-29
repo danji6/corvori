@@ -366,6 +366,24 @@ export function canMutateMessage(
   return record?.sender.type !== 'user' || record.sender.id === profile._id
 }
 
+/** Whether the current user may branch this session. */
+export function canBranchSession(
+  session: Doc<'sessions'> | null,
+  profile: Doc<'users'> | null,
+): boolean {
+  if (!session || !profile || session.parent) return false
+  return session.ownerId === profile._id
+}
+
+/** Whether this message can serve as a branch point. */
+export function canBranchMessage(
+  message: UIMessage,
+  session: Doc<'sessions'> | null,
+  profile: Doc<'users'> | null,
+): boolean {
+  return canBranchSession(session, profile) && !isPendingMessage(message)
+}
+
 /** Pending messages cannot participate in an edit or deletion. */
 export function isPendingMessage(message: UIMessage): boolean {
   return (

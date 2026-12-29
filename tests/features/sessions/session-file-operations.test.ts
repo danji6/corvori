@@ -1,10 +1,6 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  beginDuplicate,
-  claim,
-  finish,
-  sweep,
-} from '@cv/convex/model/session/sessionFiles'
+import { beginDuplicate, claim, finish, sweep } from '@cv/convex/model/session/sessionFiles'
+import { messagePosition } from '@cv/core/message-position'
 import { expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -91,4 +87,75 @@ test('busy child work blocks duplication and failed deletion remains retryable',
   expect((await claim(f.ctx, id, false))?.attempt).toBe(2)
   expect(await finish(f.ctx, id, 2, true)).toBe(true)
   expect(await f.db.get(id)).toBeNull()
+})
+
+test('branching via beginDuplicate copies up to the cutoff and reveals the branch after files settle', async () => {
+  const f = fixture()
+  const firstId = 'msg_1' as Id<'messages'>
+  const secondId = 'msg_2' as Id<'messages'>
+  f.rows('messages').push(
+    {
+      _id: firstId,
+      sessionId: rootId,
+      sender: { type: 'user', id: 'owner' },
+      role: 'user',
+      status: 'done',
+      selectedVersion: 1,
+      versionCount: 1,
+      _creationTime: 1,
+      position: messagePosition({ _id: firstId, _creationTime: 1 }),
+    },
+    {
+      _id: secondId,
+      sessionId: rootId,
+      sender: { type: 'user', id: 'owner' },
+      role: 'user',
+      status: 'done',
+      selectedVersion: 1,
+      versionCount: 1,
+      _creationTime: 2,
+      position: messagePosition({ _id: secondId, _creationTime: 2 }),
+    },
+  )
+  f.rows('messageContents').push(
+    {
+      _id: 'mc_1',
+      messageId: firstId,
+      sessionId: rootId,
+      version: 1,
+      segmentIndex: 0,
+      parts: [{ type: 'text', text: 'kept' }],
+    },
+    {
+      _id: 'mc_2',
+      messageId: secondId,
+      sessionId: rootId,
+      version: 1,
+      segmentIndex: 0,
+      parts: [{ type: 'text', text: 'excluded' }],
+    },
+  )
+
+  const token = `${Date.now() + 60_000}:branch`
+  const prepared = await beginDuplicate(f.ctx, {
+    sessionId: rootId,
+    upToMessageId: firstId,
+    mode: 'branch',
+    subject: 'owner',
+    token,
+  })
+  const { operationId, sessionId } = prepared!
+  expect((await f.db.get(sessionId))?.title).toBe('Original (branch)')
+  expect((await f.db.get(sessionId))?.branchedFrom).toEqual({
+    sessionId: rootId,
+    messageId: firstId,
+  })
+  expect(
+    f.rows('messages').filter((row) => row.sessionId === sessionId),
+  ).toHaveLength(1)
+
+  expect((await claim(f.ctx, operationId!, true))?.attempt).toBe(1)
+  expect(await finish(f.ctx, operationId!, 1, true)).toBe(true)
+  expect((await f.db.get(sessionId))?.sessionFilesPending).toBeUndefined()
+  expect((await f.db.get(rootId))?.contextLock).toBeUndefined()
 })

@@ -4,11 +4,12 @@ import { transitionActive } from '@cv/core/workspace/transition'
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
+import type { BeginSessionCopyArgs } from '../../validators/sessions'
 import { sweep as sweepAttachmentTransfers } from '../attachments/transfers'
 import { findUserBySubject } from '../users'
 import { getMembership } from './memberships'
 import { indexSession } from './searchIndex'
-import { duplicate } from './sessionDuplicate'
+import { branch, duplicate } from './sessionDuplicate'
 import { remove } from './sessionTeardown'
 
 type Operation = Doc<'sessionFileOperations'>
@@ -20,8 +21,9 @@ export async function reserveTaskDirectory(
   let name = ''
   for (let index = 0; index < 4; index++) {
     name = attachmentNameSuffix()
-    if (!(await directoryReserved(ctx, rootId, name)))
+    if (!(await directoryReserved(ctx, rootId, name))) {
       return reserve(ctx, rootId, name)
+    }
   }
 
   let suffix = 2
@@ -105,9 +107,9 @@ export async function claim(
 ) {
   const row = await ctx.db.get(id)
   if (
-    !row ||
-    (row.nextAttemptAt > Date.now() &&
-      (!immediate || row.attempt !== undefined))
+    !row
+    || (row.nextAttemptAt > Date.now()
+      && (!immediate || row.attempt !== undefined))
   ) {
     return null
   }
@@ -131,8 +133,9 @@ export async function finish(
   const row = await ctx.db.get(id)
   if (!row || row.attempt !== attempt) return false
   if (row.kind === 'delete' && !success) return false
-  const committed =
-    row.kind === 'duplicate' ? success && transitionActive(row.token) : success
+  const committed = row.kind === 'duplicate'
+    ? success && transitionActive(row.token)
+    : success
   return settle(ctx, row, committed)
 }
 
@@ -155,18 +158,32 @@ export async function sweep(ctx: MutationCtx) {
 
 export async function beginDuplicate(
   ctx: MutationCtx,
-  args: {
-    sessionId: Id<'sessions'>
-    title?: string
-    subject: string
-    token: string
-  },
+  args: BeginSessionCopyArgs,
 ) {
   const owner = await findUserBySubject(ctx, args.subject)
   if (!owner) return null
+  const authCtx = {
+    ...ctx,
+    userId: owner._id,
+    role: owner.role,
+    subject: owner.subject,
+  }
+  const files = { token: args.token }
+  if (args.mode === 'branch' || args.upToMessageId) {
+    if (!args.upToMessageId) return null
+    return branch(
+      authCtx,
+      {
+        sessionId: args.sessionId,
+        upToMessageId: args.upToMessageId,
+        title: args.title,
+      },
+      files,
+    )
+  }
   return duplicate(
-    { ...ctx, userId: owner._id, role: owner.role, subject: owner.subject },
-    args,
-    { token: args.token },
+    authCtx,
+    { sessionId: args.sessionId, title: args.title },
+    files,
   )
 }

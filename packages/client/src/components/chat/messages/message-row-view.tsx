@@ -5,6 +5,7 @@ import { useAuthorProfile } from '@/hooks/chat/author-profile'
 import { type TranscriptEnvironment, useTranscriptEnvironment } from '@/hooks/chat/transcript-environment'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
 import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
+import { canBranchMessage } from '@/lib/chat/messages'
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
@@ -243,6 +244,7 @@ function RowShellBody({
   }
 
   const canMutate = canMutateMessage(message, messageMeta, session, profile)
+  const canBranch = canBranchMessage(message, session, profile)
   const canEdit = useMemo(
     () => canMutate && isEditableMessage(message),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,8 +258,8 @@ function RowShellBody({
   )
 
   const messageCtx = useMemo(
-    () => ({ id: message.id, canEdit, canMutate, content }),
-    [message.id, canEdit, canMutate, content],
+    () => ({ id: message.id, canEdit, canMutate, canBranch, content }),
+    [message.id, canEdit, canMutate, canBranch, content],
   )
 
   const { look, code } = appearance

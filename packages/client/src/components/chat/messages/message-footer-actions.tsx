@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import type { UIMessage } from 'ai'
 import { useSyncExternalStore } from 'react'
 
+import { useConfirmBranch } from './branch-confirmation'
 import { useMessage } from './message-context'
 
 const ACTION_BUTTON_CLASS =
@@ -47,6 +48,29 @@ function copyableFooterText(
   return parts.join('\n\n')
 }
 
+/** Resolves the last visible message in a sender group for branch cutoffs. */
+function branchTargetMessageId(
+  message: UIMessage,
+  senderGroupId: string | undefined,
+  rows: readonly MessageRow[],
+) {
+  if (!senderGroupId) return message.id
+
+  let targetId = message.id
+  for (const row of rows) {
+    if (
+      row.kind === 'hidden'
+      || row.kind === 'note-group'
+      || row.kind === 'footer'
+    ) continue
+    if (row.senderGroupId !== senderGroupId && row.messageId !== senderGroupId) {
+      continue
+    }
+    targetId = row.messageId
+  }
+  return targetId
+}
+
 /** Renders icon-only quick actions in a message footer. */
 export function MessageFooterActions({
   message,
@@ -57,6 +81,7 @@ export function MessageFooterActions({
   const store = useMessageStore()
   const rows = useSyncExternalStore(store.subscribe, store.getRows)
   const retryMessage = useRetryMessage()
+  const confirmBranch = useConfirmBranch()
 
   const copyText = copyableFooterText(
     message,
@@ -66,6 +91,8 @@ export function MessageFooterActions({
     messageCtx?.content,
   )
   const canRetry = Boolean(messageCtx?.canMutate && message.role === 'assistant')
+  const canBranch = Boolean(messageCtx?.canBranch)
+  const branchMessageId = branchTargetMessageId(message, senderGroupId, rows)
 
   return (
     <div
@@ -91,14 +118,16 @@ export function MessageFooterActions({
           <ArrowReloadHorizontalIcon />
         </TooltipButton>
       )}
-      <TooltipButton
-        variant='stealth'
-        tooltip='Branch session'
-        className={ACTION_BUTTON_CLASS}
-        onClick={() => {}}
-      >
-        <GitBranchIcon />
-      </TooltipButton>
+      {canBranch && (
+        <TooltipButton
+          variant='stealth'
+          tooltip='Branch session'
+          className={ACTION_BUTTON_CLASS}
+          onClick={() => confirmBranch?.(branchMessageId)}
+        >
+          <GitBranchIcon />
+        </TooltipButton>
+      )}
     </div>
   )
 }

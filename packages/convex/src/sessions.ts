@@ -220,12 +220,7 @@ export const _patchSessionLog = internalMutation({
 })
 
 export const _beginDuplicate = internalMutation({
-  args: {
-    sessionId: v.id('sessions'),
-    title: v.optional(v.string()),
-    subject: v.string(),
-    token: v.string(),
-  },
+  args: V.beginSessionCopyArgsValidator.fields,
   handler: SessionFiles.beginDuplicate,
 })
 

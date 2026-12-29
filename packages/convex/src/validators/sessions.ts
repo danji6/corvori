@@ -43,6 +43,14 @@ export const sessionParentValidator = v.object({
   agentId: v.id('agents'), // parent agent, for the back-link label
 })
 
+/** Records the source session and cutoff message a session branched from. */
+export const sessionBranchSourceValidator = v.object({
+  sessionId: v.id('sessions'),
+  messageId: v.id('messages'),
+})
+
+export type SessionBranchSource = Infer<typeof sessionBranchSourceValidator>
+
 export const capabilityCacheFields = {
   effectiveTools: v.optional(toolManifestValidator),
   capabilitySource: v.optional(v.string()),
@@ -86,6 +94,25 @@ export const importSessionArgsValidator = v.object({
 
 export type ImportSessionArgs = Infer<typeof importSessionArgsValidator>
 
+export const branchSessionArgsValidator = v.object({
+  sessionId: v.id('sessions'),
+  upToMessageId: v.id('messages'),
+  title: v.optional(v.string()),
+})
+
+export type BranchSessionArgs = Infer<typeof branchSessionArgsValidator>
+
+export const beginSessionCopyArgsValidator = v.object({
+  sessionId: v.id('sessions'),
+  upToMessageId: v.optional(v.id('messages')),
+  title: v.optional(v.string()),
+  mode: v.optional(v.union(v.literal('duplicate'), v.literal('branch'))),
+  subject: v.string(),
+  token: v.string(),
+})
+
+export type BeginSessionCopyArgs = Infer<typeof beginSessionCopyArgsValidator>
+
 /** A conversation and its settings. */
 export const sessionSchema = v.object({
   scheduledTaskId: v.optional(v.id('scheduledTasks')),
@@ -104,6 +131,7 @@ export const sessionSchema = v.object({
   sessionFilesPending: v.optional(v.boolean()),
   taskDirectory: v.optional(v.string()),
   parent: v.optional(sessionParentValidator),
+  branchedFrom: v.optional(sessionBranchSourceValidator),
   lastShellJobNumber: v.optional(v.number()),
   lastExecResultNumber: v.optional(v.number()),
   lastMessageAt: v.optional(v.number()),

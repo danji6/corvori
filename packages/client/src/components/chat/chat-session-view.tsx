@@ -33,6 +33,7 @@ import type { ComposerHandle } from './composer/chat-composer'
 import { ChatComposer } from './composer/chat-composer'
 import { ComposerReply } from './composer/composer-reply'
 import { ComposerToolbar } from './composer/composer-toolbar'
+import { BranchConfirmationProvider } from './messages/branch-confirmation'
 import { DeleteConfirmationProvider } from './messages/context-menu/delete-confirmations'
 import { useMessageEdit } from './messages/editor'
 import { MessageHighlightProvider } from './messages/message-highlight-context'
@@ -423,30 +424,37 @@ export function ChatSessionView({
             onScrollbarNavigate={clearComposerReveal}
             bottomInset={keyboardInset}
             mainContent={(bottomPadding, dockHeight) => (
-              <DeleteConfirmationProvider
+              <BranchConfirmationProvider
                 key={sessionId ?? 'none'}
-                onError={onDeleteError}
+                sessionId={session?._id}
+                folderId={session?.folderId}
+                isBusy={isOngoingStream(status)}
               >
-                <MessageList
-                  ref={messageListRef}
-                  className='mx-auto w-full flex-1'
-                  innerStyle={messageStyle}
-                  showBackgrounds={showBackgrounds}
-                  topPadding={topPadding}
-                  bottomPadding={bottomPadding}
-                  // The approval and composer reserve different amounts of space.
-                  extraBottomInset={review.request ? dockHeight : 0}
-                  header={hasPrompts && <ChatPrompts className='h-fit' />}
-                  isAtBottom={isAtBottom}
-                  onScrollChange={onMessageListScroll}
-                  onScrollSettle={releaseSticky}
-                  onInitialPositionSettled={handleInitialPositionSettled}
-                  onTranscriptNavigate={clearComposerReveal}
-                  restoreComposerFocus={restoreComposerFocus}
-                  shellFocusBlocked={isEditing || searchOpen || showInteractionPicker
-                    || hasContent}
-                />
-              </DeleteConfirmationProvider>
+                <DeleteConfirmationProvider
+                  key={sessionId ?? 'none'}
+                  onError={onDeleteError}
+                >
+                  <MessageList
+                    ref={messageListRef}
+                    className='mx-auto w-full flex-1'
+                    innerStyle={messageStyle}
+                    showBackgrounds={showBackgrounds}
+                    topPadding={topPadding}
+                    bottomPadding={bottomPadding}
+                    // The approval and composer reserve different amounts of space.
+                    extraBottomInset={review.request ? dockHeight : 0}
+                    header={hasPrompts && <ChatPrompts className='h-fit' />}
+                    isAtBottom={isAtBottom}
+                    onScrollChange={onMessageListScroll}
+                    onScrollSettle={releaseSticky}
+                    onInitialPositionSettled={handleInitialPositionSettled}
+                    onTranscriptNavigate={clearComposerReveal}
+                    restoreComposerFocus={restoreComposerFocus}
+                    shellFocusBlocked={isEditing || searchOpen
+                      || showInteractionPicker || hasContent}
+                  />
+                </DeleteConfirmationProvider>
+              </BranchConfirmationProvider>
             )}
             dockHeader={(stackHeight, footerHeight) =>
               !reviewInDock && (

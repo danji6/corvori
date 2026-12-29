@@ -4,8 +4,8 @@ export type MessageContextValue = {
   id: string
   canEdit: boolean
   canMutate?: boolean
+  canBranch?: boolean
   content: string
 }
 
-export const [MessageContext, useMessage] =
-  createOptionalContext<MessageContextValue>()
+export const [MessageContext, useMessage] = createOptionalContext<MessageContextValue>()

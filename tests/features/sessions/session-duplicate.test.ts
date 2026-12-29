@@ -1,14 +1,8 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { duplicate } from '@cv/convex/model/session/sessions'
+import { branch, copySession, duplicate } from '@cv/convex/model/session/sessions'
+import { messagePosition } from '@cv/core/message-position'
 import { describe, expect, test } from 'bun:test'
-import {
-  MEMBER,
-  OWNER,
-  makeCtx,
-  seedMembership,
-  seedMessage,
-  seedSession,
-} from '~/tests/helpers/session-duplicate'
+import { makeCtx, MEMBER, OWNER, seedMembership, seedMessage, seedSession } from '~/tests/helpers/session-duplicate'
 
 describe('sessions.duplicate', () => {
   test('copies transcript, links, plan and environment into a fresh owned session', async () => {
@@ -72,8 +66,7 @@ describe('sessions.duplicate', () => {
       segmentIndex: 0,
       parts: [{ type: 'text', text: 'stale generation' }],
     })
-    tables.messageContents.find((row) => row._id === `${textId}_c0`)!.version =
-      2
+    tables.messageContents.find((row) => row._id === `${textId}_c0`)!.version = 2
 
     const { sessionId } = await duplicate(ctx as never, {
       sessionId: 'session_1' as Id<'sessions'>,
@@ -253,5 +246,297 @@ describe('sessions.duplicate', () => {
         sessionId: 'session_1' as Id<'sessions'>,
       }),
     ).rejects.toThrow()
+  })
+
+  test('re-parents all attachments when a message references multiple files', async () => {
+    const { ctx, tables } = makeCtx()
+    seedSession(tables)
+    const messageId = seedMessage(tables, { sessionId: 'session_1' }, [
+      { type: 'file', url: 'x', attachmentId: 'att_1' },
+      { type: 'file', url: 'y', attachmentId: 'att_2' },
+    ])
+    tables.attachments.push(
+      {
+        _id: 'att_1',
+        fileId: 'file_1',
+        storageId: 'blob_1',
+        uploaderId: OWNER,
+        sessionId: 'session_1',
+        messageId,
+        filename: 'a.png',
+        mediaType: 'image/png',
+      },
+      {
+        _id: 'att_2',
+        fileId: 'file_2',
+        storageId: 'blob_2',
+        uploaderId: OWNER,
+        sessionId: 'session_1',
+        messageId,
+        filename: 'b.png',
+        mediaType: 'image/png',
+      },
+    )
+
+    const { sessionId } = await duplicate(ctx as never, {
+      sessionId: 'session_1' as Id<'sessions'>,
+    })
+
+    const copiedMessage = tables.messages.find(
+      (row) => row.sessionId === sessionId,
+    )!
+    const copies = tables.attachments.filter(
+      (row) => row.sessionId === sessionId,
+    )
+    expect(copies).toHaveLength(2)
+    expect(copies.map((row) => row.messageId)).toEqual([
+      copiedMessage._id,
+      copiedMessage._id,
+    ])
+  })
+})
+
+describe('sessions.branch', () => {
+  test('copies only messages up to the cutoff and excludes later messages, attachments and notes', async () => {
+    const { ctx, tables } = makeCtx()
+    seedSession(tables, {
+      title: 'Main chat',
+      firstMessagePreview: 'first',
+      lastMessagePreview: 'third',
+    })
+    tables.plans.push({
+      _id: 'plan_1',
+      sessionId: 'session_1',
+      content: '# Plan',
+      status: 'draft',
+      updatedAt: 1,
+    })
+    tables.sessionState.push({
+      _id: 'state_1',
+      sessionId: 'session_1',
+      environment: { envKey: 'kept' },
+      updatedAt: 1,
+    })
+
+    const m1 = seedMessage(tables, { sessionId: 'session_1' }, [
+      { type: 'text', text: 'first' },
+      { type: 'file', url: 'x', attachmentId: 'att_early' },
+    ])
+    const m2 = seedMessage(
+      tables,
+      {
+        sessionId: 'session_1',
+        role: 'assistant',
+        sender: { type: 'agent', id: 'agents_1' },
+        selectedVersion: 2,
+        versionCount: 2,
+      },
+      [{ type: 'text', text: 'second (v2)' }],
+    )
+    tables.messageContents.find((row) => row._id === `${m2}_c0`)!.version = 2
+    const m2Doc = tables.messages.find((row) => row._id === m2)!
+    const anchorM2 = {
+      _id: m2,
+      _creationTime: m2Doc._creationTime as number,
+    }
+    // Context note anchored to m2's selected version (must be kept)
+    seedMessage(
+      tables,
+      {
+        sessionId: 'session_1',
+        role: 'system',
+        type: 'mode',
+        hidden: true,
+        position: messagePosition(
+          { _id: 'note_keep', _creationTime: 99 },
+          { anchor: anchorM2, kind: 'contextNote' },
+        ),
+        extra: { anchorMessageId: m2, anchorVersion: 2 },
+      },
+      [{ type: 'text', text: 'mode v2' }],
+    )
+    // Context note anchored to m2's stale version (must be excluded)
+    seedMessage(
+      tables,
+      {
+        sessionId: 'session_1',
+        role: 'system',
+        type: 'mode',
+        hidden: true,
+        position: messagePosition(
+          { _id: 'note_stale', _creationTime: 98 },
+          { anchor: anchorM2, kind: 'contextNote' },
+        ),
+        extra: { anchorMessageId: m2, anchorVersion: 1 },
+      },
+      [{ type: 'text', text: 'mode v1' }],
+    )
+
+    const m3 = seedMessage(tables, { sessionId: 'session_1' }, [
+      { type: 'text', text: 'third' },
+      { type: 'file', url: 'y', attachmentId: 'att_late' },
+    ])
+    const m3Doc = tables.messages.find((row) => row._id === m3)!
+    seedMessage(
+      tables,
+      {
+        sessionId: 'session_1',
+        role: 'system',
+        type: 'workspace',
+        hidden: true,
+        position: messagePosition(
+          { _id: 'note_late', _creationTime: 100 },
+          {
+            anchor: { _id: m3, _creationTime: m3Doc._creationTime as number },
+            kind: 'contextNote',
+          },
+        ),
+        extra: { anchorMessageId: m3 },
+      },
+      [{ type: 'text', text: 'later workspace note' }],
+    )
+
+    tables.attachments.push(
+      {
+        _id: 'att_early',
+        fileId: 'file_early',
+        storageId: 'blob_early',
+        uploaderId: OWNER,
+        sessionId: 'session_1',
+        messageId: m1,
+        filename: 'early.png',
+        mediaType: 'image/png',
+      },
+      {
+        _id: 'att_late',
+        fileId: 'file_late',
+        storageId: 'blob_late',
+        uploaderId: OWNER,
+        sessionId: 'session_1',
+        messageId: m3,
+        filename: 'late.png',
+        mediaType: 'image/png',
+      },
+    )
+
+    const { sessionId } = await branch(ctx as never, {
+      sessionId: 'session_1' as Id<'sessions'>,
+      upToMessageId: m2 as Id<'messages'>,
+    })
+
+    const branched = tables.sessions.find((row) => row._id === sessionId)!
+    expect(branched.title).toBe('Main chat (branch)')
+    expect(branched.branchedFrom).toEqual({
+      sessionId: 'session_1',
+      messageId: m2,
+    })
+    expect(branched.firstMessagePreview).toBe('first')
+    expect(branched.lastMessagePreview).toBe('second (v2)')
+    expect(tables.plans.find((row) => row.sessionId === sessionId)?.content)
+      .toBe('# Plan')
+    expect(
+      tables.sessionState.find((row) => row.sessionId === sessionId)?.environment,
+    ).toEqual({ envKey: 'kept' })
+
+    const copiedContents = tables.messageContents.filter(
+      (row) => row.sessionId === sessionId,
+    )
+    const texts = copiedContents.flatMap((row) =>
+      (row.parts as Array<{ type: string; text?: string }>)
+        .filter((part) => part.type === 'text')
+        .map((part) => part.text)
+    )
+    expect(texts).toEqual(['first', 'mode v2', 'second (v2)'])
+
+    const copiedAttachments = tables.attachments.filter(
+      (row) => row.sessionId === sessionId,
+    )
+    expect(copiedAttachments).toHaveLength(1)
+    expect(copiedAttachments[0].filename).toBe('early.png')
+  })
+
+  test('copySession allows hidden mid-turn branching when allowBusy is set without file locking', async () => {
+    const { ctx, tables } = makeCtx()
+    seedSession(tables, { title: 'Live chat' })
+    const settledId = seedMessage(tables, { sessionId: 'session_1' }, [
+      { type: 'text', text: 'settled turn' },
+    ])
+    seedMessage(
+      tables,
+      { sessionId: 'session_1', status: 'processing', role: 'assistant' },
+      [{ type: 'text', text: 'in progress...' }],
+    )
+    tables.streams.push({
+      _id: 'stream_1',
+      sessionId: 'session_1',
+      leaseExpiresAt: Date.now() + 60_000,
+    })
+
+    // Default branch rejects while busy
+    await expect(
+      branch(ctx as never, {
+        sessionId: 'session_1' as Id<'sessions'>,
+        upToMessageId: settledId as Id<'messages'>,
+      }),
+    ).rejects.toThrow('Session is busy')
+
+    // Lightweight side-chat copy succeeds mid-turn without mutating the source
+    const { sessionId } = await copySession(ctx as never, {
+      sessionId: 'session_1' as Id<'sessions'>,
+      upToMessageId: settledId as Id<'messages'>,
+      title: 'Side chat',
+      hidden: true,
+      allowBusy: true,
+      recordBranchOrigin: true,
+    })
+
+    const sideChat = tables.sessions.find((row) => row._id === sessionId)!
+    expect(sideChat.title).toBe('Side chat')
+    expect(sideChat.branchedFrom).toEqual({
+      sessionId: 'session_1',
+      messageId: settledId,
+    })
+    const membership = tables.userSessions.find(
+      (row) => row.sessionId === sessionId && row.userId === OWNER,
+    )!
+    expect(membership.hidden).toBe(true)
+    const copiedMessages = tables.messages.filter(
+      (row) => row.sessionId === sessionId,
+    )
+    expect(copiedMessages).toHaveLength(1)
+  })
+
+  test('rejects invalid, hidden, command, foreign, or processing cutoff messages', async () => {
+    const { ctx, tables } = makeCtx()
+    seedSession(tables)
+    const hiddenId = seedMessage(
+      tables,
+      { sessionId: 'session_1', hidden: true, role: 'system', type: 'mode' },
+      [{ type: 'text', text: 'note' }],
+    )
+    const commandId = seedMessage(
+      tables,
+      { sessionId: 'session_1', type: 'command', extra: { status: 'ran' } },
+      [],
+    )
+    const processingId = seedMessage(
+      tables,
+      { sessionId: 'session_1', status: 'processing', role: 'assistant' },
+      [{ type: 'text', text: 'streaming' }],
+    )
+    const foreignId = seedMessage(
+      tables,
+      { sessionId: 'other_session' },
+      [{ type: 'text', text: 'elsewhere' }],
+    )
+
+    for (const upToMessageId of [hiddenId, commandId, processingId, foreignId]) {
+      await expect(
+        branch(ctx as never, {
+          sessionId: 'session_1' as Id<'sessions'>,
+          upToMessageId: upToMessageId as Id<'messages'>,
+        }),
+      ).rejects.toThrow()
+    }
   })
 })

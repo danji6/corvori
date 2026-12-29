@@ -7,11 +7,32 @@ import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { getSubject } from '../../functions'
+import type { BranchSessionArgs } from '../../validators/sessions'
 
 export async function duplicateSession(
   ctx: ActionCtx,
   args: { sessionId: Id<'sessions'>; title?: string },
 ): Promise<{ sessionId: Id<'sessions'> }> {
+  return runCopyAction(ctx, { ...args, mode: 'duplicate' })
+}
+
+export async function branchSession(
+  ctx: ActionCtx,
+  args: BranchSessionArgs,
+): Promise<{ sessionId: Id<'sessions'> }> {
+  return runCopyAction(ctx, { ...args, mode: 'branch' })
+}
+
+async function runCopyAction(
+  ctx: ActionCtx,
+  args: {
+    sessionId: Id<'sessions'>
+    upToMessageId?: Id<'messages'>
+    title?: string
+    mode: 'duplicate' | 'branch'
+  },
+): Promise<{ sessionId: Id<'sessions'> }> {
+  const label = args.mode === 'branch' ? 'Session branching' : 'Session duplication'
   const subject = await getSubject(ctx)
   const token = `${Date.now() + 5 * 60_000}:${randomUUID()}`
   const prepared = await ctx.runMutation(internal.sessions._beginDuplicate, {
@@ -19,14 +40,13 @@ export async function duplicateSession(
     subject,
     token,
   })
-  if (!prepared?.operationId)
-    error('Session duplication could not be started', 409)
+  if (!prepared?.operationId) error(`${label} could not be started`, 409)
 
   const sessionId = await runSessionFileOperation(ctx, {
     operationId: prepared.operationId,
     immediate: true,
   })
-  if (!sessionId) error('Session duplication did not complete', 409)
+  if (!sessionId) error(`${label} did not complete`, 409)
   return { sessionId }
 }
 
