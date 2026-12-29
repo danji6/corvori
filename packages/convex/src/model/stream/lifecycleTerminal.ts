@@ -1,5 +1,5 @@
 import { settleAbortedAskParts } from '@cv/core/utils/ask'
-import { settleAbortedYieldParts } from '@cv/core/utils/yield'
+import { settleAbortedMentionYieldParts, settleAbortedYieldParts } from '@cv/core/utils/yield'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -10,6 +10,7 @@ import { cleanUpGeneratedAttachments } from '../attachments/files'
 import { expireStreamTransfers } from '../attachments/transfers'
 import { finishChanges } from '../changes/sets'
 import { clearQueuedCompactions } from '../chat/compactionQueue'
+import { collectMentionedUsersInMessage, extractMentionableText, resolveMentionsInParts } from '../chat/mentions'
 import { handleStreamEnd } from '../chat/scheduling'
 import { cancelForStream } from '../mcp/operations/records'
 import { finalizeTurn, getProcessingSegmentRow, listSelectedSegments, reconcileFinishedLinkPreviews, sealSegment } from '../messageContents'
@@ -31,6 +32,7 @@ import { honorSoftStop } from './stop'
 import { restoreEmptyRetry } from './stoppedRetry'
 import { deliverChildReport } from './subagents'
 import { resumeAfterStepCompaction } from './thresholdCompaction'
+import { requestMentionYield } from './yieldRequest'
 
 /** A stream that has materialized the message it writes into. */
 export type OutputStream = Omit<Doc<'streams'>, 'state'> & {
@@ -48,6 +50,7 @@ export async function _complete(
 ) {
   const stream = await ctx.db.get(streamId)
   if (!ownsExecution(stream, { streamId, generation })) return
+  if (await requestMentionYield(ctx, stream)) return
   await completeStream(ctx, stream)
 }
 
@@ -85,6 +88,9 @@ export async function completeStream(
       parts,
       metadata: row.metadata,
     })
+    if (stream.command.kind !== 'compact') {
+      await ensureMessageMentions(ctx, message, stream.agentId)
+    }
   } else {
     await ctx.db.patch(processingMessageId, { status: 'done' })
   }
@@ -147,6 +153,10 @@ export async function completeStream(
     await finishDelegation(ctx, stream, successor)
   }
   const endsTask = stream.taskRunId && successor?.taskRunId !== stream.taskRunId
+  const mentionedUserIds = message && stream.command.kind !== 'compact'
+    ? await collectMentionedUsersInMessage(ctx, message)
+    : new Set<Id<'users'>>()
+
   if (endsTask || !followUpReserved) {
     // Retries may span segments, so preview the selected message version
     const previewParts = message
@@ -166,8 +176,26 @@ export async function completeStream(
         kind: 'turn_completed',
         preview: previewMessage,
         sourceMessageId: stream.state.processingMessageId,
+        mentionedUserIds,
       })
     }
+  } else if (
+    mentionedUserIds.size > 0
+    && !stream.taskRunId
+    && stream.command.kind !== 'compact'
+  ) {
+    const previewParts = message
+      ? (await listSelectedSegments(ctx, message)).flatMap((row) => row.parts)
+      : parts
+    await notifyAgentEvent(ctx, {
+      sessionId: stream.sessionId,
+      agentId: stream.agentId,
+      kind: 'turn_completed',
+      preview: notificationPreviewFromParts(previewParts),
+      sourceMessageId: stream.state.processingMessageId,
+      mentionedUserIds,
+      onlyMentioned: true,
+    })
   }
 
   // Scheduled, not inline: a bad command must not roll back this turn
@@ -192,7 +220,8 @@ async function finishDelegation(
   }
   if (stream.command.kind === 'compact') {
     await deliverChildReport(ctx, stream, {
-      kind: 'failed', message: 'Could not resume the task after compaction.',
+      kind: 'failed',
+      message: 'Could not resume the task after compaction.',
     })
     return
   }
@@ -316,7 +345,9 @@ export async function _finalizeStopped(
   const rawParts = row?.parts ?? []
   const taskSettled = settleAbandonedTaskParts(rawParts) ?? rawParts
   const parts = finalizeMessageParts(
-    settleAbortedYieldParts(settleAbortedAskParts(taskSettled)),
+    settleAbortedMentionYieldParts(
+      settleAbortedYieldParts(settleAbortedAskParts(taskSettled)),
+    ),
   )
   const metadata = preserveStoppedStreamError(
     row?.metadata,
@@ -417,4 +448,26 @@ export async function discardStream(ctx: MutationCtx, streamId: Id<'streams'>) {
   await releaseEvaluation(ctx, stream?.promptEvaluationId)
   await clearStreamDeltasForStream(ctx, streamId)
   await ctx.db.delete(streamId)
+}
+
+/** Ensures segments with `@mentions` have persisted metadata even on tool-yield paths. */
+async function ensureMessageMentions(
+  ctx: MutationCtx,
+  message: Doc<'messages'>,
+  agentId: Id<'agents'>,
+) {
+  const segments = await listSelectedSegments(ctx, message)
+  for (const segment of segments) {
+    if (segment.mentions !== undefined) continue
+    if (!extractMentionableText(segment.parts).includes('@')) continue
+    const resolved = await resolveMentionsInParts(
+      ctx,
+      message.sessionId,
+      segment.parts,
+      { excludeAgentId: agentId, allowTurnTrigger: false },
+    )
+    if (resolved.mentions.length > 0) {
+      await ctx.db.patch(segment._id, { mentions: resolved.mentions })
+    }
+  }
 }

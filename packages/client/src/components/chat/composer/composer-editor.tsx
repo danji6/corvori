@@ -5,12 +5,14 @@ import { type ComposerEditorRuntime, composerEditorRuntime } from '@/lib/chat/co
 import { isCovered } from '@/lib/focus-return'
 import { InterpreterHighlight } from '@/lib/tiptap/decorations/interpreter'
 import { MentionDecoration } from '@/lib/tiptap/decorations/mention'
+import { ParticipantMentionDecoration, setEditorParticipantCandidates } from '@/lib/tiptap/decorations/participant-mention'
 import { ShellHighlight } from '@/lib/tiptap/decorations/shell'
 import { setEditorSkillRefs, SkillMentionDecoration } from '@/lib/tiptap/decorations/skill-mention'
 import { handleInterpreterEnter, InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import { cn } from '@/lib/utils'
+import type { ParticipantMentionCandidate } from '@cv/core/mentions/participants'
 import type { Slice } from '@tiptap/pm/model'
 import { Selection, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
@@ -26,6 +28,7 @@ export type ComposerEditorProps = {
   interpreter?: boolean
   editorClassName?: string
   skillRefs?: ReadonlySet<string>
+  participantCandidates?: readonly ParticipantMentionCandidate[]
   onReady?: (editor: Editor, runtime: ComposerEditorRuntime) => void
   /** ProseMirror keydown hook. Return true to stop default handling. */
   handleKeyDown?: (
@@ -47,6 +50,7 @@ export function ComposerEditor({
   interpreter = false,
   editorClassName,
   skillRefs,
+  participantCandidates,
   onReady,
   handleKeyDown,
   handlePaste,
@@ -59,6 +63,7 @@ export function ComposerEditor({
       debounce: 60,
       extraExtensions: [
         MentionDecoration,
+        ParticipantMentionDecoration,
         SkillMentionDecoration,
         ShellHighlight,
         placeholderExtension,
@@ -118,6 +123,11 @@ export function ComposerEditor({
     if (!editor || editor.isDestroyed || !skillRefs) return
     setEditorSkillRefs(editor, skillRefs)
   }, [editor, skillRefs])
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !participantCandidates) return
+    setEditorParticipantCandidates(editor, participantCandidates)
+  }, [editor, participantCandidates])
 
   useEffect(() => {
     if (!editor) return

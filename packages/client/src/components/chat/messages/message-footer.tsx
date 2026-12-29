@@ -1,3 +1,4 @@
+import { StopWatchIcon } from '@/components/ui/icons'
 import { useIsMessageStreaming } from '@/hooks/chat'
 import { useIsAwaitingVisibleContinuation } from '@/hooks/chat/messages'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
@@ -7,7 +8,6 @@ import { cn, formatDuration } from '@/lib/utils'
 import type { UIMessage } from 'ai'
 import { useCallback, useId } from 'react'
 
-import { StopWatchIcon } from '@/components/ui/icons'
 import { CollapsibleContent } from './collapsible-block'
 import { ErrorBlock } from './error-block'
 import { FooterNotesContent, FooterNotesTrigger } from './footer-notes'
@@ -23,7 +23,7 @@ type MessageFooterProps = {
 }
 
 export function MessageFooter({ row, message, messageMeta }: MessageFooterProps) {
-  const { actions, duration, notes, senderGroupId } = row
+  const { actions, duration, handoff, notes, senderGroupId } = row
   const notesContentId = useId()
   const list = useMessageList()
   const highlightRef = useMessageHighlightRef(message.id)
@@ -31,19 +31,23 @@ export function MessageFooter({ row, message, messageMeta }: MessageFooterProps)
   const isGenerating = isStreaming
     || (message as { status?: string }).status === 'processing'
   const awaitingContinuation = useIsAwaitingVisibleContinuation(message.id)
-  const [expanded, setExpanded] = useNoteExpansion(notes?.key ?? '')
-  const notesOpen = Boolean(notes && expanded)
 
-  const toggleNotes = useCallback(() => {
-    if (!notes) return
-    list?.onLayoutChange()
-    setExpanded(!expanded)
-  }, [notes, list, setExpanded, expanded])
-
-  const hasGroupControls = Boolean(actions || duration !== undefined)
+  const hasGroupControls = Boolean(actions || duration !== undefined || handoff)
   const settled = !row.pending && !isGenerating && !awaitingContinuation
   const showActions = Boolean(actions && settled)
   const showDuration = duration !== undefined && settled
+  const activeHandoff = settled ? handoff : undefined
+  const hasFooterNotes = Boolean(notes || activeHandoff)
+
+  const expansionKey = notes?.key ?? (handoff ? `handoff:${row.key}` : '')
+  const [expanded, setExpanded] = useNoteExpansion(expansionKey)
+  const notesOpen = Boolean(hasFooterNotes && expanded)
+
+  const toggleNotes = useCallback(() => {
+    if (!hasFooterNotes) return
+    list?.onLayoutChange()
+    setExpanded(!expanded)
+  }, [hasFooterNotes, list, setExpanded, expanded])
 
   const error = messageMeta?.metadata?.error
 
@@ -73,7 +77,7 @@ export function MessageFooter({ row, message, messageMeta }: MessageFooterProps)
           data-open={notesOpen}
           className={cn(
             'w-full rounded-2xl px-(--message-footer-inset) ring-1 ring-transparent ring-inset',
-            notes
+            hasFooterNotes
               && 'data-[open=true]:bg-m3-surface-container-low data-[open=true]:ring-border transition-[padding,box-shadow,background-color] duration-200 ease-in-out data-[open=true]:px-(--message-background-padding-inline) data-[open=true]:py-(--message-background-padding-block-start) motion-reduce:transition-none',
           )}
         >
@@ -92,13 +96,14 @@ export function MessageFooter({ row, message, messageMeta }: MessageFooterProps)
               />
             )}
             {showDuration && (
-              <span className='text-muted-foreground/60 flex gap-1 text-xs tabular-nums'>
-                <StopWatchIcon className='size-3.5' /> {formatDuration(duration)}
+              <span className='text-muted-foreground/60 flex shrink-0 items-center gap-1 text-xs whitespace-nowrap tabular-nums'>
+                <StopWatchIcon className='size-3.5 shrink-0' /> {formatDuration(duration)}
               </span>
             )}
-            {notes && (
+            {hasFooterNotes && (
               <FooterNotesTrigger
                 notes={notes}
+                handoff={activeHandoff}
                 open={notesOpen}
                 contentId={notesContentId}
                 onToggle={toggleNotes}
@@ -112,9 +117,9 @@ export function MessageFooter({ row, message, messageMeta }: MessageFooterProps)
               />
             )}
           </div>
-          {notes && (
+          {hasFooterNotes && (
             <CollapsibleContent open={notesOpen} id={notesContentId}>
-              <FooterNotesContent notes={notes} />
+              <FooterNotesContent notes={notes} handoff={activeHandoff} />
             </CollapsibleContent>
           )}
         </div>

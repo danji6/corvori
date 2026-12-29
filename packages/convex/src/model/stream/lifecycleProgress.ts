@@ -10,6 +10,7 @@ import type { MutationCtx } from '../../_generated/server'
 import type { AppendStreamDeltaArgs, PatchStreamMessageArgs, RecordStreamStepArgs, StreamExecutionArgs } from '../../validators/streams'
 import { mergePublishedAttachments } from '../attachments/transfers'
 import { latestAttachmentSend } from '../chat/attachmentSendRecords'
+import { findTriggeringAgentInMessage } from '../chat/mentions'
 import { injectDueReminders } from '../chat/reminders'
 import { mergeOperationParts } from '../mcp/operations/parts'
 import { appendSegment, finalizeTurn, getProcessingSegmentRow, getRawProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
@@ -150,6 +151,8 @@ export async function consumeInterjections(
 
   if (!newer) return false
   if (await latestAttachmentSend(ctx, stream.sessionId)) return false
+  const mentionedAgentId = await findTriggeringAgentInMessage(ctx, newer)
+  if (mentionedAgentId && mentionedAgentId !== stream.agentId) return false
   if (stream.taskRunId && newer.sender.type === 'user') {
     await interruptRun(ctx, stream)
   }

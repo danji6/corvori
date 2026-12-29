@@ -26,6 +26,8 @@ export const yieldRequestValidator = v.object({
   /** When the request is accepted on its own; unset once someone paused it. */
   fireAt: v.optional(v.number()),
   jobId: v.optional(v.id('_scheduled_functions')),
+  /** Distinguishes tool-initiated yields from agent `@mention` handoffs. */
+  source: v.optional(v.union(v.literal('tool'), v.literal('mention'))),
 })
 
 export type YieldRequest = Infer<typeof yieldRequestValidator>

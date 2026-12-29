@@ -3,7 +3,7 @@ import { attachmentUrlTransform } from '@/lib/markdown/attachment-link'
 import { rehypeBlockSpacing } from '@/lib/markdown/block-spacing'
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
-import { type MarkdownComponents, type SkillMentionInfo, protectSkillMentions, remarkCodeMeta, remarkGroup, remarkHighlightQuotes, remarkLiteralHtml, remarkMention, remarkMeta, remarkPreserveIndent, remarkPromoteDisplayMath, remarkSkillMention, remarkSplitImages } from '@/lib/markdown/remark'
+import { type MarkdownComponents, type ParticipantMentionInfo, type SkillMentionInfo, protectSkillMentions, remarkCodeMeta, remarkGroup, remarkHighlightQuotes, remarkLiteralHtml, remarkMention, remarkMeta, remarkParticipantMention, remarkPreserveIndent, remarkPromoteDisplayMath, remarkSkillMention, remarkSplitImages } from '@/lib/markdown/remark'
 import { sanitizeSchema } from '@/lib/markdown/sanitize'
 import { cn } from '@/lib/utils'
 import { dedent } from '@cv/core/utils/strings'
@@ -53,6 +53,7 @@ export type MarkdownRendererProps = MarkdownProps & {
   enableMeta?: boolean // enable metadata parsing like theme color extraction
   mathMode?: MathMode
   skillMentions?: readonly SkillMentionInfo[]
+  participantMentions?: readonly ParticipantMentionInfo[]
   enableAnchorHashes?: boolean
   remarkPlugins?: MarkdownProps['remarkPlugins']
   rehypePlugins?: MarkdownProps['rehypePlugins']
@@ -72,6 +73,7 @@ export function MarkdownRenderer({
   enableMeta,
   mathMode,
   skillMentions,
+  participantMentions,
   enableAnchorHashes,
   remarkPlugins: extraRemarkPlugins,
   rehypePlugins: extraRehypePlugins,
@@ -106,6 +108,9 @@ export function MarkdownRenderer({
       ...(skillMentions?.length
         ? ([[remarkSkillMention, skillMentions]] as RemarkPlugin[])
         : []),
+      ...(participantMentions?.length
+        ? ([[remarkParticipantMention, participantMentions]] as RemarkPlugin[])
+        : []),
       remarkHighlightQuotes,
       ...(mathEnabled ? [mathPlugin, remarkPromoteDisplayMath] : []),
       ...(enableBreaks ? [remarkBreaks] : []),
@@ -125,6 +130,7 @@ export function MarkdownRenderer({
     mathEnabled,
     mathMode,
     skillMentions,
+    participantMentions,
     extraRemarkPlugins,
   ])
 

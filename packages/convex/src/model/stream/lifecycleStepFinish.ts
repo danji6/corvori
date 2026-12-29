@@ -8,6 +8,7 @@ import { ownsExecution } from './execution'
 import { saveStepMeta } from './lifecycleMeta'
 import { _continue, _recordStep } from './lifecycleProgress'
 import { completeStream, failStream } from './lifecycleTerminal'
+import { requestMentionYield } from './yieldRequest'
 
 export type FinishStepOutcome =
   | { status: 'stopped' }
@@ -93,6 +94,9 @@ export async function _finishStep(
 
   const latest = await ctx.db.get(streamId)
   if (ownsExecution(latest, execution)) {
+    if (await requestMentionYield(ctx, latest)) {
+      return { status: 'stopped' }
+    }
     await completeStream(ctx, latest)
   }
   return { status: 'completed' }

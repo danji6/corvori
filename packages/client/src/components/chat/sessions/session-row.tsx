@@ -1,5 +1,5 @@
 import { ConfirmDialog, ContextMenu, RippleButton, Tooltip, useOptionalSidebar } from '@/components/ui'
-import { BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from '@/components/ui/icons'
+import { BellIcon, BellOffIcon, BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { useSession, useSessionIsActive, useSessionIsStreaming } from '@/hooks/chat'
 import { useSessionPrewarm } from '@/hooks/chat/session-prewarm'
@@ -13,6 +13,7 @@ import { formatRelativeTime } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import type { SessionMuteMode } from '@cv/core/types/sessions'
 import { useDraggable } from '@dnd-kit/core'
 import { useAction, useMutation } from 'convex/react'
 import { memo, useState } from 'react'
@@ -50,6 +51,7 @@ export const SessionRow = memo(function SessionRow({
   const removeSession = useMutation(api.sessions.remove)
   const duplicateSession = useAction(api.actions.sessions.duplicate)
   const setHidden = useMutation(api.sessions.setHidden)
+  const setMuted = useMutation(api.sessions.setMuted)
   const exportSession = useAction(api.actions.sessions.exportOne)
   const displayTitle = item?.title || item?.firstMessagePreview || 'New chat'
 
@@ -102,6 +104,17 @@ export const SessionRow = memo(function SessionRow({
     })
   }
 
+  async function handleSetMuted(mode: SessionMuteMode | null) {
+    try {
+      await setMuted({
+        sessionId: id as Id<'sessions'>,
+        mode,
+      })
+    } catch (err) {
+      toastError(err, 'Could not update mute setting')
+    }
+  }
+
   async function handleExport() {
     if (!item) return
     try {
@@ -152,6 +165,14 @@ export const SessionRow = memo(function SessionRow({
                       streaming={isStreaming}
                     />
                     {item.hidden && <EyeOffIcon className='text-muted-foreground' />}
+                    {item.muted && (
+                      <BellOffIcon
+                        aria-label={item.muted === 'mentions_only'
+                          ? 'Muted (only @mentions)'
+                          : 'Muted'}
+                        className='text-muted-foreground'
+                      />
+                    )}
                     <span
                       ref={titleRef}
                       className='min-w-0 flex-1 truncate text-start'
@@ -223,6 +244,31 @@ export const SessionRow = memo(function SessionRow({
             {item.hidden ? <EyeIcon /> : <EyeOffIcon />}
             {item.hidden ? 'Unhide' : 'Hide'}
           </ContextMenu.Item>
+          {item.muted
+            ? (
+              <ContextMenu.Item onSelect={() => void handleSetMuted(null)}>
+                <BellIcon />
+                Unmute
+              </ContextMenu.Item>
+            )
+            : (
+              <ContextMenu.Sub>
+                <ContextMenu.SubTrigger>
+                  <BellOffIcon />
+                  Mute
+                </ContextMenu.SubTrigger>
+                <ContextMenu.SubContent>
+                  <ContextMenu.Item onSelect={() => void handleSetMuted('all')}>
+                    All messages
+                  </ContextMenu.Item>
+                  <ContextMenu.Item
+                    onSelect={() => void handleSetMuted('mentions_only')}
+                  >
+                    Only @mentions
+                  </ContextMenu.Item>
+                </ContextMenu.SubContent>
+              </ContextMenu.Sub>
+            )}
           <ContextMenu.Separator />
           <ContextMenu.Item
             variant='destructive'

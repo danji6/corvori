@@ -97,7 +97,7 @@ export function MessageFooterActions({
   return (
     <div
       data-slot='message-footer-actions'
-      className={cn('-mr-1.25 flex items-center gap-0.5', className)}
+      className={cn('-mr-1.25 flex shrink-0 items-center gap-0.5', className)}
     >
       {copyText && (
         <CopyButton

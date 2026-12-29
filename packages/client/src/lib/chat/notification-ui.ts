@@ -34,6 +34,7 @@ export function notificationBody(notification: NotificationItem): string | undef
 export function notificationTitle(notification: NotificationItem) {
   if (notification.kind === 'approval_required' && isPendingNotification(notification))
     return `${notification.actorName} needs your approval`
+  if (notification.mentioned) return `${notification.actorName} mentioned you`
   return notification.actorName
 }
 

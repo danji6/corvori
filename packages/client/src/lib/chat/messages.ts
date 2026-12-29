@@ -70,6 +70,7 @@ function convertDoc(doc: WindowMessage): ConvertedEntry {
         partCount: segment.parts.length,
         sizeBytes: segment.sizeBytes,
         linkPreviews: segment.linkPreviews,
+        mentions: segment.mentions,
       })),
       hasOlderSegments: doc.hasOlderSegments,
       hasNewerSegments: doc.hasNewerSegments,

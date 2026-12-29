@@ -1,6 +1,6 @@
 import type { MessageRecord } from '@/lib/chat'
 import { extractTextFromMessage, isEditableMessage } from '@/lib/chat'
-import { isRenderablePartGroup, type PartAddress } from '@/lib/chat/parts'
+import { isFoldedFooterHandoffGroup, isRenderablePartGroup, type PartAddress } from '@/lib/chat/parts'
 import type { SegmentGroups } from '@/lib/chat/rows'
 import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { UIMessage } from 'ai'
@@ -86,7 +86,11 @@ function hasMultipleRenderableGroups(slices: SegmentGroups[]) {
   let count = 0
   for (const slice of slices) {
     for (const group of slice.groups) {
-      if (!isRenderablePartGroup(group) || ++count < 2) continue
+      if (
+        isFoldedFooterHandoffGroup(group)
+        || !isRenderablePartGroup(group)
+        || ++count < 2
+      ) continue
       multipleRenderableGroups.set(slices, true)
       return true
     }

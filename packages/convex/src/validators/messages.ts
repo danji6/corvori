@@ -215,6 +215,24 @@ export const workspaceSnapshotValidator = v.union(
   workspaceSkippedLinkValidator,
 )
 
+export const messageMentionHintValidator = v.object({
+  kind: v.union(v.literal('user'), v.literal('agent')),
+  id: v.string(),
+  name: v.string(),
+})
+
+export type MessageMentionHint = Infer<typeof messageMentionHintValidator>
+
+export const messageMentionValidator = v.object({
+  kind: v.union(v.literal('user'), v.literal('agent')),
+  id: v.string(),
+  name: v.string(),
+  /** True for the first mentioned agent that triggers or requests the next turn. */
+  triggersTurn: v.optional(v.literal(true)),
+})
+
+export type MessageMention = Infer<typeof messageMentionValidator>
+
 export const sendMessageArgsValidator = v.object({
   sessionId: v.id('sessions'),
   clientSendId: v.optional(v.string()),
@@ -222,6 +240,10 @@ export const sendMessageArgsValidator = v.object({
   content: v.string(),
   role: v.optional(roleValidator),
   silent: v.optional(v.boolean()), // skips agent invocation (and eventually, notifications)
+  /** True when sent via Passive Send; `@Agent` mentions still invoke the agent. */
+  passive: v.optional(v.boolean()),
+  /** Disambiguation hints from the composer's `@mention` picker. */
+  mentions: v.optional(v.array(messageMentionHintValidator)),
   /** The message this one replies to, quoted above its content. */
   replyToId: v.optional(v.id('messages')),
   /** A selected text block; absent for message-wide replies. */
@@ -458,6 +480,7 @@ export const messageContentSchema = v.object({
   }))),
   linkPreviews: v.optional(v.array(linkPreviewRecord)),
   linkPreviewGeneration: v.optional(v.number()),
+  mentions: v.optional(v.array(messageMentionValidator)),
   /** This segment's slice of the turn metadata. */
   metadata: v.optional(messageMetaValidator),
   searchText: v.optional(v.string()),

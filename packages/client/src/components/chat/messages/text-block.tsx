@@ -1,6 +1,9 @@
+import { useSessionParticipants } from '@/hooks/chat/participants'
+import { isOptimisticMessageId } from '@/lib/chat/message-uploads'
 import { isSkillLinkPart } from '@/lib/chat/parts'
-import type { SkillMentionInfo } from '@/lib/markdown/remark'
+import type { ParticipantMentionInfo, SkillMentionInfo } from '@/lib/markdown/remark'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
+import type { MessageMention } from '@cv/convex/validators/messages'
 import type { TextUIPart, UIMessage } from 'ai'
 import { useMemo } from 'react'
 
@@ -21,6 +24,7 @@ export type TextBlockProps = {
   segmentIndex?: number
   index?: number
   linkPreviews?: TranscriptLinkPreview[]
+  mentions?: readonly MessageMention[]
 }
 
 export function TextBlock({
@@ -29,11 +33,24 @@ export function TextBlock({
   segmentIndex,
   index,
   linkPreviews,
+  mentions,
 }: TextBlockProps) {
   const message = useMessage()
   const editCtx = useMessageEdit()
+  const participants = useSessionParticipants()
   const isEditing = message != null && editCtx?.editingMessageId === message.id
   const showPreviews = !isEditing && part.state !== 'streaming'
+
+  // dprint-ignore
+  const participantMentions = useMemo<readonly ParticipantMentionInfo[] | undefined>(() => {
+    if (mentions?.length) return mentions
+    const isLive = part.state === 'streaming'
+      || (message != null && isOptimisticMessageId(message.id))
+    if (!isLive || !part.text.includes('@') || !participants.length) {
+      return undefined
+    }
+    return participants.map(({ kind, id, name }) => ({ kind, id, name }))
+  }, [mentions, part.state, part.text, message, participants])
 
   const skillMentions = useMemo<SkillMentionInfo[] | undefined>(() => {
     if (!messageParts?.length) return undefined
@@ -65,7 +82,11 @@ export function TextBlock({
         index={index}
         style={fontStyle}
       >
-        <SmoothText part={part} skillMentions={skillMentions} />
+        <SmoothText
+          part={part}
+          skillMentions={skillMentions}
+          participantMentions={participantMentions}
+        />
       </EditableText>
       {showPreviews && linkPreviews && (
         <LinkPreviews text={part.text} previews={linkPreviews} />

@@ -7,9 +7,10 @@ import { error } from '../../errors'
 import { type AuthQueryCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
 import type { SessionMode } from '../../validators/sessionModes'
-import type { ListSessionsArgs } from '../../validators/sessions'
+import type { ListSessionsArgs, SessionMuteMode } from '../../validators/sessions'
 import { type LiveProfile, type LiveSender, mergeAuthorProfile, readLiveProfile } from './authorProfiles'
 import { getAccess, getMember } from './memberships'
+import { listSessionUserIds } from './participants'
 import { searchCandidates } from './searchCandidates'
 import { searchableTitle } from './searchKeys'
 import { folderSearchMatcher, type FolderTrailReader, participantSearchMatcher, sessionListQuery, sessionTitleMatcher } from './sessionSearch'
@@ -113,6 +114,7 @@ export async function list(
         row.pinned,
         row.folderId,
         cache,
+        row.muted,
       )
       return !matchesParticipants || matchesParticipants(item) ? item : null
     }),
@@ -124,23 +126,6 @@ export async function list(
   }
 }
 
-async function listSessionUserIds(
-  ctx: QueryCtx,
-  sessionId: Id<'sessions'>,
-): Promise<Id<'users'>[]> {
-  const coldMembers = await ctx.db
-    .query('sessionMembers')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .collect()
-  if (coldMembers.length > 0) return coldMembers.map((member) => member.userId)
-
-  const memberships = await ctx.db
-    .query('userSessions')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .collect()
-  return memberships.map((member) => member.userId)
-}
-
 export async function toListItem(
   ctx: AuthQueryCtx,
   session: Doc<'sessions'>,
@@ -148,6 +133,7 @@ export async function toListItem(
   pinned?: boolean,
   personalFolderId?: Id<'sessionFolders'>,
   cache: ListPageCache = createListPageCache(ctx),
+  muted?: SessionMuteMode,
 ): Promise<SessionListItem> {
   const folderId = session.ownerId === ctx.userId ? session.folderId : personalFolderId
 
@@ -234,6 +220,7 @@ export async function toListItem(
     firstMessagePreview: session.firstMessagePreview,
     participants,
     hidden: userHidden || undefined,
+    muted: muted || undefined,
   }
 }
 
@@ -266,6 +253,7 @@ export async function getSidebarItem(
       membership.pinned,
       membership.folderId,
       cache,
+      membership.muted,
     ),
     folderId ? cache.folderTrail(folderId) : Promise.resolve(null),
   ])

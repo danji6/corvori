@@ -9,7 +9,7 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
 import schema from '../../schema'
 import type { TranscriptLinkPreview } from '../../validators/linkPreviews'
-import type { MessageWindowArgs } from '../../validators/messages'
+import type { MessageMention, MessageWindowArgs } from '../../validators/messages'
 import { visibleMessageChangeSet } from '../changes/visibility'
 import { transcriptLinkPreviews } from '../linkPreviews/records'
 import { getActiveSegmentRow, getSegmentRow, listSegmentsBefore, listSelectedSegments, withParts } from '../messageContents'
@@ -28,6 +28,7 @@ export type WindowSegment = {
   segmentIndex: number
   parts: unknown[]
   linkPreviews?: TranscriptLinkPreview[]
+  mentions?: MessageMention[]
   sizeBytes: number
   /** Placeholder hydrated by the dedicated processing segment query. */
   live?: boolean
@@ -98,6 +99,7 @@ export async function processingMessageSegments(
         segment: {
           segmentIndex: row.segmentIndex,
           parts,
+          ...(row.mentions?.length && { mentions: row.mentions }),
           sizeBytes: serializedSize(parts),
         },
       }
@@ -557,6 +559,9 @@ export async function joinSegmentsWithinBudget(
         }
         const parts = transcriptParts(segment)
         const linkPreviews = previewsBySegment.get(segment)
+        const mentions = 'mentions' in segment && segment.mentions?.length
+          ? segment.mentions
+          : undefined
         const partsBytes = segment.transcriptSizeBytes ?? serializedSize(parts)
         const sizeBytes = partsBytes + (linkPreviews ? serializedSize(linkPreviews) : 0)
         loaded.push({
@@ -564,6 +569,7 @@ export async function joinSegmentsWithinBudget(
           parts,
           sizeBytes,
           ...(linkPreviews && { linkPreviews }),
+          ...(mentions && { mentions }),
           ...(segment.segmentIndex === item.activeSegmentIndex && {
             live: true,
           }),

@@ -25,6 +25,7 @@ import { wakeAttachmentTurn } from '../stream/execution'
 import { latestHistoryAnchor } from '../stream/historyBoundary'
 import { CLIENT_SEND_ID, findAttachmentSend, findDeliveredSend, ownsDeliveredSend, requireAttachmentSend } from './attachmentSendRecords'
 import { resolveSender } from './identities'
+import { resolveMentionsInText } from './mentions'
 import { loadMessageAttachments } from './messageAttachments'
 import { injectDueReminders } from './reminders'
 import { resolveReplyQuotes } from './replies'
@@ -83,6 +84,7 @@ export async function sendMessage(
   await injectDueReminders(ctx, session, ctx.userId)
 
   const silent = args.silent ?? false
+  const passive = args.passive ?? false
 
   if (command !== null) {
     return runShellCommand(ctx, {
@@ -90,12 +92,23 @@ export async function sendMessage(
       membership,
       clientSendId: args.clientSendId,
       command,
-      silent,
+      silent: silent || passive,
       hasAttachments: attachments.length > 0,
     })
   }
 
   const content = taskRunId ? messageText : unescapeShellPrefix(messageText)
+
+  const resolvedMentions = await resolveMentionsInText(
+    ctx,
+    args.sessionId,
+    content,
+    {
+      hints: args.mentions,
+      excludeUserId: ctx.userId,
+      allowTurnTrigger: role === 'user' && !silent,
+    },
+  )
 
   const resolvedLinks = minRole(ctx.role, 'admin') && membership.role === 'owner'
     ? args.fileLinks
@@ -124,7 +137,7 @@ export async function sendMessage(
 
   const quotes = await resolveReplyQuotes(ctx, args)
 
-  const { messageId, segments } = await insertMessage(
+  const { messageId, contentId, segments } = await insertMessage(
     ctx,
     {
       sessionId: args.sessionId,
@@ -136,6 +149,10 @@ export async function sendMessage(
     },
     parts,
   )
+
+  if (resolvedMentions.mentions.length > 0) {
+    await ctx.db.patch(contentId, { mentions: resolvedMentions.mentions })
+  }
 
   await Promise.all(
     attachments.map(({ attachment }) =>
@@ -184,14 +201,21 @@ export async function sendMessage(
       actorAvatarId: profile?.avatarId,
       preview: notificationPreviewFromParts(parts, 'Sent an attachment'),
       sourceMessageId: messageId,
+      mentionedUserIds: resolvedMentions.mentionedUserIds,
     })
   }
+
+  const targetAgentId = role === 'user' && !silent
+    ? resolvedMentions.targetAgentId
+    : undefined
+  const effectiveSilent = silent || (passive && !targetAgentId)
 
   await reserveOrDebounceTurn(ctx, {
     session,
     messageId,
     invokedBy: ctx.userId,
-    silent,
+    silent: effectiveSilent,
+    targetAgentId,
     activeStream,
     deferTitle: role === 'user' && partsHaveScript(parts),
     taskRunId,

@@ -4,6 +4,7 @@ import type { ComposerEditorRuntime } from '@/lib/chat/composer-editor-runtime'
 import { listenForComposerInsertion } from '@/lib/chat/composer-insert'
 import { registerFocusReturn } from '@/lib/focus-return'
 import { type ActiveMention, getActiveMention } from '@cv/core/mentions/parse'
+import { type ActiveParticipantMention, getActiveParticipantMention } from '@cv/core/mentions/participants'
 import { type ActiveSkillMention, getActiveSkillMention } from '@cv/core/mentions/skills'
 import type { Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
@@ -34,13 +35,32 @@ function readCommandText(doc: Node): string | null {
   return text.startsWith('/') ? text : null
 }
 
-/** Checks only the active textblock prefix for an in-progress `@mention`. */
+/** Checks only the active textblock prefix for an in-progress `%path` mention. */
 function readActiveMention(doc: Node, pos: number): ActiveMention | null {
   const $pos = doc.resolve(pos)
   if (!$pos.parent.isTextblock) return null
   const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', '\n')
-  if (!before.includes('@')) return null
+  if (!before.includes('%')) return null
   const match = getActiveMention(before, before.length)
+  if (!match) return null
+  const offset = $pos.start()
+  return {
+    query: match.query,
+    start: offset + match.start,
+    end: offset + match.end,
+  }
+}
+
+/** Checks only the active textblock prefix for an in-progress `@participant` mention. */
+function readActiveParticipantMention(
+  doc: Node,
+  pos: number,
+): ActiveParticipantMention | null {
+  const $pos = doc.resolve(pos)
+  if (!$pos.parent.isTextblock) return null
+  const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', '\n')
+  if (!before.includes('@')) return null
+  const match = getActiveParticipantMention(before, before.length)
   if (!match) return null
   const offset = $pos.start()
   return {
@@ -142,6 +162,7 @@ export function useComposerEditor({
   const [editorReady, setEditorReady] = useState(false)
   const [restoredKey, setRestoredKey] = useState<string | undefined>(undefined)
   const [activeMention, setActiveMention] = useState<ActiveMention | null>(null) // dprint-ignore
+  const [activeParticipantMention, setActiveParticipantMention] = useState<ActiveParticipantMention | null>(null)
   const [activeSkillMention, setActiveSkillMention] = useState<ActiveSkillMention | null>(null)
   const [isShellMode, setIsShellMode] = useState(false)
   const runtimeRef = useRef<ComposerEditorRuntime | null>(null)
@@ -152,6 +173,7 @@ export function useComposerEditor({
     commandText: null as string | null,
     isShellMode: false,
     activeMention: null as ActiveMention | null,
+    activeParticipantMention: null as ActiveParticipantMention | null,
     activeSkillMention: null as ActiveSkillMention | null,
   })
 
@@ -222,6 +244,16 @@ export function useComposerEditor({
     if (!sameActiveMention(syncedRef.current.activeMention, next)) {
       syncedRef.current.activeMention = next
       setActiveMention(next)
+    }
+    const nextParticipant = readActiveParticipantMention(doc, selection.from)
+    if (
+      !sameActiveMention(
+        syncedRef.current.activeParticipantMention,
+        nextParticipant,
+      )
+    ) {
+      syncedRef.current.activeParticipantMention = nextParticipant
+      setActiveParticipantMention(nextParticipant)
     }
     const nextSkill = readActiveSkillMention(doc, selection.from)
     if (!sameActiveMention(syncedRef.current.activeSkillMention, nextSkill)) {
@@ -354,6 +386,10 @@ export function useComposerEditor({
       syncedRef.current.activeMention = null
       setActiveMention(null)
     }
+    if (syncedRef.current.activeParticipantMention !== null) {
+      syncedRef.current.activeParticipantMention = null
+      setActiveParticipantMention(null)
+    }
     if (syncedRef.current.activeSkillMention !== null) {
       syncedRef.current.activeSkillMention = null
       setActiveSkillMention(null)
@@ -393,6 +429,7 @@ export function useComposerEditor({
 
   return {
     activeMention,
+    activeParticipantMention,
     activeSkillMention,
     captureSharePaste,
     clearEditor,

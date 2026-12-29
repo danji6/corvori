@@ -14,7 +14,6 @@ export const listSessionsArgsValidator = v.object({
   search: v.optional(v.string()),
   showHidden: v.optional(v.boolean()),
 })
-
 export type ListSessionsArgs = Infer<typeof listSessionsArgsValidator>
 
 export const sessionSettingsValidator = v.object({
@@ -48,7 +47,6 @@ export const sessionBranchSourceValidator = v.object({
   sessionId: v.id('sessions'),
   messageId: v.id('messages'),
 })
-
 export type SessionBranchSource = Infer<typeof sessionBranchSourceValidator>
 
 export const capabilityCacheFields = {
@@ -65,7 +63,6 @@ export const saveSessionCacheArgsValidator = v.object({
   tools: v.optional(toolManifestValidator),
   historyPresentation: v.optional(historyPresentationValidator),
 })
-
 export type SaveSessionCacheArgs = Infer<typeof saveSessionCacheArgsValidator>
 
 export const createSessionArgsValidator = v.object({
@@ -83,7 +80,6 @@ export const updateSessionArgsValidator = v.object({
   activeAgentId: v.optional(v.union(v.id('agents'), v.null())),
   settings: v.optional(sessionSettingsValidator),
 })
-
 export type UpdateSessionArgs = Infer<typeof updateSessionArgsValidator>
 
 export const importSessionArgsValidator = v.object({
@@ -91,7 +87,6 @@ export const importSessionArgsValidator = v.object({
   subject: v.string(),
   avatars: v.record(v.string(), v.id('_storage')),
 })
-
 export type ImportSessionArgs = Infer<typeof importSessionArgsValidator>
 
 export const branchSessionArgsValidator = v.object({
@@ -99,7 +94,6 @@ export const branchSessionArgsValidator = v.object({
   upToMessageId: v.id('messages'),
   title: v.optional(v.string()),
 })
-
 export type BranchSessionArgs = Infer<typeof branchSessionArgsValidator>
 
 export const beginSessionCopyArgsValidator = v.object({
@@ -110,7 +104,6 @@ export const beginSessionCopyArgsValidator = v.object({
   subject: v.string(),
   token: v.string(),
 })
-
 export type BeginSessionCopyArgs = Infer<typeof beginSessionCopyArgsValidator>
 
 /** A conversation and its settings. */
@@ -184,6 +177,12 @@ export const sessionMemberSchema = v.object({
   role: v.union(v.literal('owner'), v.literal('member')),
 })
 
+export const sessionMuteModeValidator = v.union(
+  v.literal('all'),
+  v.literal('mentions_only'),
+)
+export type SessionMuteMode = Infer<typeof sessionMuteModeValidator>
+
 /** A user’s membership and personal listing state for a session. */
 export const userSessionSchema = v.object({
   browserAccess: v.optional(v.union(v.literal('view'), v.literal('control'))),
@@ -203,6 +202,8 @@ export const userSessionSchema = v.object({
   hidden: v.optional(v.boolean()),
   /** True when the user manually hid this session. */
   userHidden: v.optional(v.boolean()),
+  /** Notification mute preference for this user in this session. */
+  muted: v.optional(sessionMuteModeValidator),
 })
 
 /** A revocable invitation to a session. */

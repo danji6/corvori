@@ -1,5 +1,5 @@
 import type { IconComponent } from '@/components/ui/icons'
-import { BookOpenTextIcon, ChartNoAxesCombinedIcon, CircleHelpIcon, ClipboardListIcon, ClockIcon, CodeIcon, ForwardIcon, GlobeIcon, LibraryIcon, ListIcon, ListTodoIcon, NetworkIcon, PaperclipIcon, PencilIcon, PlugIcon, SearchIcon, SquareTerminalIcon } from '@/components/ui/icons'
+import { BookOpenTextIcon, ChartNoAxesCombinedIcon, CircleHelpIcon, ClipboardListIcon, ClockIcon, CodeIcon, CornerDownRightIcon, ForwardIcon, GlobeIcon, LibraryIcon, ListIcon, ListTodoIcon, NetworkIcon, PaperclipIcon, PencilIcon, PlugIcon, SearchIcon, SquareTerminalIcon } from '@/components/ui/icons'
 import type { BuiltinToolName } from '@cv/core/tool-capabilities'
 import * as ToolNames from '@cv/core/tool-names'
 
@@ -32,7 +32,7 @@ const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
   [ToolNames.VISUALIZE_TOOL_NAME]: ChartNoAxesCombinedIcon,
   [ToolNames.ASK_TOOL_NAME]: CircleHelpIcon,
   [ToolNames.SLEEP_TOOL_NAME]: ClockIcon,
-  [ToolNames.YIELD_TOOL_NAME]: ForwardIcon,
+  [ToolNames.YIELD_TOOL_NAME]: CornerDownRightIcon,
   [ToolNames.LIST_SKILLS_TOOL_NAME]: LibraryIcon,
   [ToolNames.READ_SKILL_TOOL_NAME]: BookOpenTextIcon,
   [ToolNames.SEARCH_MCP_TOOLS_NAME]: PlugIcon,

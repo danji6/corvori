@@ -5,7 +5,7 @@ import { useSmoothedText } from '@/hooks/chat/smoothed-text'
 import { useStreamingCursor } from '@/hooks/chat/streaming-cursor'
 import type { MathMode } from '@/lib/chat'
 import { autoCloseMarkdown, splitAtLastBlock } from '@/lib/markdown/helpers'
-import { type MarkdownComponents, type SkillMentionInfo, remarkStreamingCursor } from '@/lib/markdown/remark'
+import { type MarkdownComponents, type ParticipantMentionInfo, type SkillMentionInfo, remarkStreamingCursor } from '@/lib/markdown/remark'
 import { cn } from '@/lib/utils'
 import type { ReasoningUIPart, TextUIPart } from 'ai'
 import { memo, useMemo } from 'react'
@@ -15,6 +15,7 @@ import { StreamingCodeBlock } from './streaming-code-block'
 type SmoothTextProps = {
   part: TextUIPart | ReasoningUIPart
   skillMentions?: readonly SkillMentionInfo[]
+  participantMentions?: readonly ParticipantMentionInfo[]
 }
 
 const VIEWER_MARKDOWN_CONTEXT: MarkdownContextProps = { isViewer: true }
@@ -91,10 +92,12 @@ const CommittedMarkdown = memo(function CommittedMarkdown({
   text,
   mathMode,
   skillMentions,
+  participantMentions,
 }: {
   text: string
   mathMode: MathMode
   skillMentions?: readonly SkillMentionInfo[]
+  participantMentions?: readonly ParticipantMentionInfo[]
 }) {
   return (
     <MarkdownRenderer
@@ -102,13 +105,18 @@ const CommittedMarkdown = memo(function CommittedMarkdown({
       enableBreaks
       mathMode={mathMode}
       skillMentions={skillMentions}
+      participantMentions={participantMentions}
     >
       {text}
     </MarkdownRenderer>
   )
 })
 
-function SmoothTextComponent({ part, skillMentions }: SmoothTextProps) {
+function SmoothTextComponent({
+  part,
+  skillMentions,
+  participantMentions,
+}: SmoothTextProps) {
   const text = part.text
   const isStreaming = part.state === 'streaming'
   const streamingCursor = useStreamingCursor(text, isStreaming)
@@ -135,6 +143,7 @@ function SmoothTextComponent({ part, skillMentions }: SmoothTextProps) {
             text={committed}
             mathMode={mathMode}
             skillMentions={skillMentions}
+            participantMentions={participantMentions}
           />
         )}
         {tailMd && (
@@ -143,6 +152,7 @@ function SmoothTextComponent({ part, skillMentions }: SmoothTextProps) {
             enableBreaks
             mathMode={mathMode}
             skillMentions={skillMentions}
+            participantMentions={participantMentions}
             remarkPlugins={STREAMING_TAIL_REMARK_PLUGINS}
           >
             {tailMd}

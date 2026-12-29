@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { escapeUnknownTags, hasOnlyAllowedTags } from '@/lib/markdown/html-scan'
 import { findMentions } from '@cv/core/mentions/parse'
+import { findParticipantMentions, type ParticipantMentionKind } from '@cv/core/mentions/participants'
 import { findSkillMentions } from '@cv/core/mentions/skills'
 import type { Components } from 'react-markdown'
 import { SKIP, visit } from 'unist-util-visit'
@@ -23,6 +24,13 @@ export type MarkdownComponents = Omit<Components, 'group'> & {
     origin?: string
     children?: React.ReactNode
   }>
+  'md-participant-mention'?: React.ComponentType<{
+    kind?: string
+    participantid?: string
+    name?: string
+    triggersturn?: string
+    children?: React.ReactNode
+  }>
   'md-streaming-cursor'?: React.ComponentType
 }
 
@@ -31,6 +39,13 @@ export type SkillMentionInfo = {
   skillId: string
   path: string
   origin?: string
+}
+
+export type ParticipantMentionInfo = {
+  kind: ParticipantMentionKind
+  id: string
+  name: string
+  triggersTurn?: boolean
 }
 
 const SKILL_DOLLAR_SENTINEL = '\uE000'
@@ -545,7 +560,7 @@ function splitIndentedLines(node: any, base: number, lines: string[]): any[] {
   })
 }
 
-/** Wraps `@path` / `@"spaced path"` file mentions in a `md-mention` node. */
+/** Wraps `%path` / `%"spaced path"` file mentions in a `md-mention` node. */
 export function remarkMention() {
   return (tree: any) => {
     visit(tree, 'text', (node: any, index, parent: any) => {
@@ -596,7 +611,7 @@ export function protectSkillMentions(
     .map((segment, i) => {
       if (i % 2 === 1 || !segment.includes('$')) return segment
       const matches = findSkillMentions(segment).filter((match) =>
-        Boolean(resolveSkillInfo(match, lookup)),
+        Boolean(resolveSkillInfo(match, lookup))
       )
       if (!matches.length) return segment
       let out = ''
@@ -695,6 +710,64 @@ function resolveSkillInfo(
   return lookup.byId.get(match.ref) ?? lookup.byName.get(match.name)
 }
 
+/** Wraps resolved `@participant` mentions in `md-participant-mention` nodes. */
+export function remarkParticipantMention(
+  mentions: readonly ParticipantMentionInfo[],
+) {
+  return (tree: any) => {
+    if (!mentions.length) return
+    let triggerAssigned = false
+
+    visit(tree, 'text', (node: any, index, parent: any) => {
+      if (
+        index == null
+        || !parent
+        || parent.type === 'md-mention'
+        || parent.type === 'md-skill-mention'
+        || parent.type === 'md-participant-mention'
+      ) return
+      if (!node.value.includes('@')) return
+
+      const matches = findParticipantMentions(node.value, mentions)
+      if (!matches.length) return
+
+      const children: any[] = []
+      let last = 0
+      for (const match of matches) {
+        if (match.start > last) {
+          children.push({
+            type: 'text',
+            value: node.value.slice(last, match.start),
+          })
+        }
+        const triggersTurn = !triggerAssigned && Boolean(match.candidate.triggersTurn)
+        if (triggersTurn) triggerAssigned = true
+        children.push({
+          type: 'md-participant-mention',
+          data: {
+            hName: 'md-participant-mention',
+            hProperties: {
+              kind: match.candidate.kind,
+              participantid: match.candidate.id,
+              name: match.candidate.name,
+              ...(triggersTurn && { triggersturn: 'true' }),
+            },
+          },
+          children: [
+            { type: 'text', value: `@${match.candidate.name}` },
+          ],
+        })
+        last = match.end
+      }
+      if (last < node.value.length) {
+        children.push({ type: 'text', value: node.value.slice(last) })
+      }
+      parent.children.splice(index, 1, ...children)
+      return [SKIP, index + children.length]
+    })
+  }
+}
+
 /** Places a streaming cursor at the final rendered markdown leaf. */
 export function remarkStreamingCursor() {
   return (tree: any) => {
@@ -710,6 +783,7 @@ const inlineCursorContainers = new Set([
   'linkReference',
   'md-mention',
   'md-skill-mention',
+  'md-participant-mention',
   'md-quoted',
   'paragraph',
   'strong',

@@ -1,6 +1,6 @@
 import { useElementHeight, useKeyboardViewport } from '@/hooks'
 import type { useChatStatus, useWorkspaceFileIndex } from '@/hooks/chat'
-import { useActiveSession, useActiveSessionId, useAgentPrompts, useAvatarSize, useChatWidth, useIsAdmin, useLinkedAgents, useSendCooldownUntil, useSessionApprovalMode, useSessionMode, useSettings, useStreamAwaitingAnswer, useStreamAwaitingApproval, useStreamRawStatus, useTypingIndicator, useUnseenTailActivity } from '@/hooks/chat'
+import { useActiveSession, useActiveSessionId, useAgentPrompts, useAvatarSize, useChatWidth, useIsAdmin, useLinkedAgents, useSendCooldownUntil, useSessionApprovalMode, useSessionMode, useSessionParticipants, useSettings, useStreamAwaitingAnswer, useStreamAwaitingApproval, useStreamRawStatus, useTypingIndicator, useUnseenTailActivity } from '@/hooks/chat'
 import { useAnswerReview } from '@/hooks/chat/answer-review'
 import { useApprovalReview } from '@/hooks/chat/approval-review'
 import { useComposerReveal } from '@/hooks/chat/composer-reveal'
@@ -99,10 +99,11 @@ export function ChatSessionView({
   const session = useActiveSession()
   const sessionId = session?._id ?? activeSessionId ?? undefined
   const linkedAgents = useLinkedAgents()
+  const participants = useSessionParticipants()
   const subagentParent = session?.parent
 
   // Composer
-  const { typingUsers, notify, clearTyping, stopTyping } = useTypingIndicator(sessionId) // prettier-ignore
+  const { typingUsers, notify, clearTyping, stopTyping } = useTypingIndicator(sessionId)
   const passiveSend = session?.settings?.passiveSend ?? false
   const streamStatus = useStreamRawStatus()
   const isStopping = streamStatus === 'stopping'
@@ -589,6 +590,7 @@ export function ChatSessionView({
                   inputRef={composerRef}
                   focusOnMount={focusComposerOnMount ?? false}
                   fileIndex={fileIndex}
+                  participants={participants}
                   skillIndex={skillIndex}
                   passiveSend={passiveSend}
                   sendDisabled={sendDisabled}

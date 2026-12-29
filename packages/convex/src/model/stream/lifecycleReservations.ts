@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
+import { findTriggeringAgentInMessage } from '../chat/mentions'
 import { allowsShellReportFollowUp, notATranscriptMarker } from '../messages'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { scheduleStream } from './execution'
@@ -14,6 +15,15 @@ export async function reserveFollowUp(
 
   const boundaryMessage = await earliestUnconsumedMessage(ctx, stream)
   if (!boundaryMessage) return false
+
+  const targetAgentId = await findTriggeringAgentInMessage(ctx, boundaryMessage)
+  if (targetAgentId && targetAgentId !== session.activeAgentId) {
+    const switched = await availableAgentForSession(ctx, session, targetAgentId)
+    if (switched) {
+      await ctx.db.patch(session._id, { activeAgentId: targetAgentId })
+      session.activeAgentId = targetAgentId
+    }
+  }
 
   const continuesTask =
     boundaryMessage.sender.type === 'agent' &&
@@ -131,11 +141,19 @@ export async function availableSessionAgent(
   ctx: MutationCtx,
   session: Doc<'sessions'>,
 ) {
+  if (!session.activeAgentId) return
+  return availableAgentForSession(ctx, session, session.activeAgentId)
+}
+
+async function availableAgentForSession(
+  ctx: MutationCtx,
+  session: Doc<'sessions'>,
+  agentId: Id<'agents'>,
+) {
   if (session.contextLock || session.sessionFilesPending) return
   if (session.settings?.disabled) return
-  if (!session.activeAgentId) return
 
-  const agent = await ctx.db.get(session.activeAgentId)
+  const agent = await ctx.db.get(agentId)
   if (!agent || agent.fileOperationId) return
   if (agent.homeId && (await ctx.db.get(agent.homeId))?.operationId) return
 

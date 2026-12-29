@@ -81,6 +81,8 @@ type TurnReservation = {
   messageId: Id<'messages'>
   invokedBy: Id<'users'>
   silent: boolean
+  /** First linked agent `@mentioned` in a user message, if any. */
+  targetAgentId?: Id<'agents'>
   activeStream: Doc<'streams'> | null
   deferTitle?: boolean
 }
@@ -97,6 +99,7 @@ export async function reserveOrDebounceTurn(
     messageId,
     invokedBy,
     silent,
+    targetAgentId,
     activeStream,
     deferTitle,
     taskRunId,
@@ -104,13 +107,17 @@ export async function reserveOrDebounceTurn(
 ) {
   if (activeStream?.taskRunId) await interruptRun(ctx, activeStream)
   const debounceMs = session.settings?.agentDebounceMs ?? 0
+  const nextAgentId = targetAgentId ?? session.activeAgentId
   const willStream =
-    Boolean(activeStream) || (!silent && Boolean(session.activeAgentId))
+    Boolean(activeStream) || (!silent && Boolean(nextAgentId))
 
-  if (!silent && session.activeAgentId && !activeStream) {
+  if (!silent && nextAgentId && !activeStream) {
+    if (targetAgentId && session.activeAgentId !== targetAgentId) {
+      await ctx.db.patch(session._id, { activeAgentId: targetAgentId })
+    }
     return reserveStream(ctx, {
       sessionId: session._id,
-      agentId: session.activeAgentId,
+      agentId: nextAgentId,
       invokedBy,
       boundaryId: messageId,
       command: { kind: 'invoke' },
@@ -130,6 +137,9 @@ export async function reserveOrDebounceTurn(
       },
     })
   } else if (canDebounceInvoke(activeStream)) {
+    if (targetAgentId && targetAgentId !== activeStream.agentId) {
+      await retargetDebouncedStream(ctx, session, activeStream, targetAgentId)
+    }
     // New messages reschedule the pending turn so the claim reads up to them
     await rescheduleStream(ctx, activeStream, {
       boundaryId: messageId,
@@ -138,6 +148,28 @@ export async function reserveOrDebounceTurn(
   }
 
   if (!willStream && !deferTitle) await scheduleTitle(ctx, session._id)
+}
+
+async function retargetDebouncedStream(
+  ctx: MutationCtx,
+  session: Doc<'sessions'>,
+  stream: Doc<'streams'>,
+  targetAgentId: Id<'agents'>,
+) {
+  const link = await ctx.db
+    .query('sessionAgents')
+    .withIndex('by_sessionId_agentId', (q) =>
+      q.eq('sessionId', session._id).eq('agentId', targetAgentId),
+    )
+    .unique()
+  if (!link) return
+  const agent = await ctx.db.get(targetAgentId)
+  if (!agent) return
+  await assertAgentAvailable(ctx, agent._id)
+  if (session.activeAgentId !== targetAgentId) {
+    await ctx.db.patch(session._id, { activeAgentId: targetAgentId })
+  }
+  await ctx.db.patch(stream._id, { agentId: targetAgentId })
 }
 
 /** Identifies a queued invocation whose context can still absorb new messages. */

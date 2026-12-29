@@ -1,11 +1,12 @@
 /// <reference types="bun-types" />
 import { internal } from '@cv/convex/_generated/api'
 import { acceptYield, cancelYield, expireYield, pauseYield } from '@cv/convex/model/chat/yieldTurn'
+import { resolvePart } from '@cv/convex/model/stream/historyContent'
 import { _claim, _finalizeStopped } from '@cv/convex/model/stream/lifecycle'
 import { wakeSleep } from '@cv/convex/model/stream/sleep'
 import { stopExecution } from '@cv/convex/model/stream/stop'
 import { _suspendStep } from '@cv/convex/model/stream/subagents'
-import { requestYield } from '@cv/convex/model/stream/yieldRequest'
+import { requestMentionYield, requestYield } from '@cv/convex/model/stream/yieldRequest'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import { describe, expect, spyOn, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
@@ -39,6 +40,7 @@ type Fixture = {
   fireAt?: number
   linked?: string[]
   changeSet?: Row
+  yieldConfirmMs?: number
 }
 
 /** A session where Bob's turn holds one yield call. */
@@ -48,6 +50,7 @@ function fixture({
   fireAt,
   linked,
   changeSet,
+  yieldConfirmMs,
 }: Fixture) {
   const parked = phase === 'awaiting_input'
   const stream: Row = {
@@ -77,6 +80,7 @@ function fixture({
     _id: 'session_1',
     ownerId: 'user_1',
     activeAgentId: 'agent_bob',
+    ...(yieldConfirmMs !== undefined && { settings: { yieldConfirmMs } }),
   }
   const content: Row = {
     _id: 'content_1',
@@ -201,6 +205,38 @@ describe('yield request', () => {
     expect(scheduled).toHaveLength(1)
   })
 
+  test('hands off immediately without parking when delay is 0', async () => {
+    const { ctx, stream, session, content, deletes, inserts, scheduled } = fixture({
+      phase: 'streaming',
+      name: 'Alice',
+      yieldConfirmMs: 0,
+    })
+
+    const outcome = await requestYield(ctx, {
+      stream: stream as never,
+      session: session as never,
+      row: content as never,
+      parts: content.parts as unknown[],
+    })
+
+    expect(outcome.parked).toBe(true)
+    expect((stream.state as Row).phase).toBe('streaming')
+    expect((content.parts as unknown[])[0]).toMatchObject({
+      state: 'output-available',
+      output: { accepted: true, agent: 'Alice' },
+    })
+    expect(session.activeAgentId).toBe('agent_alice')
+    expect(deletes).toContain('stream_1')
+    expect(nextTurns(inserts)).toEqual([
+      expect.objectContaining({ agentId: 'agent_alice', invokedBy: 'user_1' }),
+    ])
+    expect(
+      scheduled.some(({ args }) =>
+        getFunctionName(args[1] as never) === 'chat:_expireYield'
+      ),
+    ).toBe(false)
+  })
+
   test('waits for the whole tool batch and hands its recorded results to the successor', async () => {
     const { ctx, stream, session, content, inserts, scheduled } = fixture({
       phase: 'streaming',
@@ -235,11 +271,17 @@ describe('yield request', () => {
 
     const wakeAt = Date.now() + 60_000
     const later = wakeAt + 30_000
-    content.parts = [finished, request, {
-      ...other,
-      state: 'output-available',
-      output: 'second result',
-    }, sleepPart(later, 'sleep_2'), sleepPart(wakeAt)]
+    content.parts = [
+      finished,
+      request,
+      {
+        ...other,
+        state: 'output-available',
+        output: 'second result',
+      },
+      sleepPart(later, 'sleep_2'),
+      sleepPart(wakeAt),
+    ]
     expect(await _suspendStep(ctx, execution)).toBe('suspended')
     expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
     expect(scheduled[0]?.args).toEqual([wakeAt, internal.streams._wakeSleep, execution])
@@ -257,7 +299,9 @@ describe('yield request', () => {
       expect(await _suspendStep(ctx, resumed)).toBe('suspended')
       expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
       expect(scheduled.at(-1)?.args).toEqual([
-        later, internal.streams._wakeSleep, resumed,
+        later,
+        internal.streams._wakeSleep,
+        resumed,
       ])
       clock.mockReturnValue(later)
       await wakeSleep(ctx, resumed)
@@ -422,12 +466,11 @@ describe('yield resolution', () => {
 
   test('cancelling ends the turn without switching agents', async () => {
     const changeSet = { _id: 'changes_1', phase: 'capturing', fileCount: 0 }
-    const { ctx, session, content, deletes, inserts, cancelled, scheduled } =
-      fixture({
-        phase: 'awaiting_input',
-        fireAt: Date.now() + 5000,
-        changeSet,
-      })
+    const { ctx, session, content, deletes, inserts, cancelled, scheduled } = fixture({
+      phase: 'awaiting_input',
+      fireAt: Date.now() + 5000,
+      changeSet,
+    })
 
     await cancelYield(ctx, args)
 
@@ -484,5 +527,145 @@ describe('yield resolution', () => {
       state: 'output-available',
       output: { accepted: false },
     })
+  })
+})
+
+describe('mention-driven yield', () => {
+  test('parks on the first mentioned linked agent without requiring the yield tool', async () => {
+    const { ctx, stream, content, scheduled } = fixture({
+      phase: 'streaming',
+    })
+    content.parts = [
+      { type: 'text', text: 'Over to @Alice and maybe @Carol later.' },
+    ]
+
+    const parked = await requestMentionYield(ctx, stream as never)
+
+    expect(parked).toBe(true)
+    expect(stream.state).toMatchObject({
+      phase: 'awaiting_input',
+      yield: {
+        toolCallId: 'mention:content_1',
+        targetAgentId: 'agent_alice',
+        source: 'mention',
+      },
+    })
+    expect(content.mentions).toEqual([
+      { kind: 'agent', id: 'agent_alice', name: 'Alice', triggersTurn: true },
+      { kind: 'agent', id: 'agent_carol', name: 'Carol' },
+    ])
+    expect((content.parts as unknown[]).at(-1)).toEqual({
+      type: 'mention-yield',
+      yieldId: 'mention:content_1',
+      targetAgentId: 'agent_alice',
+      targetName: 'Alice',
+      state: 'pending',
+    })
+    expect(scheduled).toHaveLength(1)
+  })
+
+  test('hands off immediately on mention without parking when delay is 0', async () => {
+    const { ctx, stream, session, content, deletes, inserts, scheduled } = fixture({
+      phase: 'streaming',
+      yieldConfirmMs: 0,
+    })
+    content.parts = [{ type: 'text', text: 'Over to @Alice now.' }]
+
+    const handled = await requestMentionYield(ctx, stream as never)
+
+    expect(handled).toBe(true)
+    expect((stream.state as Row).phase).toBe('streaming')
+    expect((content.parts as unknown[]).at(-1)).toEqual({
+      type: 'mention-yield',
+      yieldId: 'mention:content_1',
+      targetAgentId: 'agent_alice',
+      targetName: 'Alice',
+      state: 'accepted',
+      agent: 'Alice',
+    })
+    expect(session.activeAgentId).toBe('agent_alice')
+    expect(deletes).toContain('stream_1')
+    expect(nextTurns(inserts)).toEqual([
+      expect.objectContaining({ agentId: 'agent_alice', invokedBy: 'user_1' }),
+    ])
+    expect(
+      scheduled.some(({ args }) =>
+        getFunctionName(args[1] as never) === 'chat:_expireYield'
+      ),
+    ).toBe(false)
+  })
+
+  test('settles mention-yield on accept, cancel, expire, and stop', async () => {
+    const accepted = fixture({ phase: 'streaming' })
+    accepted.content.parts = [{ type: 'text', text: 'Please check @Alice' }]
+    await requestMentionYield(accepted.ctx, accepted.stream as never)
+
+    await acceptYield(accepted.ctx, {
+      sessionId: 'session_1' as never,
+      toolCallId: 'mention:content_1',
+    })
+    expect(accepted.session.activeAgentId).toBe('agent_alice')
+    expect((accepted.content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'accepted',
+      agent: 'Alice',
+    })
+    expect(nextTurns(accepted.inserts)).toEqual([
+      expect.objectContaining({ agentId: 'agent_alice', invokedBy: 'user_2' }),
+    ])
+
+    const cancelled = fixture({ phase: 'streaming' })
+    cancelled.content.parts = [{ type: 'text', text: 'Ask @Alice' }]
+    await requestMentionYield(cancelled.ctx, cancelled.stream as never)
+    await cancelYield(cancelled.ctx, {
+      sessionId: 'session_1' as never,
+      toolCallId: 'mention:content_1',
+    })
+    expect(cancelled.session.activeAgentId).toBe('agent_bob')
+    expect((cancelled.content.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'declined',
+      reason: 'Ada cancelled this request.',
+    })
+    expect(cancelled.content.mentions).toEqual([
+      { kind: 'agent', id: 'agent_alice', name: 'Alice' },
+    ])
+
+    const stopped = fixture({ phase: 'stopping' })
+    stopped.content.parts = [
+      { type: 'text', text: 'Ask @Alice' },
+      {
+        type: 'mention-yield',
+        yieldId: 'mention:content_1',
+        targetAgentId: 'agent_alice',
+        targetName: 'Alice',
+        state: 'pending',
+      },
+    ]
+    await _finalizeStopped(stopped.ctx, { streamId: 'stream_1' as never })
+    const sealed = stopped.patches.find(
+      ({ id, patch }) => id === 'content_1' && Array.isArray(patch.parts),
+    )
+    expect((sealed?.patch.parts as unknown[]).at(-1)).toMatchObject({
+      type: 'mention-yield',
+      state: 'declined',
+    })
+  })
+
+  test('omits mention-yield parts from provider history', async () => {
+    const resolved = await resolvePart(
+      {} as never,
+      {
+        type: 'mention-yield',
+        yieldId: 'mention:content_1',
+        targetAgentId: 'agent_alice',
+        targetName: 'Alice',
+        state: 'accepted',
+        agent: 'Alice',
+      },
+      'assistant',
+      {} as never,
+    )
+    expect(resolved).toBeUndefined()
   })
 })

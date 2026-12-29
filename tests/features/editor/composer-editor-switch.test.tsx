@@ -169,11 +169,20 @@ test('normal typing and cursor moves do not re-render useComposerEditor consumer
   })
   expect(renders).toBe(settledRenders)
 
-  // Typing an @mention updates activeMention with exact PM bounds.
+  // Typing a %path mention updates activeMention with exact PM bounds.
   act(() => {
     editor!.commands.setTextSelection(editor!.state.doc.content.size - 1)
-    editor!.commands.insertContent(' @src/app')
+    editor!.commands.insertContent(' %src/app')
   })
   expect(latest.activeMention).toMatchObject({ query: 'src/app' })
-  expect(latest.activeMention!.end - latest.activeMention!.start).toBe('@src/app'.length)
+  expect(latest.activeMention!.end - latest.activeMention!.start).toBe('%src/app'.length)
+
+  // Typing an @participant mention updates activeParticipantMention with exact PM bounds.
+  act(() => {
+    editor!.commands.insertContent(' @Alice')
+  })
+  expect(latest.activeParticipantMention).toMatchObject({ query: 'Alice' })
+  expect(
+    latest.activeParticipantMention!.end - latest.activeParticipantMention!.start,
+  ).toBe('@Alice'.length)
 })

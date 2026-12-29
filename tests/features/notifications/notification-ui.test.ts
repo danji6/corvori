@@ -45,6 +45,20 @@ describe('notification presentation', () => {
     expect(notificationBody({ ...item, kind: 'input_required' } as never)).toBe(
       'A concise answer',
     )
+    expect(
+      notificationTitle({
+        ...item,
+        kind: 'user_message',
+        mentioned: true,
+      } as never),
+    ).toBe('Ada mentioned you')
+    expect(
+      notificationTitle({
+        ...item,
+        kind: 'turn_completed',
+        mentioned: true,
+      } as never),
+    ).toBe('Ada mentioned you')
   })
 })
 

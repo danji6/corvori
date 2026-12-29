@@ -101,6 +101,7 @@ import type * as model_chat_compactionQueue from "../model/chat/compactionQueue.
 import type * as model_chat_controls from "../model/chat/controls.js";
 import type * as model_chat_identities from "../model/chat/identities.js";
 import type * as model_chat_index from "../model/chat/index.js";
+import type * as model_chat_mentions from "../model/chat/mentions.js";
 import type * as model_chat_messageAttachments from "../model/chat/messageAttachments.js";
 import type * as model_chat_messageMutationGuards from "../model/chat/messageMutationGuards.js";
 import type * as model_chat_mutations from "../model/chat/mutations.js";
@@ -271,6 +272,7 @@ import type * as model_session_folders from "../model/session/folders.js";
 import type * as model_session_memberships from "../model/session/memberships.js";
 import type * as model_session_messagePreviews from "../model/session/messagePreviews.js";
 import type * as model_session_models from "../model/session/models.js";
+import type * as model_session_participants from "../model/session/participants.js";
 import type * as model_session_personalFolders from "../model/session/personalFolders.js";
 import type * as model_session_presence from "../model/session/presence.js";
 import type * as model_session_searchCandidates from "../model/session/searchCandidates.js";
@@ -703,6 +705,7 @@ declare const fullApi: ApiFromModules<{
   "model/chat/controls": typeof model_chat_controls;
   "model/chat/identities": typeof model_chat_identities;
   "model/chat/index": typeof model_chat_index;
+  "model/chat/mentions": typeof model_chat_mentions;
   "model/chat/messageAttachments": typeof model_chat_messageAttachments;
   "model/chat/messageMutationGuards": typeof model_chat_messageMutationGuards;
   "model/chat/mutations": typeof model_chat_mutations;
@@ -873,6 +876,7 @@ declare const fullApi: ApiFromModules<{
   "model/session/memberships": typeof model_session_memberships;
   "model/session/messagePreviews": typeof model_session_messagePreviews;
   "model/session/models": typeof model_session_models;
+  "model/session/participants": typeof model_session_participants;
   "model/session/personalFolders": typeof model_session_personalFolders;
   "model/session/presence": typeof model_session_presence;
   "model/session/searchCandidates": typeof model_session_searchCandidates;

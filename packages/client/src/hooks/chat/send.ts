@@ -192,6 +192,8 @@ async function prepareSend(options: SendSnapshotOptions) {
     content: pending.content.trim(),
     ...(role !== 'user' && { role }),
     ...(pending.silent && { silent: true }),
+    ...(pending.passive && { passive: true }),
+    ...(pending.mentions?.length && { mentions: pending.mentions }),
     ...(replyQuotes?.length && {
       replyReferences: replyQuotes.map(({ target, selection }) => ({
         messageId: target.id,

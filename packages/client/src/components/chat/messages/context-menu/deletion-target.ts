@@ -1,5 +1,5 @@
 import type { MessageRecord } from '@/lib/chat'
-import { groupPartAddresses, isRenderablePartGroup } from '@/lib/chat/parts'
+import { groupPartAddresses, isFoldedFooterHandoffGroup, isRenderablePartGroup } from '@/lib/chat/parts'
 import type { MessageRow, SegmentGroups } from '@/lib/chat/rows'
 import { isReasoningUIPart } from '@/lib/chat/ui-parts'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs } from '@cv/convex/validators/messages'
@@ -116,6 +116,7 @@ export function resolveDeletionTarget({
           && entry.groups.some(
             (g, i) =>
               (entry.segmentIndex > segmentIndex || i > groupIndex)
+              && !isFoldedFooterHandoffGroup(g)
               && isRenderablePartGroup(g),
           ),
       )

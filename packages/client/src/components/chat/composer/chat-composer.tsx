@@ -6,12 +6,13 @@ import { useComposerCloseGuard } from '@/hooks/chat/composer-close-guard'
 import type { ComposerHandle } from '@/hooks/chat/composer-editor'
 import { COMPOSER_FULLSCREEN_ID, useComposerEditor } from '@/hooks/chat/composer-editor'
 import { useComposerMentions } from '@/hooks/chat/composer-mentions'
+import { useComposerParticipantMentions } from '@/hooks/chat/composer-participant-mentions'
 import { useComposerSharePaste } from '@/hooks/chat/composer-share-paste'
 import { type ComposerSkillIndex, useComposerSkillMentions } from '@/hooks/chat/composer-skills'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { useFullscreenView } from '@/hooks/fullscreen'
-import type { PendingMessage } from '@/lib/chat'
+import type { PendingMessage, SessionParticipant } from '@/lib/chat'
 import type { CommandAvailabilityContext, CommandDefinition } from '@/lib/chat/commands'
 import { commandRegistry } from '@/lib/chat/commands'
 import { getReplyTargets, setReplyTargets } from '@/lib/chat/reply-target-store'
@@ -38,6 +39,7 @@ import { ComposerLayoutProvider, useMeasuredComposerLayout } from './composer-la
 import { ComposerSendFailure } from './composer-send-failure'
 import type { ComposerToolbarMode } from './composer-toolbar'
 import { ComposerActions } from './composer-toolbar'
+import { ParticipantMentionPicker } from './participant-mention-picker'
 import { SendButton } from './send-button'
 import { SkillMentionPicker } from './skill-mention-picker'
 
@@ -82,8 +84,10 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   /** Imperative handle for focusing the composer. */
   inputRef?: React.Ref<ComposerHandle>
   focusOnMount?: boolean
-  /** Workspace file index enabling `@path/to/file` mention autocomplete. */
+  /** Workspace file index enabling `%path/to/file` mention autocomplete. */
   fileIndex?: WorkspaceFileIndex
+  /** Session participants enabling `@participant` mention autocomplete. */
+  participants?: readonly SessionParticipant[]
   /** Session or draft skill index enabling `$skill` mention autocomplete. */
   skillIndex?: ComposerSkillIndex
   /** Whether agent invocation should be non-automatic. */
@@ -124,6 +128,7 @@ export function ChatComposer({
   inputRef,
   focusOnMount = true,
   fileIndex,
+  participants,
   skillIndex,
   passiveSend = false,
   sendDisabled = false,
@@ -170,6 +175,7 @@ export function ChatComposer({
 
   const {
     activeMention,
+    activeParticipantMention,
     activeSkillMention,
     captureSharePaste,
     clearEditor,
@@ -249,6 +255,7 @@ export function ChatComposer({
 
   function clearComposer() {
     clearEditor()
+    participantMentions.clearHints()
     attachments.clearAttachmentDraft()
   }
 
@@ -282,6 +289,13 @@ export function ChatComposer({
     fileIndex,
     resetKey: draftKey,
   })
+  const participantMentions = useComposerParticipantMentions({
+    activeMention: activeParticipantMention,
+    editorRef,
+    enabled: Boolean(participants?.length) && !isCommandMode && !isShellMode,
+    participants,
+    resetKey: draftKey,
+  })
   const skillMentions = useComposerSkillMentions({
     activeSkillMention,
     editorRef,
@@ -298,7 +312,7 @@ export function ChatComposer({
     return refs
   }, [skillIndex?.skills])
 
-  function handleSubmit(silent = false) {
+  function handleSubmit(mode: 'normal' | 'passive' | 'silent' = 'normal') {
     if (attachmentDialogOpen || props.inert || isSending() || shares.isResolving) {
       return
     }
@@ -307,18 +321,21 @@ export function ChatComposer({
       return
     }
     if (matchedCommand) {
-      handleCommandSelect(matchedCommand, silent)
+      handleCommandSelect(matchedCommand, mode !== 'normal')
       return
     }
     if (sendBlocked) return
 
     const editor = editorRef.current
+    const mentionHints = participantMentions.getHints()
     const pending: PendingMessage = {
       content: editor ? serializeContent(editor) : '',
       files: attachments.fileParts,
       originalFiles: attachments.originalFiles,
       pastedText: attachments.pastedText,
-      ...(silent && { silent: true }),
+      ...(mode === 'silent' && { silent: true }),
+      ...(mode === 'passive' && { passive: true }),
+      ...(mentionHints?.length && { mentions: mentionHints }),
     }
     const embeddableIds = pending.files.flatMap(({ id, canEmbed }) =>
       canEmbed ? [id] : []
@@ -403,6 +420,7 @@ export function ChatComposer({
     onInterpreterEnter: () => boolean,
   ): boolean {
     if (mentions.handleKey(e)) return true
+    if (participantMentions.handleKey(e)) return true
     if (skillMentions.handleKey(e)) return true
 
     // Escape stops an in-flight or debouncing agent turn if not fullscreen
@@ -434,10 +452,10 @@ export function ChatComposer({
     if (modifier) {
       if (!hasContent) {
         // Without content it invokes the agent
-        if (canContinue) handleSubmit()
+        if (canContinue) handleSubmit('normal')
         return true
       }
-      handleSubmit(!passiveSend)
+      handleSubmit(passiveSend ? 'normal' : 'silent')
       return true
     }
 
@@ -445,17 +463,17 @@ export function ChatComposer({
     const isSendChord = invertSend ? e.shiftKey : !e.shiftKey
     if (isSendChord) {
       if (!hasContent) {
-        if (canContinue) handleSubmit()
+        if (canContinue) handleSubmit('normal')
         return true
       }
-      // Primary send (silent when passiveSend is on)
-      handleSubmit(passiveSend)
+      // Primary send (passive when passiveSend is on; `@Agent` still invokes)
+      handleSubmit(passiveSend ? 'passive' : 'normal')
       return true
     }
 
     // Keep plain Enter available for continuation when send is inverted.
     if (!e.shiftKey && !hasContent && canContinue) {
-      handleSubmit()
+      handleSubmit('normal')
       return true
     }
 
@@ -562,7 +580,15 @@ export function ChatComposer({
               onSelect={mentions.select}
             />
           )}
-          {!mentions.open && skillMentions.open && (
+          {!mentions.open && participantMentions.open && (
+            <ParticipantMentionPicker
+              matches={participantMentions.matches}
+              selectedIndex={participantMentions.selectedIndex}
+              onSelectedIndexChange={participantMentions.setSelectedIndex}
+              onSelect={participantMentions.select}
+            />
+          )}
+          {!mentions.open && !participantMentions.open && skillMentions.open && (
             <SkillMentionPicker
               matches={skillMentions.matches}
               ambiguous={skillMentions.ambiguous}
@@ -623,6 +649,7 @@ export function ChatComposer({
                   autoFocus={focusOnMount}
                   editorClassName='pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!'
                   skillRefs={skillRefs}
+                  participantCandidates={participants}
                   onReady={handleEditorReady}
                   handleKeyDown={(_view, event, onInterpreterEnter) =>
                     handleEditorKeyDown(event, onInterpreterEnter)}
@@ -659,7 +686,7 @@ export function ChatComposer({
                     || shellBlocked}
                   canSendSilently={hasContent && !isStop}
                   canContinueAgent={canContinue}
-                  onSend={handleSubmit}
+                  onSend={(silent) => handleSubmit(silent ? 'silent' : 'normal')}
                   onStop={onStop}
                   onContinueAgent={onContinueAgent}
                 />

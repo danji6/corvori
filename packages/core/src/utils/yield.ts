@@ -18,15 +18,32 @@ export type PendingYieldPart = {
 export function isPendingYieldPart(part: unknown): part is PendingYieldPart {
   const typed = part as Partial<PendingYieldPart>
   return (
-    typed?.type === ToolNames.YIELD_TOOL_PART_TYPE &&
-    typed.state === 'input-available' &&
-    typeof typed.toolCallId === 'string'
+    typed?.type === ToolNames.YIELD_TOOL_PART_TYPE
+    && typed.state === 'input-available'
+    && typeof typed.toolCallId === 'string'
   )
 }
 
 /** Whether a provider step still contains an unsettled yield call. */
 export function hasPendingYield(parts: readonly unknown[]): boolean {
   return parts.some(isPendingYieldPart)
+}
+
+/** Marks a matching pending yield call as accepted by the given agent. */
+export function acceptYieldPart<T>(
+  parts: readonly T[],
+  toolCallId: string,
+  agent: string,
+): T[] {
+  return parts.map((part) =>
+    isPendingYieldPart(part) && part.toolCallId === toolCallId
+      ? ({
+        ...part,
+        state: 'output-available',
+        output: { accepted: true, agent },
+      } as T)
+      : part
+  )
 }
 
 /** Settles pending yield calls with a model-facing result. */
@@ -37,7 +54,7 @@ export function settleYieldParts<T>(
   return parts.map((part) =>
     isPendingYieldPart(part)
       ? ({ ...part, state: 'output-available', output } as T)
-      : part,
+      : part
   )
 }
 
@@ -51,6 +68,47 @@ export function failYieldParts<T>(parts: readonly T[], errorText: string): T[] {
   return parts.map((part) =>
     isPendingYieldPart(part)
       ? ({ ...part, state: 'output-error', errorText } as T)
-      : part,
+      : part
+  )
+}
+
+export type MentionYieldPart = {
+  type: 'mention-yield'
+  yieldId: string
+  targetAgentId: string
+  targetName: string
+  state: 'pending' | 'accepted' | 'declined'
+  agent?: string
+  reason?: string
+}
+
+/** Narrows a persisted segment part to an agent-mention handoff block. */
+export function isMentionYieldPart(part: unknown): part is MentionYieldPart {
+  const typed = part as Partial<MentionYieldPart>
+  return (
+    typed?.type === 'mention-yield'
+    && typeof typed.yieldId === 'string'
+    && typeof typed.targetAgentId === 'string'
+    && typeof typed.targetName === 'string'
+  )
+}
+
+/** Narrows a persisted segment part to an unsettled mention handoff block. */
+export function isPendingMentionYieldPart(
+  part: unknown,
+): part is MentionYieldPart & { state: 'pending' } {
+  return isMentionYieldPart(part) && part.state === 'pending'
+}
+
+/** Settles pending mention handoffs as declined when the user stops the turn. */
+export function settleAbortedMentionYieldParts<T>(parts: readonly T[]): T[] {
+  return parts.map((part) =>
+    isPendingMentionYieldPart(part)
+      ? ({
+        ...part,
+        state: 'declined',
+        reason: ABORTED_YIELD_TOOL_OUTPUT.reason,
+      } as T)
+      : part
   )
 }

@@ -5,7 +5,7 @@ import { error } from '../../errors'
 import { type AuthMutationCtx, requireRole } from '../../functions'
 import type { ApprovalMode, RevokeSessionApprovalArgs } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
-import type { UpdateSessionArgs } from '../../validators/sessions'
+import type { SessionMuteMode, UpdateSessionArgs } from '../../validators/sessions'
 import { demoteToDraft, dismissPlanReview } from '../plans'
 import { ensureForUser as ensureSettingsForUser } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
@@ -159,6 +159,18 @@ export async function setHidden(
   const { membership } = await requireMember(ctx, sessionId, ctx.userId)
   await ctx.db.patch(membership._id, { userHidden: hidden || undefined })
   await setSearchHidden(ctx, sessionId, ctx.userId, hidden)
+}
+
+/** Updates this member's notification mute preference for a session. */
+export async function setMuted(
+  ctx: AuthMutationCtx,
+  {
+    sessionId,
+    mode,
+  }: { sessionId: Id<'sessions'>; mode: SessionMuteMode | null },
+) {
+  const { membership } = await requireMember(ctx, sessionId, ctx.userId)
+  await ctx.db.patch(membership._id, { muted: mode ?? undefined })
 }
 
 export async function _patchEnvironment(

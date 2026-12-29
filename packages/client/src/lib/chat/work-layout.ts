@@ -2,7 +2,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart, UIMessage } from 'ai'
 import { isReasoningUIPart, isToolUIPart } from './ui-parts'
 
-import { isRenderablePartGroup, type PartGroup } from './parts'
+import { isFoldedFooterHandoffGroup, isRenderablePartGroup, type PartGroup } from './parts'
 import type { SegmentGroups } from './rows'
 import type { MessageRecord } from './types'
 
@@ -141,6 +141,7 @@ function renderableGroups(slices: SegmentGroups[]): LayoutGroup[] {
   return slices.flatMap((slice) =>
     slice.groups.flatMap((group, groupIndex) => {
       if (group.type === 'single' && isReasoningUIPart(group.part)) return []
+      if (isFoldedFooterHandoffGroup(group)) return []
       if (!isRenderablePartGroup(group)) return []
       return [{ group, groupIndex, segmentIndex: slice.segmentIndex }]
     })

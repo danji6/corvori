@@ -681,3 +681,108 @@ describe('tool rows', () => {
     expect(locate(parts, record, 'call-1')).toBeUndefined()
   })
 })
+
+describe('footer hand-off folding', () => {
+  const sender = {
+    sender: { type: 'agent', id: 'agent_1' },
+    senderName: 'Bob',
+    selectedVersion: 1,
+    versionCount: 1,
+    segments: [{ index: 0, partCount: 2 }],
+    hasOlderSegments: false,
+    hasNewerSegments: false,
+  } as unknown as MessageRecord
+
+  test('folds settled mention-yield and tool-yield parts into the message footer', () => {
+    const mentionYield = {
+      type: 'mention-yield',
+      yieldId: 'mention:content_1',
+      targetAgentId: 'agent_2',
+      targetName: 'Alice',
+      state: 'accepted',
+      agent: 'Alice',
+    } as unknown as UIMessage['parts'][number]
+
+    const mentionRows = buildRows(
+      ['message-1'],
+      () => message([textPart, mentionYield]),
+      () => sender,
+    )
+    expect(mentionRows.map((row) => row.key)).toEqual([
+      'h:message-1',
+      'g:message-1:s0:text:0',
+      'f:message-1',
+    ])
+    expect(mentionRows.at(-1)).toMatchObject({
+      kind: 'footer',
+      handoff: { accepted: true, agent: 'Alice' },
+    })
+
+    const toolYield = {
+      type: 'tool-yield',
+      toolCallId: 'yield_1',
+      state: 'output-available',
+      input: { name: 'Alice' },
+      output: { accepted: false, reason: 'Ada cancelled this request.' },
+    } as unknown as UIMessage['parts'][number]
+
+    const toolRows = buildRows(
+      ['message-1'],
+      () => message([textPart, toolYield]),
+      () => sender,
+    )
+    expect(toolRows.map((row) => row.key)).toEqual([
+      'h:message-1',
+      'g:message-1:s0:text:0',
+      'f:message-1',
+    ])
+    expect(toolRows.at(-1)).toMatchObject({
+      kind: 'footer',
+      handoff: { accepted: false, reason: 'Ada cancelled this request.' },
+    })
+  })
+
+  test('keeps pending hand-off confirmations and failed yield tool calls inline', () => {
+    const pendingMention = {
+      type: 'mention-yield',
+      yieldId: 'mention:content_1',
+      targetAgentId: 'agent_2',
+      targetName: 'Alice',
+      state: 'pending',
+    } as unknown as UIMessage['parts'][number]
+
+    const pendingRows = buildRows(
+      ['message-1'],
+      () => message([textPart, pendingMention]),
+      () => sender,
+    )
+    expect(pendingRows.map((row) => row.key)).toEqual([
+      'h:message-1',
+      'g:message-1:s0:text:0',
+      'g:message-1:s0:mention-yield:mention:content_1',
+      'f:message-1',
+    ])
+    expect((pendingRows.at(-1) as { handoff?: unknown }).handoff).toBeUndefined()
+
+    const failedTool = {
+      type: 'tool-yield',
+      toolCallId: 'yield_err',
+      state: 'output-error',
+      input: { name: 'Dave' },
+      errorText: 'No other agent named "Dave" is in this conversation.',
+    } as unknown as UIMessage['parts'][number]
+
+    const failedRows = buildRows(
+      ['message-1'],
+      () => message([textPart, failedTool]),
+      () => sender,
+    )
+    expect(failedRows.map((row) => row.key)).toEqual([
+      'h:message-1',
+      'g:message-1:s0:text:0',
+      'g:message-1:s0:tool:yield_err',
+      'f:message-1',
+    ])
+    expect((failedRows.at(-1) as { handoff?: unknown }).handoff).toBeUndefined()
+  })
+})

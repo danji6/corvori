@@ -5,9 +5,9 @@ export type MentionEntry = { path: string; isDir: boolean }
 const workspacePrefix = 'workspace://'
 
 /**
- * Resolve `@`-mention candidates from a flat file index.
+ * Resolve `%`-mention candidates from a flat file index.
  *
- * - `@` (empty) or a query ending in `/` lists the immediate children of that
+ * - `%` (empty) or a query ending in `/` lists the immediate children of that
  *   directory, like `ls` (directories first, then files).
  * - Any other query fuzzy-searches the whole tree (files and directories).
  */

@@ -2,7 +2,7 @@ import type { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { SessionSummary } from '@cv/convex/model/session/types'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
-import type { ReplyQuote, ReplySelection } from '@cv/convex/validators/messages'
+import type { MessageMention, MessageMentionHint, ReplyQuote, ReplySelection } from '@cv/convex/validators/messages'
 import type { TokenUsage } from '@cv/convex/validators/providers'
 import type { ApproveToolArgs as CoreApproveToolArgs, CreateAgentArgs as CoreCreateAgentArgs, MessageRole, SessionListItem as CoreSessionListItem, SessionMember as CoreSessionMember, SessionParticipant as CoreSessionParticipant, UpdateAgentArgs as CoreUpdateAgentArgs } from '@cv/core/types'
 import type { ChatStatus, FileUIPart, UIMessage } from 'ai'
@@ -58,6 +58,7 @@ export type MessageSegmentInfo = {
   /** Serialized size of the projected segment content. */
   sizeBytes: number
   linkPreviews?: TranscriptLinkPreview[]
+  mentions?: MessageMention[]
 }
 
 export type MessageRecord =
@@ -130,6 +131,10 @@ export type PendingMessage = {
   /** Converted text pastes keyed by attachment occurrence ID. */
   pastedText?: Record<string, { text: string; position: number }>
   silent?: boolean
+  /** True when sent via Passive Send; `@Agent` mentions still invoke the agent. */
+  passive?: boolean
+  /** Disambiguation hints from the composer's `@participant` picker. */
+  mentions?: MessageMentionHint[]
   /** References attached to this send, in the order they were added. */
   replyQuotes?: readonly ReplyTarget[]
 }

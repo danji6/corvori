@@ -449,6 +449,7 @@ function GroupRow({
                 : group}
               segmentIndex={row.segmentIndex}
               linkPreviews={segment?.linkPreviews}
+              mentions={segment?.mentions}
               attachmentIds={attachmentIds}
               partMeta={partMeta}
             />

@@ -227,6 +227,7 @@ describe('sessions.list', () => {
       'hidden',
       'lastMessageAt',
       'lastMessagePreview',
+      'muted',
       'owned',
       'participants',
       'pinned',

@@ -21,6 +21,7 @@ import { removeDeliveriesForParts } from '../shell/outputDeliveries'
 import { releaseAnchoredContextNotes } from '../stream/contextNotes'
 import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
+import { refreshSegmentMentions } from './mentions'
 import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
 import { removeQuoteLinks, replaceReplyQuotes } from './quoteLinks'
 import { forgetQuotedMessage } from './replies'
@@ -50,6 +51,9 @@ export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
   await removePresentationParts(ctx, message, removed)
   await deleteToolOutput(ctx, removed)
   await replaceSelectedContent(ctx, message, parts)
+  if (segments[0]) {
+    await refreshSegmentMentions(ctx, message.sessionId, segments[0], parts)
+  }
   if (args.removeReplyQuote) await clearReplyQuote(ctx, message)
   await removeUnreferencedAttachmentsForParts(ctx, message._id, removed)
 
@@ -93,6 +97,7 @@ export async function editMessagePart(
   parts[args.partIndex] = { ...edited, text: args.text }
 
   await setSegmentParts(ctx, message, row, parts)
+  await refreshSegmentMentions(ctx, message.sessionId, row, parts)
   if (args.removeReplyQuote) await clearReplyQuote(ctx, message)
 
   await reserveSegmentEvaluation(ctx, {

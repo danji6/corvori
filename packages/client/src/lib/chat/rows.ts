@@ -7,7 +7,7 @@ import type { CombinedWork } from './adjacent-work'
 import { foldAdjacentWork, workForMessage } from './adjacent-work'
 import { isHiddenMessage, messageExtra } from './messages'
 import { groupNoteRows } from './note-rows'
-import { groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
+import { type FooterHandoff, groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
 import type { SenderGroupFooter } from './sender-groups'
 import { isTranscriptDivider, messageSenderKey, senderGroupFooters } from './sender-groups'
 import { linkShellReportRows } from './shell-work-reports'
@@ -186,16 +186,18 @@ export type BuildRowsOptions = {
   resolveWorkId?: ResolveWorkId
 }
 
-/** Whether a message footer has controls, an error, or timing to display. */
+/** Whether a message footer has controls, an error, timing, or a hand-off to display. */
 export function hasFooterContent(
   meta: MessageRecord | undefined,
   duration: number | undefined,
   actions?: boolean,
+  handoff?: FooterHandoff,
 ): boolean {
   return Boolean(
     meta?.metadata?.error
       || (meta?.versionCount ?? 1) > 1
       || duration !== undefined
+      || handoff
       || actions,
   )
 }
@@ -421,7 +423,12 @@ export function buildRows(
 
     const footer = summary ? undefined : footers.get(id)
     const ownFooter = footer?.messageId === id ? footer : undefined
-    const hasFooter = hasFooterContent(meta, ownFooter?.duration, ownFooter?.actions)
+    const hasFooter = hasFooterContent(
+      meta,
+      ownFooter?.duration,
+      ownFooter?.actions,
+      ownFooter?.handoff,
+    )
     if (first || (!summary && (processing || hasFooter))) {
       const key = firstKey(`f:${renderId}`)
       emittedFooterKeys.add(key)

@@ -9,6 +9,8 @@ export type SessionParticipant<
   avatarId?: AvatarId
 }
 
+export type SessionMuteMode = 'all' | 'mentions_only'
+
 export type SessionListItem<
   Session extends { _id: string } = { _id: string },
   UserId extends string = string,
@@ -23,6 +25,7 @@ export type SessionListItem<
   folderPath?: string
   folderIcon?: string
   hidden?: boolean // the current user hid this session from their sidebar
+  muted?: SessionMuteMode
 }
 
 /** A member as the participant list renders it. */

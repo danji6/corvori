@@ -64,6 +64,7 @@ export async function notifyUserMessage(
     actorAvatarId?: Id<'avatars'>
     preview: string
     sourceMessageId: Id<'messages'>
+    mentionedUserIds?: ReadonlySet<Id<'users'>>
   },
 ) {
   await fanOut(
@@ -80,6 +81,7 @@ export async function notifyUserMessage(
       excludedUserId: args.senderId,
       members: args.members,
       sessionTitle: args.sessionTitle,
+      mentionedUserIds: args.mentionedUserIds,
     },
   )
 }
@@ -95,6 +97,8 @@ export async function notifyAgentEvent(
     sourceMessageId?: Id<'messages'>
     approval?: NotificationApproval
     request?: NotificationRequest
+    mentionedUserIds?: ReadonlySet<Id<'users'>>
+    onlyMentioned?: boolean
   },
 ) {
   const [session, agent] = await Promise.all([
@@ -103,16 +107,23 @@ export async function notifyAgentEvent(
   ])
   if (!session || session.parent || !agent) return
 
-  await fanOut(ctx, {
-    sessionId: args.sessionId,
-    kind: args.kind,
-    actorName: agent.name,
-    actorAvatarId: agent.avatarId,
-    preview: args.preview,
-    sourceMessageId: args.sourceMessageId,
-    approval: args.approval,
-    request: args.request,
-  })
+  await fanOut(
+    ctx,
+    {
+      sessionId: args.sessionId,
+      kind: args.kind,
+      actorName: agent.name,
+      actorAvatarId: agent.avatarId,
+      preview: args.preview,
+      sourceMessageId: args.sourceMessageId,
+      approval: args.approval,
+      request: args.request,
+    },
+    {
+      mentionedUserIds: args.mentionedUserIds,
+      onlyMentioned: args.onlyMentioned,
+    },
+  )
 }
 
 /** Creates an independent, described notification for each pending tool call. */
@@ -206,6 +217,8 @@ async function fanOut(
     excludedUserId?: Id<'users'>
     members?: Doc<'userSessions'>[]
     sessionTitle?: string
+    mentionedUserIds?: ReadonlySet<Id<'users'>>
+    onlyMentioned?: boolean
   },
 ) {
   const sessionTitle = options?.sessionTitle
@@ -223,7 +236,16 @@ async function fanOut(
   )
   if (recipients.length === 0) return
 
+  const isActionableRequest = Boolean(event.request)
+  const mentionedUserIds = options?.mentionedUserIds
+  const onlyMentioned = Boolean(options?.onlyMentioned)
+
   const deliver = async (member: Doc<'userSessions'>) => {
+    const isMentioned = !isActionableRequest
+      && Boolean(mentionedUserIds?.has(member.userId))
+    if (!shouldNotifyMember(member, isActionableRequest, isMentioned, onlyMentioned)) {
+      return
+    }
     const duplicate = event.request
       && (await hasRequest(ctx, member.userId, event.request))
     if (duplicate) return
@@ -240,6 +262,7 @@ async function fanOut(
       request: event.request,
       requestState: event.request ? 'pending' : undefined,
       attention: event.request ? true : undefined,
+      mentioned: isMentioned ? true : undefined,
     })
   }
 
@@ -248,6 +271,19 @@ async function fanOut(
     return
   }
   await Promise.all(recipients.map(deliver))
+}
+
+function shouldNotifyMember(
+  member: Pick<Doc<'userSessions'>, 'muted'>,
+  isActionableRequest: boolean,
+  isMentioned: boolean,
+  onlyMentioned: boolean,
+): boolean {
+  if (isActionableRequest) return true
+  if (onlyMentioned && !isMentioned) return false
+  if (member.muted === 'all') return false
+  if (member.muted === 'mentions_only') return isMentioned
+  return true
 }
 
 async function resolveSessionTitle(

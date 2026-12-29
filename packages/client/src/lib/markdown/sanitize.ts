@@ -12,6 +12,7 @@ export const sanitizeSchema: SanitizeSchema = {
     'md-quoted',
     'md-mention',
     'md-skill-mention',
+    'md-participant-mention',
     'md-streaming-cursor',
   ],
   attributes: {
@@ -30,6 +31,7 @@ export const sanitizeSchema: SanitizeSchema = {
     'md-meta': ['content'],
     'md-mention': ['path'],
     'md-skill-mention': ['path', 'origin'],
+    'md-participant-mention': ['kind', 'participantid', 'name', 'triggersturn'],
     // Allow HTML with inline styling
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'style', 'className'],
   },

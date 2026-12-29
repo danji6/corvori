@@ -2,7 +2,7 @@ import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
 import { isHiddenMessage, isPendingMessage } from './messages'
-import { isShellReportPart, isSubagentReportPart } from './parts'
+import { findSettledHandoff, type FooterHandoff, isShellReportPart, isSubagentReportPart } from './parts'
 import type { MessageRow } from './rows'
 import type { MessageRecord, PartMetadata } from './types'
 
@@ -75,6 +75,7 @@ export type SenderGroupFooter = {
   /** Message the footer acts on (differs from the tail row when a report trails). */
   messageId: string
   duration?: number
+  handoff?: FooterHandoff
   actions?: boolean
   pending?: true
 }
@@ -103,16 +104,18 @@ export function senderGroupFooters({
   let ownerMessage: UIMessage | undefined
   let ownerRecord: MessageRecord | undefined
   let duration = 0
+  let handoff: FooterHandoff | undefined
   let pending = false
 
   const finishGroup = () => {
     if (!tailId || !ownerId || !ownerMessage) return
     const actions = hasGroupActions(ownerMessage, ownerRecord)
     const totalDuration = duration > 0 ? duration : undefined
-    if (!actions && totalDuration === undefined) return
+    if (!actions && totalDuration === undefined && !handoff) return
     footers.set(tailId, {
       messageId: ownerId,
       ...(totalDuration !== undefined && { duration: totalDuration }),
+      ...(handoff && { handoff }),
       ...(actions && { actions: true }),
       ...(pending && { pending: true }),
     })
@@ -134,6 +137,7 @@ export function senderGroupFooters({
       ownerMessage = undefined
       ownerRecord = undefined
       duration = 0
+      handoff = undefined
       pending = false
     }
     previousKey = key
@@ -147,6 +151,8 @@ export function senderGroupFooters({
     if (messageDisplayRole(message, record) === 'assistant') {
       duration += Math.max(0, getPartMetadata(id)?.duration ?? 0)
     }
+    const settledHandoff = findSettledHandoff(message)
+    if (settledHandoff) handoff = settledHandoff
     pending ||= isPendingMessage(message)
   }
 

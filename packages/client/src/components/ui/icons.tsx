@@ -77,6 +77,9 @@ export const ClockIcon = /* @__PURE__ */ createIcon(glyphs.Clock01Icon)
 export const CodeIcon = /* @__PURE__ */ createIcon(glyphs.CodeIcon)
 export const CogIcon = /* @__PURE__ */ createIcon(glyphs.CogIcon)
 export const CopyIcon = /* @__PURE__ */ createIcon(glyphs.CopyIcon)
+export const CornerDownRightIcon = /* @__PURE__ */ createIcon(
+  glyphs.CornerDownRightIcon,
+)
 export const CpuIcon = /* @__PURE__ */ createIcon(glyphs.CpuIcon)
 export const DeepseekIcon = /* @__PURE__ */ createIcon(glyphs.DeepseekIcon)
 export const DownloadIcon = /* @__PURE__ */ createIcon(glyphs.Download01Icon)

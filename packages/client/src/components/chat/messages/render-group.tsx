@@ -3,6 +3,8 @@ import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SkillLinkP
 import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSkillLinkPart, isSubagentReportPart } from '@/lib/chat/parts'
 import { isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
+import type { MessageMention } from '@cv/convex/validators/messages'
+import { isMentionYieldPart } from '@cv/core/utils/yield'
 import type { UIMessage } from 'ai'
 import { memo } from 'react'
 
@@ -16,6 +18,7 @@ import { SummaryBlock } from './summary-block'
 import { TextBlock } from './text-block'
 import { SubagentGroupBlock } from './tools/subagent-group-block'
 import { ToolPartBlock } from './tools/tool-part-block'
+import { MentionYieldBlock } from './tools/yield-block'
 
 export type RenderGroupProps = {
   message: UIMessage
@@ -26,6 +29,7 @@ export type RenderGroupProps = {
   attachmentIds?: Record<string, string>
   partMeta?: PartMetadata
   linkPreviews?: TranscriptLinkPreview[]
+  mentions?: MessageMention[]
 }
 
 export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
@@ -72,6 +76,10 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
     )
   }
 
+  if (isMentionYieldPart(part)) {
+    return <MentionYieldBlock part={part} messageId={props.message.id} />
+  }
+
   if (isToolUIPart(part) && part.type !== 'dynamic-tool') {
     const forceError = Boolean(partMeta?.toolErrors?.includes(part.toolCallId))
     return (
@@ -98,6 +106,7 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
             segmentIndex={props.segmentIndex ?? 0}
             index={group.index}
             linkPreviews={props.linkPreviews}
+            mentions={props.mentions}
           />
         )
     }

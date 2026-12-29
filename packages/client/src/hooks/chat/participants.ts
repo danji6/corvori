@@ -1,6 +1,6 @@
 import { useCachedQuery } from '@/hooks/convex-cache'
 import { useStableValue } from '@/hooks/stable-value'
-import type { SessionMember } from '@/lib/chat'
+import type { SessionMember, SessionParticipant } from '@/lib/chat'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { OptimisticLocalStore } from 'convex/browser'
@@ -17,6 +17,20 @@ export function useIsSessionOwner(): boolean {
   const session = useActiveSession()
   const profile = useUserProfile()
   return !!session && !!profile && session.ownerId === profile._id
+}
+
+const EMPTY_PARTICIPANTS: SessionParticipant[] = []
+
+export function useSessionParticipants(): SessionParticipant[] {
+  const activeSessionId = useActiveSessionId()
+  return (
+    useCachedQuery(
+      api.sessions.participants,
+      activeSessionId
+        ? { sessionId: activeSessionId as Id<'sessions'> }
+        : 'skip',
+    ) ?? EMPTY_PARTICIPANTS
+  )
 }
 
 export function useSessionMembers(): SessionMember[] {

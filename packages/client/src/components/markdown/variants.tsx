@@ -7,6 +7,7 @@ import { AttachmentAnchor } from './attachment-anchor'
 import { useCodeAppearance } from './code-appearance'
 import { MarkdownListItem } from './list-item'
 import { KatexMath, matchMathClass } from './math'
+import { MarkdownParticipantMention } from './participant-mention'
 
 const defaultVariant: MarkdownComponents = {
   h1: T.h1,
@@ -17,6 +18,7 @@ const defaultVariant: MarkdownComponents = {
   'md-quoted': T.quoted,
   'md-mention': MarkdownMention,
   'md-skill-mention': MarkdownSkillMention,
+  'md-participant-mention': MarkdownParticipantMention,
   p: T.p,
   blockquote: T.blockquote,
   ul: T.ul,

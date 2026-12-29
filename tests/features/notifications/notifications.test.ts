@@ -182,6 +182,89 @@ describe('notification fan-out', () => {
       rows('notifications').some((row) => row._id === notifications[0]._id),
     ).toBe(false)
   })
+
+  test('respects session mute modes while bypassing for mentions_only mentions and actionable requests', async () => {
+    const agent = {
+      _id: 'agent_1',
+      _creationTime: 4,
+      ownerId: 'user_1',
+      name: 'Helper',
+    }
+    const mutedMembers = [
+      {
+        _id: 'membership_1',
+        _creationTime: 2,
+        sessionId: 'session_1',
+        userId: 'user_1',
+        role: 'owner',
+      },
+      {
+        _id: 'membership_2',
+        _creationTime: 3,
+        sessionId: 'session_1',
+        userId: 'user_2',
+        role: 'member',
+        muted: 'mentions_only' as const,
+      },
+      {
+        _id: 'membership_3',
+        _creationTime: 4,
+        sessionId: 'session_1',
+        userId: 'user_3',
+        role: 'member',
+        muted: 'all' as const,
+      },
+    ]
+    const { ctx, rows } = fakeCtx({
+      sessions: [session],
+      agents: [agent],
+      userSessions: mutedMembers,
+    })
+
+    // Ordinary user message without mentions: neither muted user receives it.
+    await notifyUserMessage(ctx, {
+      sessionId: 'session_1' as never,
+      senderId: 'user_1' as never,
+      actorName: 'Ada',
+      preview: 'plain hello',
+      sourceMessageId: 'message_1' as never,
+    })
+    expect(rows('notifications')).toEqual([])
+
+    // User message mentioning both muted users: only mentions_only receives it.
+    await notifyUserMessage(ctx, {
+      sessionId: 'session_1' as never,
+      senderId: 'user_1' as never,
+      actorName: 'Ada',
+      preview: 'hey @user_2 and @user_3',
+      sourceMessageId: 'message_2' as never,
+      mentionedUserIds: new Set(['user_2', 'user_3'] as Id<'users'>[]),
+    })
+    expect(rows('notifications')).toEqual([
+      expect.objectContaining({
+        recipientId: 'user_2',
+        kind: 'user_message',
+        mentioned: true,
+      }),
+    ])
+
+    // Actionable approval request bypasses every mute mode.
+    await notifyAgentEvent(ctx, {
+      sessionId: 'session_1' as never,
+      agentId: 'agent_1' as never,
+      kind: 'approval_required',
+      request: {
+        streamId: 'stream_1' as never,
+        messageId: 'message_3' as never,
+        contentId: 'content_3' as never,
+        toolCallId: 'call_1',
+      },
+    })
+    const approvalRecipients = rows('notifications')
+      .filter((row) => row.kind === 'approval_required')
+      .map((row) => row.recipientId)
+    expect(approvalRecipients).toEqual(['user_1', 'user_2', 'user_3'])
+  })
 })
 
 describe('notification read lifecycle', () => {

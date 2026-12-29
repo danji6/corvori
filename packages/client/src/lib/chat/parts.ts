@@ -2,10 +2,12 @@ import type { FileItem } from '@/hooks'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
 import * as ToolNames from '@cv/core/tool-names'
+import type { YieldToolOutput } from '@cv/core/types'
 import type { ShellReportPart } from '@cv/core/types/tools'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { collapseToolError } from '@cv/core/utils/tool-errors'
+import { isMentionYieldPart } from '@cv/core/utils/yield'
 import type { FileUIPart, ToolUIPart, UIMessage } from 'ai'
 import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from './ui-parts'
 
@@ -199,6 +201,7 @@ export function groupKey(group: PartGroup): string {
   const { part, index } = group
   const presentation: unknown = part
   if (isPlanPresentationPart(presentation)) return `plan:${presentation.presentationId}`
+  if (isMentionYieldPart(presentation)) return `mention-yield:${presentation.yieldId}`
   if (isToolUIPart(part)) return `tool:${part.toolCallId}`
   // Other parts have no id
   return `${part.type}:${index}`
@@ -216,6 +219,59 @@ export function groupHasToolCall(
   return isToolUIPart(group.part) && group.part.toolCallId === toolCallId
 }
 
+/** Settled hand-off outcome folded into a message's footer row. */
+export type FooterHandoff =
+  | { accepted: true; agent: string }
+  | { accepted: false; reason?: string }
+
+/** Extracts a settled hand-off summary for footer folding, or null if it stays inline. */
+export function settledHandoffFromPart(part: unknown): FooterHandoff | null {
+  if (isMentionYieldPart(part)) {
+    if (part.state === 'accepted') {
+      return { accepted: true, agent: part.agent ?? part.targetName }
+    }
+    if (part.state === 'declined') {
+      return { accepted: false, ...(part.reason && { reason: part.reason }) }
+    }
+    return null
+  }
+
+  const candidate = part as UIMessage['parts'][number]
+  if (
+    isToolUIPart(candidate)
+    && candidate.type === ToolNames.YIELD_TOOL_PART_TYPE
+    && candidate.state === 'output-available'
+  ) {
+    const output = candidate.output as YieldToolOutput | undefined
+    if (output?.accepted === true) {
+      return { accepted: true, agent: output.agent }
+    }
+    if (output?.accepted === false) {
+      return {
+        accepted: false,
+        ...(output.reason && { reason: output.reason }),
+      }
+    }
+  }
+
+  return null
+}
+
+/** Whether a part group is a settled hand-off rendered in the message footer. */
+export function isFoldedFooterHandoffGroup(group: PartGroup): boolean {
+  return group.type === 'single' && settledHandoffFromPart(group.part) !== null
+}
+
+/** Returns the latest settled hand-off on a message, if any. */
+export function findSettledHandoff(
+  message: UIMessage,
+): FooterHandoff | undefined {
+  for (let index = message.parts.length - 1; index >= 0; index--) {
+    const handoff = settledHandoffFromPart(message.parts[index])
+    if (handoff) return handoff
+  }
+}
+
 export function isRenderablePartGroup(group: PartGroup): boolean {
   if (group.type === 'files' || group.type === 'tools') {
     return group.parts.length > 0
@@ -229,7 +285,7 @@ export function isRenderablePartGroup(group: PartGroup): boolean {
   if (isFileLinkPart(part) || isSkillLinkPart(part) || isPlanLinkPart(part)) {
     return true
   }
-  if (isSubagentReportPart(part) || isShellReportPart(part)) {
+  if (isSubagentReportPart(part) || isShellReportPart(part) || isMentionYieldPart(part)) {
     return true
   }
   if (isTextUIPart(part) || isReasoningUIPart(part)) {

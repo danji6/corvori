@@ -208,12 +208,12 @@ test('offers scoped file mentions in a chat without a project', async ({ page })
     '/?fixture=subagent-approvals&id=parent&deferSend&scopedMentions',
   )
   const editor = composer(page).locator('[contenteditable="true"]')
-  await editor.pressSequentially('@session://rep')
+  await editor.pressSequentially('%session://rep')
   const picker = page.locator('[data-slot="file-mention-picker"]')
   await expect(picker.getByText('report.txt', { exact: true })).toBeVisible()
   await expect(picker.getByText('session://', { exact: true })).toBeVisible()
   await editor.press('Enter')
-  await expect(editor).toContainText('@session://report.txt')
+  await expect(editor).toContainText('%session://report.txt')
 })
 
 test('picking a file keeps typing on the current composer line', async ({ page }) => {

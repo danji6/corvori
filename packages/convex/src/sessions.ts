@@ -5,6 +5,7 @@ import { authMutation, authQuery } from './functions'
 import * as SessionArchive from './model/session/archive'
 import * as AuthorProfiles from './model/session/authorProfiles'
 import * as Browser from './model/session/browser'
+import * as Participants from './model/session/participants'
 import * as SessionFiles from './model/session/sessionFiles'
 import * as Sessions from './model/session/sessions'
 import * as SessionState from './model/session/state'
@@ -39,6 +40,11 @@ export const get = authQuery({
 export const sidebarItem = authQuery({
   args: { sessionId: v.id('sessions') },
   handler: Sessions.getSidebarItem,
+})
+
+export const participants = authQuery({
+  args: { sessionId: v.id('sessions') },
+  handler: Participants.listParticipants,
 })
 
 export const authorProfile = authQuery({
@@ -149,6 +155,14 @@ export const setDisabled = authMutation({
 export const setHidden = authMutation({
   args: { sessionId: v.id('sessions'), hidden: v.boolean() },
   handler: Sessions.setHidden,
+})
+
+export const setMuted = authMutation({
+  args: {
+    sessionId: v.id('sessions'),
+    mode: v.union(V.sessionMuteModeValidator, v.null()),
+  },
+  handler: Sessions.setMuted,
 })
 
 export const remove = authMutation({

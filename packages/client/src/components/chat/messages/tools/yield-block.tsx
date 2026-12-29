@@ -1,10 +1,12 @@
 import { Combobox, RippleButton } from '@/components/ui'
+import { CornerDownRightIcon } from '@/components/ui/icons'
 import { useChatMessage, useLinkedAgents } from '@/hooks/chat'
 import { useYieldRequest } from '@/hooks/chat/yield'
 import { useCountdown } from '@/hooks/countdown'
 import type { SourceMessagePart } from '@/lib/chat/combine'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { YieldToolInput, YieldToolOutput } from '@cv/core/types'
+import type { MentionYieldPart } from '@cv/core/utils/yield'
 import { useMemo, useState } from 'react'
 
 import { AgentCombobox, type AgentItem } from '../../sessions/agent-combobox'
@@ -14,8 +16,7 @@ import { ToolShell } from './tool-shell'
 /** Renders a hand-off request with its confirmation, or how it was settled. */
 export function YieldBlock(props: ToolRendererProps) {
   const { part } = props
-  const messageId =
-    (part as SourceMessagePart).sourceMessageId ?? props.messageId
+  const messageId = (part as SourceMessagePart).sourceMessageId ?? props.messageId
   const { request, actions } = useYieldRequest(part.toolCallId)
 
   if (request && actions && part.state === 'input-available') {
@@ -30,25 +31,70 @@ export function YieldBlock(props: ToolRendererProps) {
     )
   }
 
-  const output =
-    part.state === 'output-available'
-      ? (part.output as YieldToolOutput | undefined)
-      : undefined
+  const output = part.state === 'output-available'
+    ? (part.output as YieldToolOutput | undefined)
+    : undefined
 
   return (
     <ToolShell
-      data-slot="yield-block"
+      data-slot='yield-block'
       {...props}
       label={
-        <span className="font-medium">
+        <span className='font-medium'>
           {settledLabel(output)}
         </span>
       }
     >
       {output?.accepted === false && (
-        <p className="text-muted-foreground text-xs">{output.reason}</p>
+        <p className='text-muted-foreground text-xs'>{output.reason}</p>
       )}
     </ToolShell>
+  )
+}
+
+/** Renders an agent `@mention` hand-off confirmation or its settled status. */
+export function MentionYieldBlock({
+  part,
+  messageId,
+}: {
+  part: MentionYieldPart
+  messageId: string
+}) {
+  const { request, actions } = useYieldRequest(part.yieldId)
+
+  if (request && actions && part.state === 'pending') {
+    return (
+      <div className='mt-2'>
+        <YieldConfirmation
+          messageId={messageId}
+          requestedName={part.targetName}
+          targetAgentId={request.targetAgentId}
+          fireAt={request.fireAt}
+          actions={actions}
+        />
+      </div>
+    )
+  }
+
+  const label = part.state === 'accepted'
+    ? `Handed the turn to ${part.agent ?? part.targetName}`
+    : part.state === 'declined'
+    ? 'Hand-off cancelled'
+    : `Handing the turn to ${part.targetName}`
+
+  return (
+    <div
+      data-slot='mention-yield-block'
+      className='text-muted-foreground mt-2 flex flex-col gap-0.5 text-xs'
+    >
+      <span className='inline-flex items-center gap-1.5 font-medium'>
+        <CornerDownRightIcon className='size-3.5 shrink-0' aria-hidden='true' />
+        {label}
+      </span>
+      {part.state === 'declined' && part.reason && (
+        <p className='text-muted-foreground/80 pl-5'>{part.reason}</p>
+      )}
+    </div>
   )
 }
 
@@ -104,20 +150,19 @@ function YieldConfirmation({
 
   return (
     <div
-      data-slot="yield-block"
-      className="flex flex-col flex-wrap gap-3 text-sm"
+      data-slot='yield-block'
+      className='flex flex-col flex-wrap gap-3 text-sm'
     >
-      <div className="flex flex-col gap-2">
-        <span className="flex min-w-0 flex-wrap">
-          {requester} is requesting {target?.name ?? requestedName} to respond
-          next…
+      <div className='flex flex-col gap-2'>
+        <span className='flex min-w-0 flex-wrap'>
+          {requester} is requesting {target?.name ?? requestedName} to respond next…
         </span>
-        <span className="text-muted-foreground text-xs">
+        <span className='text-muted-foreground text-xs'>
           {handoffStatus(fireAt === undefined ? undefined : remaining)}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <RippleButton size="sm" onClick={() => void actions.accept()}>
+      <div className='flex flex-wrap items-center gap-2'>
+        <RippleButton size='sm' onClick={() => void actions.accept()}>
           Confirm
         </RippleButton>
         <AgentCombobox
@@ -125,16 +170,16 @@ function YieldConfirmation({
           open={pickerOpen}
           onOpenChange={openPicker}
           onValueChange={(next) => void actions.accept(next as Id<'agents'>)}
-          emptyLabel="No other agents in this session."
+          emptyLabel='No other agents in this session.'
           trigger={
-            <Combobox.Trigger variant="input" size="sm" className="w-fit">
+            <Combobox.Trigger variant='input' size='sm' className='w-fit'>
               Change
             </Combobox.Trigger>
           }
         />
         <RippleButton
-          variant="stealth"
-          size="sm"
+          variant='stealth'
+          size='sm'
           onClick={() => void actions.cancel()}
         >
           Cancel

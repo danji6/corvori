@@ -16,5 +16,5 @@ export const CUSTOM_CSS_HELP = md`
   - User messages: \`.user\`
   - System messages: \`.sys\`
   - Quoted text: \`.quoted\`
-  - File mentions: \`.mention\`
+  - Mentions: \`.mention\`
 `

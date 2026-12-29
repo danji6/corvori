@@ -1,30 +1,40 @@
 import { Accordion, RippleButton } from '@/components/ui'
-import { type IconComponent, NotepadTextIcon } from '@/components/ui/icons'
+import { CornerDownRightIcon, type IconComponent, NotepadTextIcon } from '@/components/ui/icons'
 import { useChatMessage } from '@/hooks/chat'
+import type { FooterHandoff } from '@/lib/chat/parts'
 import type { FooterNotes } from '@/lib/chat/rows'
 
+import { CollapsibleBlock } from './collapsible-block'
 import { chipPresentation, HiddenChip, HiddenChipMenu } from './hidden-chip'
 import { HiddenNoteContent } from './hidden-note-content'
 import { NoteGroupMenu } from './note-group-block'
 
 type FooterNotesTriggerProps = {
-  notes: FooterNotes
+  notes?: FooterNotes
+  handoff?: FooterHandoff
   open: boolean
   contentId: string
   onToggle: () => void
 }
 
-/** Inline footer trigger for trailing notes, mirroring ReasoningHeader. */
+/** Inline footer trigger for trailing notes and hand-offs, mirroring ReasoningHeader. */
 export function FooterNotesTrigger({
   notes,
+  handoff,
   open,
   contentId,
   onToggle,
 }: FooterNotesTriggerProps) {
-  if (notes.messageIds.length === 1) {
+  const messageIds = notes?.messageIds ?? []
+  const count = messageIds.length + (handoff ? 1 : 0)
+
+  if (count === 0) return null
+
+  if (handoff && messageIds.length === 0) {
     return (
-      <SingleFooterNoteTrigger
-        messageId={notes.messageIds[0]!}
+      <FooterTriggerButton
+        icon={CornerDownRightIcon}
+        label='Handoff'
         open={open}
         contentId={contentId}
         onToggle={onToggle}
@@ -32,20 +42,30 @@ export function FooterNotesTrigger({
     )
   }
 
-  const count = notes.messageIds.length
-  const label = `${count} notes`
-
-  return (
-    <NoteGroupMenu messageIds={notes.messageIds}>
-      <FooterTriggerButton
-        icon={NotepadTextIcon}
-        label={label}
+  if (!handoff && messageIds.length === 1) {
+    return (
+      <SingleFooterNoteTrigger
+        messageId={messageIds[0]!}
         open={open}
         contentId={contentId}
         onToggle={onToggle}
       />
-    </NoteGroupMenu>
+    )
+  }
+
+  const trigger = (
+    <FooterTriggerButton
+      icon={NotepadTextIcon}
+      label={`${count} notes`}
+      open={open}
+      contentId={contentId}
+      onToggle={onToggle}
+    />
   )
+
+  return handoff
+    ? trigger
+    : <NoteGroupMenu messageIds={messageIds}>{trigger}</NoteGroupMenu>
 }
 
 function SingleFooterNoteTrigger({
@@ -124,15 +144,74 @@ function FooterTriggerButton({
 }
 
 /** Expanded note body rendered inside the footer surface. */
-export function FooterNotesContent({ notes }: { notes: FooterNotes }) {
-  if (notes.messageIds.length === 1) {
-    return <SingleFooterNoteBody messageId={notes.messageIds[0]!} />
+export function FooterNotesContent({
+  notes,
+  handoff,
+}: {
+  notes?: FooterNotes
+  handoff?: FooterHandoff
+}) {
+  const messageIds = notes?.messageIds ?? []
+
+  if (handoff && messageIds.length === 0) {
+    return <FooterHandoffBody handoff={handoff} />
+  }
+
+  if (!handoff && messageIds.length === 1) {
+    return <SingleFooterNoteBody messageId={messageIds[0]!} />
   }
 
   return (
     <div data-slot='footer-notes-list' className='flex flex-col gap-0.5 pt-2.5'>
-      {notes.messageIds.map((id) => <FooterNoteChip key={id} messageId={id} />)}
+      {handoff && <FooterHandoffChip handoff={handoff} />}
+      {messageIds.map((id) => <FooterNoteChip key={id} messageId={id} />)}
     </div>
+  )
+}
+
+function handoffDescription(handoff: FooterHandoff) {
+  return handoff.accepted
+    ? `Handed the turn to ${handoff.agent}`
+    : 'Hand-off cancelled'
+}
+
+function FooterHandoffBody({ handoff }: { handoff: FooterHandoff }) {
+  return (
+    <div
+      data-slot='footer-note-content'
+      className='pt-3 wrap-anywhere select-text'
+      style={{
+        fontFamily: 'var(--chat-font-family)',
+        fontSize: 'var(--chat-font-size)',
+      }}
+    >
+      <p>{handoffDescription(handoff)}</p>
+      {!handoff.accepted && handoff.reason && (
+        <p className='text-muted-foreground mt-1 text-xs'>{handoff.reason}</p>
+      )}
+    </div>
+  )
+}
+
+function FooterHandoffChip({ handoff }: { handoff: FooterHandoff }) {
+  const reason = !handoff.accepted ? handoff.reason : undefined
+
+  return (
+    <CollapsibleBlock
+      label={handoffDescription(handoff)}
+      leadingIcon={
+        <CornerDownRightIcon className='text-muted-foreground size-3.5 shrink-0' />
+      }
+      canExpand={Boolean(reason)}
+      dense
+      surface='inset'
+    >
+      {reason && (
+        <p className='text-muted-foreground text-xs wrap-anywhere select-text'>
+          {reason}
+        </p>
+      )}
+    </CollapsibleBlock>
   )
 }
 
