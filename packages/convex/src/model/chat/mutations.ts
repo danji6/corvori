@@ -18,6 +18,7 @@ import { cancelByMessage } from '../scheduledEvents'
 import * as Memberships from '../session/memberships'
 import { refreshMessagePreviews } from '../session/messagePreviews'
 import { removeDeliveriesForParts } from '../shell/outputDeliveries'
+import { releaseAnchoredContextNotes } from '../stream/contextNotes'
 import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
 import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
@@ -418,6 +419,7 @@ async function deleteMessageDoc(
   }
 
   await invalidateCompletedHistory(ctx, message)
+  await releaseAnchoredContextNotes(ctx, message)
   await deleteVersions(ctx, message._id)
   await forgetQuotedMessage(ctx, message._id)
   if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)

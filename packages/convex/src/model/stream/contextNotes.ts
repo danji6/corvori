@@ -5,7 +5,7 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import type { PrepareContextNoteArgs } from '../../validators/streams'
 import type { MessageExtra } from '../chat/types'
-import { insertMessage, withParts } from '../messageContents'
+import { deleteVersions, insertMessage, withParts } from '../messageContents'
 import { ownsExecution } from '../stream/execution'
 import { historyUpperBound, latestContextReset, resolveHistoryBoundary } from './historyBoundary'
 import type { RunningStream } from './types'
@@ -194,7 +194,37 @@ export async function contextNoteMatchesVersion(
   }
   if (!extra.anchorMessageId) return true
   const anchor = await ctx.db.get(extra.anchorMessageId)
-  return anchor?.selectedVersion === extra.anchorVersion
+  return !anchor || anchor.selectedVersion === extra.anchorVersion
+}
+
+/** Preserves selected-version notes on anchor deletion and removes other versions. */
+export async function releaseAnchoredContextNotes(
+  ctx: MutationCtx,
+  message: Doc<'messages'>,
+) {
+  const notes = await ctx.db
+    .query('messages')
+    .withIndex('by_sessionId_contextAnchor', (q) =>
+      q
+        .eq('sessionId', message.sessionId)
+        .eq('extra.anchorMessageId', message._id))
+    .collect()
+
+  for (const note of notes) {
+    const extra = note.extra
+    if (
+      !extra || !('anchorVersion' in extra) || extra.anchorVersion === undefined
+    ) continue
+
+    if (extra.anchorVersion === message.selectedVersion) {
+      await ctx.db.patch(note._id, {
+        extra: { ...extra, anchorVersion: undefined },
+      })
+    } else {
+      await deleteVersions(ctx, note._id)
+      await ctx.db.delete(note._id)
+    }
+  }
 }
 
 /** Reads the last mode instruction available to this turn, including live notes. */

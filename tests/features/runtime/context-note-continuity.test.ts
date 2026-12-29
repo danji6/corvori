@@ -1,3 +1,5 @@
+import type { Id } from '@cv/convex/_generated/dataModel'
+import { deleteMessage } from '@cv/convex/model/chat'
 import { insertAnchoredNote, prepareContextNote } from '@cv/convex/model/stream/contextNotes'
 import { _claim, _continue, _handoff } from '@cv/convex/model/stream/lifecycle'
 import { prepareProviderRequest, saveProviderContinuity } from '@cv/convex/model/stream/providerRequests'
@@ -204,6 +206,113 @@ test('a replaced version does not suppress the current sandbox policy note', asy
   )
   expect(visible).toHaveLength(1)
   expect(visible[0]?._id).not.toBe(original._id)
+})
+
+test('deleting an assistant message keeps its sandbox policy note active on the next turn', async () => {
+  const f = await fixture()
+  const args = {
+    ...execution,
+    contextId: 'catalog',
+    fingerprint: 'policy',
+    content: 'Workspace sandbox',
+  }
+  await prepareContextNote(f.ctx, args, 'sandbox')
+  const [original] = f.rows('messages').filter((row) => row.type === 'sandbox')
+
+  // Simulate an already-deleted anchor row (e.g. existing orphaned notes).
+  await f.db.delete('output')
+  const nextId = await f.db.insert('messages', {
+    sessionId: 'session',
+    role: 'assistant',
+    sender: { type: 'agent', id: 'agent' },
+    status: 'processing',
+    selectedVersion: 1,
+  })
+  await f.db.patch('stream', {
+    contextBoundaryCreationTime: 100,
+    state: {
+      phase: 'streaming',
+      processingMessageId: nextId,
+      processingContentId: 'content',
+    },
+  })
+
+  await prepareContextNote(f.ctx, args, 'sandbox')
+
+  const stored = f.rows('messages').filter((row) => row.type === 'sandbox')
+  const visible = (await _getProviderHistory(f.ctx, execution)).filter((row) =>
+    row.type === 'sandbox'
+  )
+  expect(stored).toHaveLength(1)
+  expect(stored[0]?._id).toBe(original?._id)
+  expect(visible.map((row) => String(row._id))).toEqual([original?._id])
+})
+
+test('deleting a retried assistant message keeps only the selected version sandbox note', async () => {
+  const f = await fixture()
+  f.rows('sessions').push({ _id: 'session', ownerId: 'owner' })
+  f.rows('userSessions').push({
+    _id: 'membership',
+    sessionId: 'session',
+    userId: 'owner',
+    role: 'owner',
+  })
+
+  await prepareContextNote(
+    f.ctx,
+    { ...execution, contextId: 'catalog', fingerprint: 'v1', content: 'Old policy' },
+    'sandbox',
+  )
+  await f.db.patch('output', { selectedVersion: 2 })
+  await prepareContextNote(
+    f.ctx,
+    { ...execution, contextId: 'catalog', fingerprint: 'v2', content: 'Current policy' },
+    'sandbox',
+  )
+  const notesBefore = f.rows('messages').filter((row) => row.type === 'sandbox')
+  expect(notesBefore).toHaveLength(2)
+
+  const priorStream = (await f.db.get('stream'))!
+  await f.db.delete('stream')
+  await f.db.patch('output', { status: 'done' })
+  await deleteMessage(f.ctx, { messageId: 'output' as Id<'messages'> })
+
+  const notesAfter = f.rows('messages').filter((row) => row.type === 'sandbox')
+  expect(notesAfter).toHaveLength(1)
+  expect(notesAfter[0]?._id).toBe(notesBefore[1]?._id)
+  expect(notesAfter[0]?.extra).toMatchObject({
+    fingerprint: 'v2',
+    anchorVersion: undefined,
+  })
+
+  const nextId = await f.db.insert('messages', {
+    sessionId: 'session',
+    role: 'assistant',
+    sender: { type: 'agent', id: 'agent' },
+    status: 'processing',
+    selectedVersion: 1,
+  })
+  f.rows('streams').push({
+    ...priorStream,
+    contextBoundaryCreationTime: 100,
+    state: {
+      phase: 'streaming',
+      processingMessageId: nextId,
+      processingContentId: 'content',
+    },
+  })
+
+  await prepareContextNote(
+    f.ctx,
+    { ...execution, contextId: 'catalog', fingerprint: 'v2', content: 'Current policy' },
+    'sandbox',
+  )
+
+  const visible = (await _getProviderHistory(f.ctx, execution)).filter((row) =>
+    row.type === 'sandbox'
+  )
+  expect(f.rows('messages').filter((row) => row.type === 'sandbox')).toHaveLength(1)
+  expect(visible.map((row) => String(row._id))).toEqual([notesBefore[1]?._id])
 })
 
 test('provider history trimming retains the current policy if its first turn is dropped', async () => {
