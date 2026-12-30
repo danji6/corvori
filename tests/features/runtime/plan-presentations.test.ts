@@ -24,23 +24,35 @@ const execution = { streamId: 'stream' as Id<'streams'>, generation: 1 }
 const draft = '# Plan\n\n- Review the draft'
 const updated = '# Plan\n\n- Verify the result'
 
+const sessionId = 'session' as Id<'sessions'>
+const segmentId = 'seg_1' as Id<'messageSegments'>
+
 function fixture() {
   const f = skillsDatabase()
   f.rows('users').push({ _id: 'owner', role: 'admin' })
   f.rows('sessions').push({
-    _id: 'session',
+    _id: sessionId,
     ownerId: 'owner',
     activeAgentId: 'agent',
     mode: 'plan',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  f.rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  f.rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   f.rows('userSessions').push({
     _id: 'owner-member',
-    sessionId: 'session',
+    sessionId,
     userId: 'owner',
     role: 'owner',
   })
   f.rows('agents').push({ _id: 'agent', tools: ['plan'], ownerId: 'owner' })
-  f.rows('sessionAgents').push({ _id: 'link', sessionId: 'session', agentId: 'agent' })
+  f.rows('sessionAgents').push({ _id: 'link', sessionId, agentId: 'agent' })
   const parts = [
     { type: 'tool-exec', toolCallId: 'exec', state: 'output-available', output: 'Done' },
     {
@@ -60,7 +72,8 @@ function fixture() {
   const turn = {
     _id: 'message',
     _creationTime: 1,
-    sessionId: 'session',
+    segmentId,
+    position: '000000000000001!message!2',
     role: 'assistant',
     sender: { type: 'agent', id: 'agent' },
     status: 'processing',
@@ -69,7 +82,7 @@ function fixture() {
   }
   const row = {
     _id: 'segment',
-    sessionId: 'session',
+    segmentId,
     messageId: 'message',
     version: 1,
     segmentIndex: 0,
@@ -80,7 +93,7 @@ function fixture() {
   f.rows('streams').push({
     _id: 'stream',
     generation: 1,
-    sessionId: 'session',
+    sessionId,
     invokedBy: 'owner',
     agentId: 'agent',
     command: { kind: 'invoke' },
@@ -92,6 +105,7 @@ function fixture() {
     },
   })
   const review = () => ({
+    sessionId,
     presentationId: f.rows('planPresentations')[0]!._id as Id<'planPresentations'>,
     revision: Number(f.rows('planPresentations')[0]!.revision),
   })
@@ -234,7 +248,13 @@ test('exec writes and edits update one live snapshot, including after a stale st
   const f = fixture()
   const write = { ...execution, content: draft, toolCallId: 'write' }
   await applyToolChange(f.ctx, write)
-  await patchSegmentParts(f.ctx, f.row.messageId as never, f.row as never, f.parts)
+  await patchSegmentParts(
+    f.ctx,
+    sessionId,
+    f.row.messageId as never,
+    f.row as never,
+    f.parts,
+  )
   const change = {
     ...execution,
     toolCallId: 'edit',
@@ -327,7 +347,10 @@ test('a later invocation creates a new review even when resuming the same messag
   })
   const current = f.rows('planPresentations')[1]!
   expect(
-    await getReview(f.ctx, { presentationId: current._id as Id<'planPresentations'> }),
+    await getReview(f.ctx, {
+      sessionId,
+      presentationId: current._id as Id<'planPresentations'>,
+    }),
   )
     .toMatchObject({ content: updated, current: true })
 })
@@ -378,6 +401,7 @@ test('approve launches one new normal turn with the exact saved revision', async
   }
   await f.db.delete(stream._id)
   await deleteMessageParts(f.ctx, {
+    sessionId,
     messageId: f.row.messageId as Id<'messages'>,
     addresses: [{
       segmentIndex: 0,
@@ -414,6 +438,7 @@ test('deleting a historical plan removes its history part and preserves the exec
   await f.finish()
   const partIndex = f.row.parts.findIndex(isPlanPresentationPart)
   const selection = {
+    sessionId,
     messageId: f.row.messageId as never,
     addresses: [{ segmentIndex: 0, partIndex }],
   }

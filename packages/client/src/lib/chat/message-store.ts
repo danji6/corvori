@@ -32,6 +32,8 @@ export type MessageWindowMetadata = {
 
 export type WindowAnchor = {
   _id: string
+  /** CoW-stable position fallback when `_id` was replaced in a frozen segment. */
+  position?: string
   /** Anchors message at this segment. */
   segmentIndex?: number
 }
@@ -169,12 +171,11 @@ export function createMessageStore() {
     return (saved: boolean) => {
       pendingQuoteRemovals.delete(messageId)
       const record = messageMetaByMessage.get(messageId)
-      const reconciled = saved && record && (record.replyTo || record.replyQuotes?.length)
+      const reconciled = saved && record && Boolean(record.replyQuotes?.length)
       if (reconciled) {
         messageMetaByMessage = new Map(messageMetaByMessage)
         messageMetaByMessage.set(messageId, {
           ...record,
-          replyTo: undefined,
           replyQuotes: undefined,
         })
       }
@@ -243,6 +244,12 @@ export function createMessageStore() {
       agentIdFromMetadata(messageMetaByMessage.get(id)),
     getMessageMetadata: (id: string): MessageRecord | undefined =>
       messageMetaByMessage.get(id),
+    findMessageIdByPosition: (position: string): string | undefined => {
+      for (const [id, meta] of messageMetaByMessage) {
+        if (meta.position === position) return id
+      }
+      return undefined
+    },
     getMessageMetaMap: (): Map<string, MessageRecord> => messageMetaByMessage,
     getPartMetadata: (id: string): PartMetadata | undefined => partMetaByMessage.get(id),
   }

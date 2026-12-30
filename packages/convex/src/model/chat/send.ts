@@ -21,6 +21,9 @@ import { createPlanLinkPart, getBySession as getPlan, type PlanLinkPart } from '
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { resolveAuthor } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
+import { ensureWritableMessage } from '../session/segmentCow'
+import { applyPositionRange } from '../session/segmentReader'
+import { clipSlices, getSessionSegments, requireTailSegmentId } from '../session/segments'
 import { wakeAttachmentTurn } from '../stream/execution'
 import { latestHistoryAnchor } from '../stream/historyBoundary'
 import { CLIENT_SEND_ID, findAttachmentSend, findDeliveredSend, ownsDeliveredSend, requireAttachmentSend } from './attachmentSendRecords'
@@ -154,10 +157,12 @@ export async function sendMessage(
     await ctx.db.patch(contentId, { mentions: resolvedMentions.mentions })
   }
 
+  const tailSegmentId = await requireTailSegmentId(ctx, args.sessionId)
   await Promise.all(
     attachments.map(({ attachment }) =>
       ctx.db.patch(attachment._id, {
         messageId,
+        segmentId: tailSegmentId,
         ...(pendingSend && { pendingSendId: undefined }),
       })
     ),
@@ -167,6 +172,7 @@ export async function sendMessage(
   // A long send may comprise several segments, each evaluated on its own row
   for (const [segmentIndex, segmentParts] of segments.entries()) {
     await reserveSegmentEvaluation(ctx, {
+      sessionId: args.sessionId,
       messageId,
       invokerId: ctx.userId,
       origin: role === 'user' ? 'userSend' : undefined,
@@ -315,21 +321,22 @@ export async function executeResume(
 ) {
   const sessionId = session._id
 
-  const message = await latestResumableAgentMessage(ctx, sessionId)
-  if (!message) error('No agent message to continue', 404)
-  if (message.sender.type !== 'agent') {
+  const found = await latestResumableAgentMessage(ctx, sessionId)
+  if (!found) error('No agent message to continue', 404)
+  if (found.sender.type !== 'agent') {
     error('Assistant message has no original agent', 409)
   }
 
+  const { message } = await ensureWritableMessage(ctx, session, found)
   const boundary = await latestMessageBefore(
     ctx,
     sessionId,
-    message._creationTime,
+    message.position,
   )
 
   return reserveResumableStream(ctx, {
     sessionId,
-    agentId: message.sender.id,
+    agentId: found.sender.id,
     invokedBy,
     messageId: message._id,
     boundaryId: boundary?._id,
@@ -481,30 +488,43 @@ async function latestResumableAgentMessage(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
 ) {
-  const messages = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('status', 'done')
-        .eq('contextEligible', true))
-    .order('desc')
-    .collect()
+  const slices = await getSessionSegments(ctx, sessionId)
+  const clipped = [...clipSlices(slices)].reverse()
 
-  return messages.find(
-    (message) =>
-      message.role === 'assistant'
-      && message.type !== 'summary'
-      && message.sender.type === 'agent',
-  )
+  for (const slice of clipped) {
+    const query = ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_status_contextEligible_position',
+        (q) =>
+          applyPositionRange(
+            q
+              .eq('segmentId', slice.segmentId)
+              .eq('status', 'done')
+              .eq('contextEligible', true),
+            slice,
+          ))
+      .order('desc')
+
+    for await (const message of query) {
+      if (
+        message.role === 'assistant'
+        && message.type !== 'summary'
+        && message.sender.type === 'agent'
+      ) {
+        return message
+      }
+    }
+  }
+
+  return undefined
 }
 
 export async function latestMessageBefore(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
-  creationTime: number,
+  position: string,
 ) {
-  return latestHistoryAnchor(ctx, sessionId, creationTime)
+  return latestHistoryAnchor(ctx, sessionId, position)
 }
 
 /** Milliseconds the member must still wait before sending again under slow mode. */

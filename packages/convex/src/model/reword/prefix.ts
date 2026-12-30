@@ -199,11 +199,12 @@ async function resolveReadOnlyCacheId(
   const sessionId = prefix.session._id
   const baseline = prefix.cacheIdState
   if (!baseline) return sessionId
+  const route = baseline.route ?? sessionId
   const digest = await providerPrefixDigest(input)
   if (baseline.switchedAgents || baseline.agentId !== prefix.agent._id) {
-    return baseline.prefixDigest === digest ? sessionId : digest
+    return baseline.prefixDigest === digest ? route : digest
   }
-  return sessionId
+  return route
 }
 
 /** Shapes the read-only reword snapshot for `buildProviderHistory`. */

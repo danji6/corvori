@@ -1,4 +1,4 @@
-import { attachmentReplyCount, attachmentReplyLabel, clipReplyQuote, MAX_REPLY_REFERENCES, quotableText, REPLY_SELECTION_MAX_CHARS, replyQuotesFor, replySelectionText } from '@cv/core/reply-quote'
+import { attachmentReplyCount, attachmentReplyLabel, clipReplyQuote, MAX_REPLY_REFERENCES, quotableText, REPLY_SELECTION_MAX_CHARS, replySelectionText } from '@cv/core/reply-quote'
 import { markdownPlainText } from '@cv/core/utils/markdown-preview'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -6,47 +6,41 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthQueryCtx } from '../../functions'
 import type { PartAddress, ReplyQuote, ReplySelection, SendMessageArgs } from '../../validators/messages'
-import { getSegmentRow, invalidateCompletedHistory, listSelectedSegments, queryMessageSegments } from '../messageContents'
+import { getSegmentRow, invalidateCompletedHistory, queryMessageSegments } from '../messageContents'
 import { hasMessageScript } from '../messages'
 import { modelSegmentParts } from '../promptEvaluation/messageParts'
 import { getAccess } from '../session/memberships'
+import { ensureWritableMessage } from '../session/segmentCow'
+import { canReadSegmentMessage, resolveMessageInSession } from '../session/segmentReader'
 import { replaceReplyQuotes } from './quoteLinks'
 
 /** Resolves all references before the message is written. */
 export async function resolveReplyQuotes(ctx: QueryCtx, args: SendMessageArgs) {
-  const { sessionId, replyReferences, replyToId, replyToPart, replyToSelection } = args
-  if (replyReferences) {
-    if (replyToId || replyToPart || replyToSelection) {
-      error('Conflicting reply references')
-    }
-    if (replyReferences.length > MAX_REPLY_REFERENCES) {
-      error(`A message can reference up to ${MAX_REPLY_REFERENCES} replies or quotes`)
-    }
-    return Promise.all(
-      replyReferences.map(({ messageId, part, selection }) =>
-        quoteMessage(ctx, sessionId, messageId, part, selection)
-      ),
-    )
+  const { sessionId, replyReferences } = args
+  if (!replyReferences?.length) return []
+  if (replyReferences.length > MAX_REPLY_REFERENCES) {
+    error(`A message can reference up to ${MAX_REPLY_REFERENCES} replies or quotes`)
   }
-  if (replyToSelection && !replyToId) error('Missing quoted message')
-  return replyToId
-    ? [await quoteMessage(ctx, sessionId, replyToId, replyToPart, replyToSelection)]
-    : []
+  return Promise.all(
+    replyReferences.map(({ messageId, part, selection }) =>
+      quoteMessage(ctx, sessionId, messageId, part, selection)
+    ),
+  )
 }
 
 /** Finds the first file in the original message, even outside the transcript window. */
 export async function getReplyAttachment(
   ctx: AuthQueryCtx,
-  { messageId }: { messageId: Id<'messages'> },
+  { sessionId, messageId }: { sessionId: Id<'sessions'>; messageId: Id<'messages'> },
 ) {
-  const message = await ctx.db.get(messageId)
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
+
+  const message = await resolveMessageInSession(ctx, sessionId, messageId)
   if (!message || message.hidden || message.type) return null
   if (message.status === 'processing') return null
 
-  const access = await getAccess(ctx, message.sessionId, ctx.userId)
-  if (!access) return null
-
-  const segments = queryMessageSegments(ctx, messageId, message.selectedVersion)
+  const segments = queryMessageSegments(ctx, message._id, message.selectedVersion)
   for await (const segment of segments) {
     for (const part of segment.parts) {
       const file = replyFilePart(part)
@@ -78,8 +72,11 @@ export async function quoteMessage(
   part?: PartAddress,
   selection?: ReplySelection,
 ): Promise<ReplyQuote> {
-  const message = await ctx.db.get(messageId)
-  if (!message || message.sessionId !== sessionId) {
+  const session = await ctx.db.get(sessionId)
+  const message = session
+    ? await resolveMessageInSession(ctx, session, messageId)
+    : null
+  if (!session || !message) {
     error('Quoted message not found', 404)
   }
 
@@ -95,6 +92,7 @@ export async function quoteMessage(
     target: {
       id: message._id,
       creationTime: message._creationTime,
+      position: message.position,
       ...(excerpt.part && { part: excerpt.part }),
     },
     sender: message.sender,
@@ -203,69 +201,55 @@ function matchesSelectedText(source: string, text: string) {
   )
 }
 
-/** Detaches replies from a deleted message and drops their copy of its text. */
+/** Detaches visible replies in `session` (including frozen ones via CoW) from a deleted message. */
 export async function forgetQuotedMessage(
   ctx: MutationCtx,
-  messageId: Id<'messages'>,
+  session: Doc<'sessions'>,
+  deleted: Doc<'messages'> | Id<'messages'>,
 ) {
-  const [legacy, links] = await Promise.all([
-    ctx.db.query('messages')
-      .withIndex('by_replyTarget', (q) => q.eq('replyTo.target.id', messageId))
-      .collect(),
+  const messageId = typeof deleted === 'string' ? deleted : deleted._id
+  const position = typeof deleted === 'string'
+    ? (await ctx.db.get(deleted))?.position
+    : deleted.position
+
+  const [idLinks, posLinks] = await Promise.all([
     ctx.db.query('messageQuoteLinks')
       .withIndex('by_sourceId', (q) => q.eq('sourceId', messageId))
       .collect(),
+    position
+      ? ctx.db.query('messageQuoteLinks')
+        .withIndex('by_sourcePosition', (q) => q.eq('sourcePosition', position))
+        .collect()
+      : Promise.resolve([]),
   ])
-  const replyIds = new Set(links.map((link) => link.messageId))
-  const replies = await Promise.all([...replyIds].map((id) => ctx.db.get(id)))
-  for (const reply of [...legacy, ...replies]) {
+
+  const replyIds = [
+    ...new Set([...idLinks, ...posLinks].map((link) => link.messageId)),
+  ]
+  const replies = await Promise.all(replyIds.map((id) => ctx.db.get(id)))
+
+  for (const reply of replies) {
     if (!reply) continue
-    const quotes = replyQuotesFor(reply).map((quote) => detachQuote(quote, messageId))
-    await replaceReplyQuotes(ctx, reply, quotes)
-    await invalidateCompletedHistory(ctx, reply)
+    const freshSession = (await ctx.db.get(session._id)) ?? session
+    if (!(await canReadSegmentMessage(ctx, freshSession, reply))) continue
+    const quotes = (reply.replyQuotes ?? []).map((quote) =>
+      detachQuote(quote, messageId, position)
+    )
+    const { message: writable } = await ensureWritableMessage(ctx, freshSession, reply)
+    await replaceReplyQuotes(ctx, writable, quotes)
+    await invalidateCompletedHistory(ctx, freshSession._id, writable)
   }
 }
 
-function detachQuote(quote: ReplyQuote, messageId: Id<'messages'>): ReplyQuote {
-  if (quote.target?.id !== messageId) return quote
-  return { sender: quote.sender, senderName: quote.senderName, text: '' }
-}
-
-/** Points a copied reply at the copy of its quoted message, when there is one. */
-export async function remapReplyQuote(
-  ctx: QueryCtx,
+function detachQuote(
   quote: ReplyQuote,
-  copiedIds: Map<Id<'messages'>, Id<'messages'>>,
-): Promise<ReplyQuote> {
-  const { target, ...detached } = quote
-  const copyId = target && copiedIds.get(target.id)
-  const copy = copyId && (await ctx.db.get(copyId))
-  if (!copy) return detached
-
-  const part = target?.part && (await remapQuotedPart(ctx, target.id, copy, target.part))
-  return {
-    ...detached,
-    target: {
-      id: copy._id,
-      creationTime: copy._creationTime,
-      ...(part && { part }),
-    },
-  }
-}
-
-/** Keeps the same part when duplication packs it into different segments. */
-async function remapQuotedPart(
-  ctx: QueryCtx,
-  originalId: Id<'messages'>,
-  copy: Doc<'messages'>,
-  address: PartAddress,
-): Promise<PartAddress | undefined> {
-  const original = await ctx.db.get(originalId)
-  if (!original) return undefined
-  const segments = await listSelectedSegments(ctx, original)
-  const partIndex = flattenedPartIndex(segments, address)
-  if (partIndex === undefined) return undefined
-  return partAddressAt(await listSelectedSegments(ctx, copy), partIndex)
+  messageId: Id<'messages'>,
+  position?: string,
+): ReplyQuote {
+  const matchesId = quote.target?.id === messageId
+  const matchesPos = position !== undefined && quote.target?.position === position
+  if (!matchesId && !matchesPos) return quote
+  return { sender: quote.sender, senderName: quote.senderName, text: '' }
 }
 
 type SegmentParts = Pick<Doc<'messageContents'>, 'segmentIndex' | 'parts'>

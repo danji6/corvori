@@ -6,6 +6,7 @@ import { insertMessage, sealSegment } from '@cv/convex/model/messageContents'
 import { syncActivity } from '@cv/convex/model/messages'
 import { NOTIFICATION_PRUNE_BATCH_SIZE, pruneOrdinaryNotifications } from '@cv/convex/model/notifications/retention'
 import { getAccess, grantMembership, revokeMembership } from '@cv/convex/model/session/memberships'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { getLogUrls, getPermissions, getStateView, list as listSessions } from '@cv/convex/model/session/sessionQueries'
 import { MAX_READ_NOTIFICATIONS } from '@cv/core/limits'
 import { serializedSize } from '@cv/core/utils/size'
@@ -141,6 +142,8 @@ describe('B12 messagesWindow persisted sizes and chunked batching', () => {
     const sessionId = (await db.insert('sessions', {
       ownerId: ctx.userId,
     })) as Id<'sessions'>
+    const initial = await createInitialSegment(ctx, sessionId)
+    await db.patch(sessionId, initial)
     await grantMembership(ctx, {
       sessionId,
       userId: ctx.userId,

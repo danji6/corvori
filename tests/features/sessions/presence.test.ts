@@ -10,14 +10,25 @@ async function sha256(text: string) {
     'SHA-256',
     new TextEncoder().encode(text),
   )
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
 }
 
 test('announces a share redemption once, as a hidden system note', async () => {
   const database = lifecycleDatabase({
-    sessions: [{ _id: 'session', ownerId: 'owner' }],
+    sessions: [{
+      _id: 'session',
+      ownerId: 'owner',
+      tailSegmentId: 'seg_1',
+      segments: [{ segmentId: 'seg_1' }],
+    }],
+    messageSegments: [{ _id: 'seg_1', originSessionId: 'session' }],
+    sessionSegments: [{
+      _id: 'ss_1',
+      sessionId: 'session',
+      segmentId: 'seg_1',
+      order: 0,
+    }],
     sessionShares: [
       { _id: 'share', sessionId: 'session', tokenHash: await sha256('t') },
     ],
@@ -31,7 +42,7 @@ test('announces a share redemption once, as a hidden system note', async () => {
   const [notice, ...rest] = database.rows('messages')
   expect(rest).toHaveLength(0)
   expect(notice).toMatchObject({
-    sessionId: 'session',
+    segmentId: 'seg_1',
     sender: { type: 'user', id: 'member' },
     role: 'system',
     type: 'presence',
@@ -51,7 +62,19 @@ test('announces a share redemption once, as a hidden system note', async () => {
 
 test('publishes the join profile with the membership and preserves it on retries and rejoin', async () => {
   const database = lifecycleDatabase({
-    sessions: [{ _id: 'session', ownerId: 'owner' }],
+    sessions: [{
+      _id: 'session',
+      ownerId: 'owner',
+      tailSegmentId: 'seg_1',
+      segments: [{ segmentId: 'seg_1' }],
+    }],
+    messageSegments: [{ _id: 'seg_1', originSessionId: 'session' }],
+    sessionSegments: [{
+      _id: 'ss_1',
+      sessionId: 'session',
+      segmentId: 'seg_1',
+      order: 0,
+    }],
     userSessions: [
       {
         _id: 'owner-member',

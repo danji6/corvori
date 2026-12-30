@@ -1,5 +1,6 @@
 import { AlertDialog } from '@/components/ui'
 import { createOptionalContext } from '@/hooks/context'
+import type { MessageStore } from '@/lib/chat/message-store'
 import type { PartAddress } from '@/lib/chat/parts'
 import type { Editor } from '@tiptap/react'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -71,15 +72,18 @@ export type MessageEditProviderProps = {
   children: React.ReactNode
   onEdit: (change: MessageEditChange) => void
   sessionId?: string | null
+  messageStore?: MessageStore
 }
 
 export function MessageEditProvider({
   children,
   onEdit,
   sessionId,
+  messageStore,
 }: MessageEditProviderProps) {
   const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const editingPositionRef = useRef<string | null>(null)
   const [editingAddress, setEditingAddress] = useState<PartAddress | null>(null)
   const [replyQuoteRemoved, setReplyQuoteRemoved] = useState(false)
   const draftRef = useRef('')
@@ -102,7 +106,28 @@ export function MessageEditProvider({
     draftRef.current = ''
     originalContentRef.current = ''
     addressRef.current = undefined
+    editingPositionRef.current = null
   }, [sessionId])
+
+  // Follow CoW `_id` swaps if the message being edited is cloned while editing.
+  useEffect(() => {
+    if (!editingMessageId || !messageStore) return
+
+    const sync = () => {
+      const pos = editingPositionRef.current
+      if (!pos || messageStore.getMessage(editingMessageId)) return
+      const relocated = messageStore.findMessageIdByPosition(pos)
+      if (relocated && relocated !== editingMessageId) {
+        setEditingMessageId(relocated)
+      }
+    }
+    sync()
+
+    const unsubscribe = messageStore.subscribe(sync)
+    return () => {
+      unsubscribe()
+    }
+  }, [editingMessageId, messageStore])
 
   const latestRef = useRef({ editingMessageId, onEdit })
   useEffect(() => {
@@ -110,6 +135,7 @@ export function MessageEditProvider({
   }, [editingMessageId, onEdit])
 
   const clearState = useCallback(() => {
+    editingPositionRef.current = null
     setEditingMessageId(null)
     setEditingAddress(null)
     setReplyQuoteRemoved(false)
@@ -121,6 +147,10 @@ export function MessageEditProvider({
       draftRef.current = content
       originalContentRef.current = content
       addressRef.current = opts?.address
+      editingPositionRef.current = messageStore
+        ?.getMessageMetadata(messageId)
+        ?.position
+        ?? null
       setEditingMessageId(messageId)
       setEditingAddress(opts?.address ?? null)
       setReplyQuoteRemoved(false)
@@ -138,7 +168,7 @@ export function MessageEditProvider({
           : null,
       )
     },
-    [],
+    [messageStore],
   )
 
   const startEditing = useCallback(

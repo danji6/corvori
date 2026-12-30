@@ -1,5 +1,5 @@
 /// <reference types="bun-types" />
-import type { Doc } from '@cv/convex/_generated/dataModel'
+import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { joinSegmentsWithinBudget } from '@cv/convex/model/chat'
 import { serializedSize } from '@cv/core/utils/size'
 import { describe, expect, test } from 'bun:test'
@@ -36,11 +36,11 @@ function fakeCtx(segmentRows: Row[], getUrl?: (id: string) => Promise<string>) {
                 segmentRows
                   .filter(
                     (row) =>
-                      row.messageId === captured.messageId &&
-                      row.version === captured.version &&
-                      (captured['lt:segmentIndex'] === undefined ||
-                        row.segmentIndex <
-                          (captured['lt:segmentIndex'] as number)),
+                      row.messageId === captured.messageId
+                      && row.version === captured.version
+                      && (captured['lt:segmentIndex'] === undefined
+                        || row.segmentIndex
+                          < (captured['lt:segmentIndex'] as number)),
                   )
                   .sort((a, b) => a.segmentIndex - b.segmentIndex),
             }
@@ -50,6 +50,8 @@ function fakeCtx(segmentRows: Row[], getUrl?: (id: string) => Promise<string>) {
     },
   } as never
 }
+
+const SESSION_ID = 's_1' as Id<'sessions'>
 
 const doc = (id: string) =>
   ({ _id: id, selectedVersion: 1 }) as unknown as Doc<'messages'>
@@ -82,6 +84,7 @@ describe('joinSegmentsWithinBudget', () => {
       ])
       const { messages } = await joinSegmentsWithinBudget(
         ctx,
+        SESSION_ID,
         [doc('m_1')],
         1,
         { direction: 'newer' },
@@ -120,6 +123,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       docSize + serializedSize([text(url)]) + 1,
       { direction: 'newer' },
@@ -141,6 +145,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages, trimmed } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       1000,
       { direction: 'newer' },
@@ -161,6 +166,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [processingDoc('m_1', 1)],
       1000,
       { direction: 'newer' },
@@ -186,6 +192,7 @@ describe('joinSegmentsWithinBudget', () => {
     // Walking desc from the anchor: seg2 + seg1 reach the budget
     const { messages, trimmed } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       docSize + partSize * 2,
       { direction: 'older' },
@@ -206,6 +213,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages, trimmed } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       docSize + partSize * 2,
       { direction: 'newer' },
@@ -225,6 +233,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       1000,
       { direction: 'older', anchorSegment: 1 },
@@ -244,6 +253,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       1000,
       { direction: 'newer', anchorSegment: 1 },
@@ -264,6 +274,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1'), doc('m_2')],
       1000,
       { direction: 'newer', anchorSegment: 1 },
@@ -279,6 +290,7 @@ describe('joinSegmentsWithinBudget', () => {
     // Budget smaller than a single segment: the anchor segment still loads
     const { messages, trimmed } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1'), doc('m_2')],
       1,
       { direction: 'newer' },
@@ -294,6 +306,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages, trimmed } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       1000,
       { direction: 'older' },
@@ -317,6 +330,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       1000,
       { direction: 'newer' },
@@ -335,6 +349,7 @@ describe('joinSegmentsWithinBudget', () => {
 
     const { messages } = await joinSegmentsWithinBudget(
       ctx,
+      SESSION_ID,
       [doc('m_1')],
       1000,
       { direction: 'newer' },

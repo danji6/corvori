@@ -1,22 +1,28 @@
 import { earliestUnconsumedMessage } from '@cv/convex/model/stream/lifecycle'
 import { consumeInterjections } from '@cv/convex/model/stream/lifecycleProgress'
 import { trackJob } from '@cv/convex/model/tool/shellTools'
+import { messagePosition } from '@cv/core/message-position'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
 import type { Row } from '~/tests/helpers/shell-report'
-import { fakeCtx, output, owner } from '~/tests/helpers/shell-report'
+import { fakeCtx, output, owner, session } from '~/tests/helpers/shell-report'
 
 describe('earliestUnconsumedMessage', () => {
   const boundaryStream = {
     _id: 'stream_1',
     sessionId: 'session_1',
     contextBoundaryCreationTime: 0,
+    contextBoundaryPosition: messagePosition({ _id: 'boundary', _creationTime: 0 }),
   } as never
 
   const message = (
-    overrides: Record<string, unknown> & { _id: string },
+    overrides: Record<string, unknown> & { _id: string; _creationTime?: number },
   ): Row => ({
-    sessionId: 'session_1',
+    segmentId: 'seg_1',
+    position: messagePosition({
+      _id: overrides._id,
+      _creationTime: overrides._creationTime ?? 0,
+    }),
     role: 'user',
     sender: { type: 'agent', id: 'agent_coder' },
     ...overrides,
@@ -24,6 +30,7 @@ describe('earliestUnconsumedMessage', () => {
 
   test('looks past a user-killed report to the next candidate', async () => {
     const { ctx } = fakeCtx({
+      docs: [session],
       messages: [
         message({
           _id: 'msg_killed',
@@ -46,6 +53,7 @@ describe('earliestUnconsumedMessage', () => {
     'does not schedule a follow-up for report marker %j',
     async (extra) => {
       const { ctx } = fakeCtx({
+        docs: [session],
         messages: [message({ _id: 'msg_report', _creationTime: 10, extra })],
       })
 
@@ -56,6 +64,7 @@ describe('earliestUnconsumedMessage', () => {
   test('prefers the earliest of late user messages and reports', async () => {
     const sender = { type: 'user', id: owner }
     const { ctx } = fakeCtx({
+      docs: [session],
       messages: [
         message({ _id: 'msg_report', _creationTime: 20 }),
         message({ _id: 'msg_user', _creationTime: 5, sender }),
@@ -84,13 +93,20 @@ describe('earliestUnconsumedMessage', () => {
 })
 
 test('a late lost report does not interrupt an active turn', async () => {
-  const current = { _id: 'msg_work', _creationTime: 10, selectedVersion: 1 }
+  const current = {
+    _id: 'msg_work',
+    _creationTime: 10,
+    segmentId: 'seg_1',
+    position: messagePosition({ _id: 'msg_work', _creationTime: 10 }),
+    selectedVersion: 1,
+  }
   const { ctx, patches } = fakeCtx({
-    docs: [current],
+    docs: [session, current],
     messages: [{
       _id: 'msg_lost',
       _creationTime: 20,
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
+      position: messagePosition({ _id: 'msg_lost', _creationTime: 20 }),
       role: 'user',
       sender: { type: 'agent', id: 'agent_coder' },
       extra: { shellJobLost: true },

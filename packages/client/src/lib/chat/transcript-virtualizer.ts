@@ -1,5 +1,5 @@
 import type { WindowVirtualizerHandle } from 'virtua'
-import { ACTION_ITEMS_LENGTH_CHANGE, createListLayout, createVirtualStore, createWindowDriver } from 'virtua/unstable_core'
+import { ACTION_ITEMS_LENGTH_CHANGE, createContainerDriver, createListLayout, createVirtualStore, createWindowDriver } from 'virtua/unstable_core'
 
 import type { RowTransition } from './row-expansion-state'
 import type { MessageRow } from './rows'
@@ -41,8 +41,8 @@ type WindowStore = {
   $subscribe: (callback: (events: number, sync?: boolean) => void) => () => void
 }
 
-type WindowDriver = {
-  $observe: (container: HTMLElement) => void
+type TranscriptDriver = {
+  $observe: (container: HTMLElement, scrollContainer?: HTMLElement) => void
   $observeItem: (element: HTMLElement, index: number) => () => void
   $scroll: WindowVirtualizerHandle['scrollToIndex']
   $effect: () => void
@@ -92,16 +92,18 @@ function detailGroupId(row: MessageRow) {
   if (row.kind === 'group' && !row.promotedToolCallIds) return row.workId
 }
 
-/** Keeps Virtua's window driver while remapping sizes for interior row edits. */
-export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
+/** Keeps Virtua's driver (window or element container) while remapping sizes for interior row edits. */
+export function createTranscriptVirtualizer(
+  initialRows: readonly LayoutRow[],
+  scrollMode: 'window' | 'element' = 'window',
+) {
   const layout = createTranscriptLayout(initialRows)
   const store: WindowStore = createVirtualStore(layout)
   let editingIndex = -1
-  const driver: WindowDriver = createWindowDriver(
-    createEditingStore(store, () => editingIndex),
-    layout,
-    false,
-  )
+  const editingStore = createEditingStore(store, () => editingIndex)
+  const driver: TranscriptDriver = scrollMode === 'element'
+    ? createContainerDriver(editingStore, layout, false)
+    : createWindowDriver(editingStore, layout, false)
 
   function update(rows: readonly LayoutRow[], shift: boolean, editing = -1) {
     editingIndex = editing

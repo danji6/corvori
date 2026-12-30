@@ -2,13 +2,15 @@ import { CHECKPOINT_LOCATION_CHANGED } from '@cv/core/types/changes'
 import type { PaginationOptions } from 'convex/server'
 
 import { internal } from '../../_generated/api'
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../../functions'
 import type { AppendChangesArgs, PrepareChangesArgs, PublishChangesArgs, ReservePublicationArgs, RestoreChangesArgs, RestoreChangesResultArgs } from '../../validators/changes'
 import { insertMessage } from '../messageContents'
 import { requireAccess, requireEnabled, requireMember } from '../session/memberships'
+import { canReadSegmentMessage } from '../session/segmentReader'
+import { releaseStorageBlob, retainStorageBlob } from '../storageBlobRefs'
 import { ownsExecution, scheduleStream } from '../stream/execution'
 import { scheduleFinalizationIfIdle } from './finalization'
 import { checkpointAgents, checkpointLocationKey, checkpointLocations } from './locations'
@@ -282,12 +284,13 @@ export async function settleCapture(
 
 export async function changeSummary(
   ctx: AuthQueryCtx,
-  args: { messageId: Id<'messages'>; version: number },
+  args: { sessionId: Id<'sessions'>; messageId: Id<'messages'>; version: number },
 ) {
+  const { session } = await requireMember(ctx, args.sessionId, ctx.userId)
   const message = await ctx.db.get(args.messageId)
-  if (!message) return null
-
-  const { session } = await requireMember(ctx, message.sessionId, ctx.userId)
+  if (!message || !(await canReadSegmentMessage(ctx, session, message))) {
+    return null
+  }
 
   const row = await visibleMessageChangeSet(ctx, args.messageId, args.version)
   if (!row) return null
@@ -298,7 +301,10 @@ export async function changeSummary(
     .collect()
 
   const writing = group.some((item) => !item.writersSettled)
-  const canRestore = row.phase === 'ready' && ctx.role === 'admin' && !writing
+  const canRestore = row.sessionId === args.sessionId
+    && row.phase === 'ready'
+    && ctx.role === 'admin'
+    && !writing
   const locationKey = canRestore
     ? await checkpointLocationKey(
       checkpointLocations(
@@ -316,14 +322,38 @@ export async function changeSummary(
   }
 }
 
+async function requireChangeSetReadAccess(
+  ctx: AuthQueryCtx,
+  row: Doc<'changeSets'>,
+  sessionId?: Id<'sessions'>,
+) {
+  if (!sessionId || sessionId === row.sessionId) {
+    await requireAccess(ctx, row.sessionId, ctx.userId)
+    return
+  }
+
+  await requireAccess(ctx, sessionId, ctx.userId)
+  const [session, message] = await Promise.all([
+    ctx.db.get(sessionId),
+    ctx.db.get(row.messageId),
+  ])
+  if (!session || !message || !(await canReadSegmentMessage(ctx, session, message))) {
+    error('Changes not found', 404)
+  }
+}
+
 export async function changeDiff(
   ctx: AuthQueryCtx,
-  args: { changeSetId: Id<'changeSets'>; fileKey: string },
+  args: {
+    changeSetId: Id<'changeSets'>
+    fileKey: string
+    sessionId?: Id<'sessions'>
+  },
 ) {
   const row = await ctx.db.get(args.changeSetId)
   if (!row) return null
 
-  await requireAccess(ctx, row.sessionId, ctx.userId)
+  await requireChangeSetReadAccess(ctx, row, args.sessionId)
 
   const file = await ctx.db
     .query('changeFiles')
@@ -408,45 +438,125 @@ export async function removeChanges(
   await ctx.scheduler.runAfter(0, internal.chat._cleanupChanges, { sessionId })
 }
 
-export async function cleanupChanges(
+async function isMessageSegmentReferenced(
   ctx: MutationCtx,
-  args: { sessionId: Id<'sessions'> },
+  messageId: Id<'messages'>,
+): Promise<boolean> {
+  const message = await ctx.db.get(messageId)
+  if (!message) return false
+  const link = await ctx.db
+    .query('sessionSegments')
+    .withIndex('by_segmentId', (q) => q.eq('segmentId', message.segmentId))
+    .first()
+  return link !== null
+}
+
+async function deleteChangeSetAndFiles(
+  ctx: MutationCtx,
+  changeSetId: Id<'changeSets'>,
 ) {
   const files = await ctx.db
     .query('changeFiles')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
-    .take(100)
-
+    .withIndex('by_changeSetId', (q) => q.eq('changeSetId', changeSetId))
+    .collect()
   for (const file of files) {
-    await ctx.storage.delete(file.diffStorageId)
+    await releaseStorageBlob(ctx, file.diffStorageId)
     await ctx.db.delete(file._id)
   }
+  await ctx.db.delete(changeSetId)
+}
 
-  if (files.length === 100) return removeChanges(ctx, args.sessionId)
-
+/** Deletes change sets owned by a message once that message is physically deleted/GC'd. */
+export async function removeChangeSetsForMessage(
+  ctx: MutationCtx,
+  messageId: Id<'messages'>,
+) {
   const rows = await ctx.db
     .query('changeSets')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
-    .take(100)
-  for (const row of rows) await ctx.db.delete(row._id)
+    .withIndex('by_messageId_version', (q) => q.eq('messageId', messageId))
+    .collect()
+  for (const row of rows) {
+    await deleteChangeSetAndFiles(ctx, row._id)
+  }
+}
 
-  if (rows.length === 100) return removeChanges(ctx, args.sessionId)
+/** Clones change sets and their diff file pointers onto a CoW-cloned message. */
+export async function cloneMessageChangeSets(
+  ctx: MutationCtx,
+  sourceMessageId: Id<'messages'>,
+  targetMessageId: Id<'messages'>,
+) {
+  const rows = await ctx.db
+    .query('changeSets')
+    .withIndex('by_messageId_version', (q) => q.eq('messageId', sourceMessageId))
+    .collect()
+
+  for (const row of rows) {
+    const { _id: sourceId, _creationTime: _created, ...fields } = row
+    const clonedId = await ctx.db.insert('changeSets', {
+      ...fields,
+      messageId: targetMessageId,
+    })
+
+    const files = await ctx.db
+      .query('changeFiles')
+      .withIndex('by_changeSetId', (q) => q.eq('changeSetId', sourceId))
+      .collect()
+    for (const file of files) {
+      await retainStorageBlob(ctx, file.diffStorageId)
+      await ctx.db.insert('changeFiles', {
+        sessionId: file.sessionId,
+        changeSetId: clonedId,
+        file: file.file,
+        diffStorageId: file.diffStorageId,
+      })
+    }
+  }
+}
+
+export async function cleanupChanges(
+  ctx: MutationCtx,
+  args: { sessionId: Id<'sessions'>; cursor?: string | null },
+) {
+  const page = await ctx.db
+    .query('changeSets')
+    .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
+    .paginate({ cursor: args.cursor ?? null, numItems: 50 })
+
+  for (const row of page.page) {
+    // Preserve historical diffs for messages still shared with surviving branches;
+    // segment GC deletes them once the last referencing branch is removed.
+    if (await isMessageSegmentReferenced(ctx, row.messageId)) continue
+    await deleteChangeSetAndFiles(ctx, row._id)
+  }
+
+  if (!page.isDone) {
+    await ctx.scheduler.runAfter(0, internal.chat._cleanupChanges, {
+      sessionId: args.sessionId,
+      cursor: page.continueCursor,
+    })
+    return
+  }
 
   await ctx.scheduler.runAfter(
     0,
     internal.actions.workspaces._removeChanges,
-    args,
+    { sessionId: args.sessionId },
   )
 }
 
 export async function changeFiles(
   ctx: AuthQueryCtx,
-  args: { changeSetId: Id<'changeSets'>; paginationOpts: PaginationOptions },
+  args: {
+    changeSetId: Id<'changeSets'>
+    sessionId?: Id<'sessions'>
+    paginationOpts: PaginationOptions
+  },
 ) {
   const row = await ctx.db.get(args.changeSetId)
   if (!row) return { page: [], isDone: true, continueCursor: '' }
 
-  await requireAccess(ctx, row.sessionId, ctx.userId)
+  await requireChangeSetReadAccess(ctx, row, args.sessionId)
 
   const result = await ctx.db
     .query('changeFiles')

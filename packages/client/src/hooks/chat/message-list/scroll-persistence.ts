@@ -1,4 +1,4 @@
-import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
+import { resolveScrollViewport, type ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { useAccountId } from '@/hooks/account-scope'
 import type { useMessageStore } from '@/hooks/chat'
 import type { SeekTargetOptions } from '@/hooks/chat/message-list/seek'
@@ -51,6 +51,7 @@ export function useScrollPersistence(
     rowsRef,
     scroller: { coordinator },
   } = deps
+  const viewport = resolveScrollViewport(deps)
 
   const isAtBottomRef = useRef(isAtBottom)
   const onRestoreSettledRef = useRef(onRestoreSettled)
@@ -70,12 +71,15 @@ export function useScrollPersistence(
       return
     }
 
+    const container = viewport.getContainer()
+    if (!container) return
     const topPaddingPx = getNavPaddingPx(topPadding)
     const [anchor] = captureWindowScrollAnchor(
-      document.documentElement,
+      container,
       rowsRef.current,
       topPaddingPx,
-      window.innerHeight,
+      viewport.getClientHeight(),
+      viewport.getViewportTop(),
     )
     if (!anchor) return
     const anchorId = anchor.row.messageId
@@ -93,6 +97,7 @@ export function useScrollPersistence(
     const offset = anchor.top - topPaddingPx
     return {
       anchorId,
+      position: meta?.position,
       creationTime: meta?._creationTime ?? 0,
       segmentIndex: rowAddress?.segmentIndex,
       rowKey: anchor.row.key,
@@ -107,6 +112,7 @@ export function useScrollPersistence(
     messageStore,
     metaRef,
     rowsRef,
+    viewport,
     coordinator,
     isPositioning,
   ])
@@ -128,12 +134,12 @@ export function useScrollPersistence(
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => captureRef.current(), CAPTURE_DEBOUNCE_MS)
     }
-    window.addEventListener('scroll', onScroll, { passive: true })
+    const unsub = viewport.addScrollListener(onScroll, { passive: true })
     return () => {
-      window.removeEventListener('scroll', onScroll)
+      unsub()
       if (timer) clearTimeout(timer)
     }
-  }, [])
+  }, [viewport])
 
   // Capture before unmount removes the leaving session's rows, and on pagehide.
   useLayoutEffect(() => {
@@ -171,6 +177,7 @@ export function useScrollPersistence(
         {
           kind,
           signal,
+          position: saved.position,
           onCancelled: restored,
           offset: saved.offset,
           rowKey: saved.rowKey,

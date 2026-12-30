@@ -2,8 +2,9 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { quoteMessage } from '@cv/convex/model/chat/replies'
 import { insertMessage } from '@cv/convex/model/messageContents'
-import { exportOne, importOne } from '@cv/convex/model/session/archive'
 import type { SessionArchive } from '@cv/convex/model/session/archive'
+import { exportOne, importOne } from '@cv/convex/model/session/archive'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { replyQuoteFields } from '@cv/core/reply-quote'
 import { describe, expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -93,6 +94,7 @@ describe('session archive import', () => {
     const sessionId = 'origin' as Id<'sessions'>
     const ownerId = 'users_1' as Id<'users'>
     rows('sessions').push({ _id: sessionId, ownerId })
+    Object.assign(rows('sessions')[0], await createInitialSegment(ctx, sessionId))
     rows('userSessions').push({ _id: 'member', sessionId, userId: ownerId })
     const result = {
       type: 'tool-exec',
@@ -117,7 +119,8 @@ describe('session archive import', () => {
     const { archive: exported } = await exportOne(ctx, { sessionId, subject: 'sub_1' })
     const [exportedPart] = exported.session.messages[0].parts
     expect(JSON.stringify(exportedPart)).not.toContain('saved-blob')
-    expect(exportedPart).toHaveProperty('output', expect.stringContaining('result_unavailable'))
+    expect(exportedPart).toHaveProperty('output',
+      expect.stringContaining('result_unavailable'))
     expect(exportedPart).not.toHaveProperty('execResultNumber')
     expect(exportedPart).not.toHaveProperty('storedExecResults')
 
@@ -137,6 +140,7 @@ describe('session archive import', () => {
     const fields = { sessionId, sender, status: 'done' as const }
     rows('users').push({ _id: ownerId, subject: 'owner' })
     rows('sessions').push({ _id: sessionId, ownerId })
+    Object.assign(rows('sessions')[0], await createInitialSegment(ctx, sessionId))
     rows('userSessions').push({
       _id: 'member',
       sessionId,
@@ -162,8 +166,11 @@ describe('session archive import', () => {
       avatars: {},
     })
 
+    const importedSession = rows('sessions').find(
+      (row) => row._id === imported.sessionId,
+    )!
     const messages = rows('messages').filter(
-      (row) => row.sessionId === imported.sessionId,
+      (row) => row.segmentId === importedSession.tailSegmentId,
     )
     expect(messages.map((row) => row.role)).toEqual(['user', 'system', 'user'])
     expect(messages[1]).toMatchObject({
@@ -180,6 +187,7 @@ test('round-trips distinct authors with identical display names into another ins
   const first = 'first-person' as Id<'users'>
   const second = 'second-person' as Id<'users'>
   rows('sessions').push({ _id: sessionId, ownerId: 'users_1', title: 'Origin' })
+  Object.assign(rows('sessions')[0], await createInitialSegment(ctx, sessionId))
   rows('userSessions').push({ _id: 'membership', sessionId, userId: 'users_1' })
   rows('settings').push(
     { _id: 'first-settings', ownerId: first, displayName: 'Same name' },
@@ -216,7 +224,9 @@ test('round-trips distinct authors with identical display names into another ins
     )
   const firstMessage = await send(first, 'One')
   const secondMessage = await send(second, 'Two')
-  const secondSegment = rows('messageContents').find((row) => row.messageId === secondMessage.messageId)!
+  const secondSegment = rows('messageContents').find((row) =>
+    row.messageId === secondMessage.messageId
+  )!
   secondSegment.segmentIndex = 3
   await ctx.db.patch('first-settings' as Id<'settings'>, {
     displayName: 'New name',
@@ -227,7 +237,8 @@ test('round-trips distinct authors with identical display names into another ins
   })
   await send(first, 'Three', [quote])
   const reply = await quoteMessage(ctx, sessionId, secondMessage.messageId, {
-    segmentIndex: 3, partIndex: 0,
+    segmentIndex: 3,
+    partIndex: 0,
   })
   await send(first, 'Four', [quote, reply])
   await ctx.db.patch('first-settings' as Id<'settings'>, {
@@ -259,15 +270,20 @@ test('round-trips distinct authors with identical display names into another ins
     'New name',
     'New name',
   ])
-  expect(messages[2].replyTo).toMatchObject({
+  expect(messages[2].replyQuotes).toMatchObject([{
     sender: messages[0].sender,
     senderName: 'Same name',
     text: 'ne',
     plainText: true,
     target: { id: messages[0]._id, part: { segmentIndex: 0, partIndex: 0 } },
-  })
+  }])
   expect(messages[3].replyQuotes).toMatchObject([
-    { sender: messages[0].sender, text: 'ne', plainText: true, target: { id: messages[0]._id } },
+    {
+      sender: messages[0].sender,
+      text: 'ne',
+      plainText: true,
+      target: { id: messages[0]._id },
+    },
     {
       sender: messages[1].sender,
       text: 'Two',
@@ -275,7 +291,9 @@ test('round-trips distinct authors with identical display names into another ins
     },
   ])
   expect(destination.rows('messageQuoteLinks').map((link) => link.sourceId)).toEqual([
-    messages[0]._id, messages[1]._id,
+    messages[0]._id,
+    messages[0]._id,
+    messages[1]._id,
   ])
   const authors = destination.rows('sessionAuthors')
   expect(authors.map((author) => author.name)).toEqual([

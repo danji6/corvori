@@ -19,7 +19,18 @@ const workspace = {
 }
 function fixture() {
   const database = lifecycleDatabase({
-    sessions: [{ _id: 'session', ownerId: 'owner' }],
+    sessions: [
+      {
+        _id: 'session',
+        ownerId: 'owner',
+        tailSegmentId: 'seg_1',
+        segments: [{ segmentId: 'seg_1' }],
+      },
+    ],
+    messageSegments: [{ _id: 'seg_1', originSessionId: 'session' }],
+    sessionSegments: [
+      { _id: 'ss_1', sessionId: 'session', segmentId: 'seg_1', order: 0 },
+    ],
     users: [{ _id: 'owner', subject: 'owner-subject', role: 'admin' }],
     agents: [{ _id: 'agent', ownerId: 'owner', name: 'Agent' }],
     userSessions: [
@@ -33,7 +44,8 @@ function fixture() {
     messages: [
       {
         _id: 'message',
-        sessionId: 'session',
+        segmentId: 'seg_1',
+        position: '000000000000001!message!2',
         selectedVersion: 1,
         versionCount: 1,
       },
@@ -188,7 +200,11 @@ describe('changes lifecycle', () => {
     })
     f.rows('changeSets')[0].issues = ['Skipped an unreadable file']
     await releaseChangeGroup(f.ctx, { groupId: row.groupId })
-    const summaryArgs = { messageId: 'message' as never, version: 1 }
+    const summaryArgs = {
+      sessionId: 'session' as never,
+      messageId: 'message' as never,
+      version: 1,
+    }
     expect(await changeSummary(f.ctx, summaryArgs)).toBeNull()
     await endTurn(f)
     expect((await changeSummary(f.ctx, summaryArgs))?.canRestore).toBe(true)
@@ -348,7 +364,11 @@ describe('changes lifecycle', () => {
     })
     await releaseChangeGroup(f.ctx, { groupId: row.groupId })
     await endTurn(f)
-    const summaryArgs = { messageId: 'message' as never, version: 1 }
+    const summaryArgs = {
+      sessionId: 'session' as never,
+      messageId: 'message' as never,
+      version: 1,
+    }
     const ready = (await changeSummary(f.ctx, summaryArgs))!
     const args = { changeSetId: row._id, subject: 'owner-subject' }
     expect(await markChangesStale(f.ctx, { ...args, locationKey: 'old' })).toBe(
@@ -387,7 +407,11 @@ describe('changes lifecycle', () => {
     })
     await endTurn(f)
     expect(f.rows('changeSets')[0].phase).toBe('empty')
-    const args = { messageId: 'message' as never, version: 1 }
+    const args = {
+      sessionId: 'session' as never,
+      messageId: 'message' as never,
+      version: 1,
+    }
     expect(await changeSummary(f.ctx, args)).toBeNull()
     f.rows('changeSets')[0].phase = 'ready'
     expect(await changeSummary(f.ctx, args)).toBeNull()
@@ -398,7 +422,11 @@ describe('changes lifecycle', () => {
     const row = (await prepareChanges(f.ctx, prepareArgs))!
     await endTurn(f)
 
-    const args = { messageId: 'message' as never, version: 1 }
+    const args = {
+      sessionId: 'session' as never,
+      messageId: 'message' as never,
+      version: 1,
+    }
     expect(await changeSummary(f.ctx, args)).toBeNull()
 
     await appendChanges(f.ctx, {
@@ -434,7 +462,11 @@ describe('changes lifecycle', () => {
       phase: 'unavailable',
       error: 'Storage unavailable',
     })
-    const args = { messageId: 'message' as never, version: 1 }
+    const args = {
+      sessionId: 'session' as never,
+      messageId: 'message' as never,
+      version: 1,
+    }
     expect(await changeSummary(f.ctx, args)).toBeNull()
     await endTurn(f)
     expect(await changeSummary(f.ctx, args)).toMatchObject({

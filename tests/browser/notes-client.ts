@@ -402,12 +402,12 @@ function initialMessages() {
         ...message('reply', 2),
         sender: { type: 'user', id: 'owner' },
         senderName: 'Viewer',
-        replyTo: {
+        replyQuotes: [{
           target: { id: answer._id, creationTime: 1 },
           sender: answer.sender,
           senderName: answer.senderName,
           text: 'Content for answer',
-        },
+        }],
       },
     ]
   }
@@ -1901,7 +1901,7 @@ export const notesClient = {
           : message
       )
       refresh()
-      return false
+      return { deleted: false, messageId }
     }
     if (planModeClient && name === 'sessions:setMode') {
       return planModeClient.mutation(reference, args, options)
@@ -1991,7 +1991,6 @@ export const notesClient = {
         (segment) => segment.messageId === args.messageId,
       )?.parts as UIMessage['parts']
       const quotes = {
-        replyTo: saved?.replyTo as ReplyQuote | undefined,
         replyQuotes: saved?.replyQuotes as ReplyQuote[] | undefined,
       }
       messages = messages.map((row) =>

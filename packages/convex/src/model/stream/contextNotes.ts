@@ -6,8 +6,10 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import type { PrepareContextNoteArgs } from '../../validators/streams'
 import type { MessageExtra } from '../chat/types'
 import { deleteVersions, insertMessage, withParts } from '../messageContents'
+import { findLatestByType } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { ownsExecution } from '../stream/execution'
-import { historyUpperBound, latestContextReset, resolveHistoryBoundary } from './historyBoundary'
+import { historyUpperBound, latestContextReset, MIN_POSITION, resolveHistoryBoundary } from './historyBoundary'
 import type { RunningStream } from './types'
 
 type ContextType = 'skills' | 'workspace' | 'mcp' | 'capabilities' | 'sandbox'
@@ -163,6 +165,7 @@ export async function insertAnchoredNote(
     ctx,
     {
       sessionId: stream.sessionId,
+      segmentId: anchor?.segmentId,
       sender: { type: 'agent', id: stream.agentId },
       role: 'system',
       status: 'done',
@@ -204,9 +207,9 @@ export async function releaseAnchoredContextNotes(
 ) {
   const notes = await ctx.db
     .query('messages')
-    .withIndex('by_sessionId_contextAnchor', (q) =>
+    .withIndex('by_segmentId_contextAnchor', (q) =>
       q
-        .eq('sessionId', message.sessionId)
+        .eq('segmentId', message.segmentId)
         .eq('extra.anchorMessageId', message._id))
     .collect()
 
@@ -229,29 +232,24 @@ export async function releaseAnchoredContextNotes(
 
 /** Reads the last mode instruction available to this turn, including live notes. */
 export async function latestModeContext(ctx: QueryCtx, stream: RunningStream) {
-  const { floor, upper } = await resolveHistoryBoundary(ctx, stream)
-  const notes = ctx.db.query('messages')
-    .withIndex('by_sessionId_type_status', q =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('type', 'mode')
-        .eq('status', 'done')
-        .gt('_creationTime', floor))
-    .filter(q =>
-      q.and(
-        q.eq(q.field('contextEligible'), true),
-        q.or(
-          q.lte(q.field('_creationTime'), upper),
-          q.eq(q.field('extra.anchorMessageId'), stream.state.processingMessageId),
-        ),
-      )
-    )
+  const [{ floor, upper }, slices] = await Promise.all([
+    resolveHistoryBoundary(ctx, stream),
+    getSessionSegments(ctx, stream.sessionId),
+  ])
 
-  let latest: Doc<'messages'> | undefined
-  for await (const note of notes) {
-    if (latest && latest.position >= note.position) continue
-    if (await contextNoteMatchesVersion(ctx, note)) latest = note
-  }
+  const latest = await findLatestByType(ctx, slices, {
+    type: 'mode',
+    status: 'done',
+    bounds: { lower: floor, lowerInclusive: false },
+    predicate: async (note) => {
+      if (!note.contextEligible) return false
+      const anchored = note.extra
+        && 'anchorMessageId' in note.extra
+        && note.extra.anchorMessageId === stream.state.processingMessageId
+      if (!anchored && note.position > upper) return false
+      return contextNoteMatchesVersion(ctx, note)
+    },
+  })
   return latest?.extra as MessageExtra['mode'] | undefined
 }
 
@@ -263,46 +261,39 @@ async function latestContext(
   boundary?: Awaited<ReturnType<typeof resolveHistoryBoundary>>,
 ) {
   if (type === 'sandbox') return latestSandboxContext(ctx, stream, contextId, boundary)
+  const slices = await getSessionSegments(ctx, stream.sessionId)
   if (contextId) {
     const after = boundary?.resetAt
       ?? (await latestContextReset(ctx, stream.sessionId, historyUpperBound(stream)))
-        ?._creationTime
-      ?? 0
-    return ctx.db
-      .query('messages')
-      .withIndex('by_sessionId_type_status', (q) =>
-        q
-          .eq('sessionId', stream.sessionId)
-          .eq('type', type)
-          .eq('status', 'done')
-          .gt('_creationTime', after))
-      .filter((q) =>
-        q.and(
-          q.eq(q.field('contextEligible'), true),
-          q.eq(q.field('sender.id'), stream.agentId),
-          q.eq(q.field('extra.contextId'), contextId),
-        )
-      )
-      .order('desc')
-      .first()
+        ?.position
+      ?? MIN_POSITION
+    return findLatestByType(ctx, slices, {
+      type,
+      status: 'done',
+      bounds: { lower: after, lowerInclusive: false },
+      predicate: (note) =>
+        Boolean(note.contextEligible)
+        && note.sender.id === stream.agentId
+        && Boolean(
+          note.extra && 'contextId' in note.extra && note.extra.contextId === contextId,
+        ),
+    })
   }
 
   const { floor, upper } = boundary ?? await resolveHistoryBoundary(ctx, stream)
   if (floor >= upper) return null
 
-  return ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_type_status',
-      (q) => q.eq('sessionId', stream.sessionId).eq('type', type).eq('status', 'done'))
-    .filter((q) =>
-      q.and(
-        q.eq(q.field('contextEligible'), true),
-        q.gt(q.field('_creationTime'), floor),
-        q.lte(q.field('_creationTime'), upper),
-      )
-    )
-    .order('desc')
-    .first()
+  return findLatestByType(ctx, slices, {
+    type,
+    status: 'done',
+    bounds: {
+      lower: floor,
+      lowerInclusive: false,
+      upper,
+      upperInclusive: true,
+    },
+    predicate: (note) => Boolean(note.contextEligible),
+  })
 }
 
 /** Uses the same history boundary and version rules as provider history. */
@@ -312,30 +303,27 @@ async function latestSandboxContext(
   contextId?: string,
   boundary?: Awaited<ReturnType<typeof resolveHistoryBoundary>>,
 ) {
-  const { floor, upper } = boundary ?? await resolveHistoryBoundary(ctx, stream)
-  const notes = ctx.db.query('messages')
-    .withIndex('by_sessionId_type_status', q =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('type', 'sandbox')
-        .eq('status', 'done')
-        .gt('_creationTime', floor))
-    .filter(q =>
-      q.and(
-        q.eq(q.field('contextEligible'), true),
-        q.eq(q.field('sender.id'), stream.agentId),
-        q.eq(q.field('extra.contextId'), contextId),
-        q.or(
-          q.lte(q.field('_creationTime'), upper),
-          q.eq(q.field('extra.anchorMessageId'), stream.state.processingMessageId),
-        ),
-      )
-    )
-    .order('desc')
-  for await (const note of notes) {
-    if (await contextNoteMatchesVersion(ctx, note)) return note
-  }
-  return null
+  const [{ floor, upper }, slices] = await Promise.all([
+    boundary ? Promise.resolve(boundary) : resolveHistoryBoundary(ctx, stream),
+    getSessionSegments(ctx, stream.sessionId),
+  ])
+  return findLatestByType(ctx, slices, {
+    type: 'sandbox',
+    status: 'done',
+    bounds: { lower: floor, lowerInclusive: false },
+    predicate: async (note) => {
+      if (!note.contextEligible || note.sender.id !== stream.agentId) return false
+      const matchesContextId = note.extra && 'contextId' in note.extra
+        ? note.extra.contextId === contextId
+        : contextId === undefined
+      if (!matchesContextId) return false
+      const anchored = note.extra
+        && 'anchorMessageId' in note.extra
+        && note.extra.anchorMessageId === stream.state.processingMessageId
+      if (!anchored && note.position > upper) return false
+      return contextNoteMatchesVersion(ctx, note)
+    },
+  })
 }
 
 /** Reads the latest context-note fingerprints for a warm contextId in parallel. */

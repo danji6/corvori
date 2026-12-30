@@ -1,13 +1,7 @@
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MutationCtx } from '@cv/convex/_generated/server'
 import { notificationPreview } from '@cv/convex/model/notifications/records'
-import {
-  type DocumentByName,
-  type GenericMutationCtx,
-  type MutationBuilder,
-  internalMutationGeneric,
-  makeFunctionReference,
-} from 'convex/server'
+import { type DocumentByName, type GenericMutationCtx, internalMutationGeneric, makeFunctionReference, type MutationBuilder } from 'convex/server'
 import { type Infer, v } from 'convex/values'
 
 import type { RecipientBatchModel } from './recipientBatchSchema'
@@ -16,8 +10,7 @@ import { insertOrdinaryBatch } from './recipientRetention'
 type QueueCtx = GenericMutationCtx<RecipientBatchModel>
 type Pending = DocumentByName<RecipientBatchModel, 'pendingNotifications'>
 type Drain = DocumentByName<RecipientBatchModel, 'notificationDrains'>
-const mutation: MutationBuilder<RecipientBatchModel, 'internal'> =
-  internalMutationGeneric
+const mutation: MutationBuilder<RecipientBatchModel, 'internal'> = internalMutationGeneric
 
 const chunkSize = 16
 const inlineLimit = 256
@@ -86,8 +79,9 @@ export async function enqueueUserNotification(
       sessionTitle: session.title || session.firstMessagePreview || 'New chat',
       preview: notificationPreview(preview, 'Sent a message'),
     })
-    if (!(await recipientDrain(ctx, recipientId)))
+    if (!(await recipientDrain(ctx, recipientId))) {
       await schedule(ctx, recipientId)
+    }
     console.log(
       'notificationQueue ' + JSON.stringify({ recipientId, added: [id] }),
     )
@@ -95,16 +89,20 @@ export async function enqueueUserNotification(
 }
 
 async function eligible(ctx: QueueCtx, row: Pending) {
-  const [member, message] = await Promise.all([
+  const [member, message, session] = await Promise.all([
     ctx.db.get(row.membershipId),
     ctx.db.get(row.sourceMessageId),
+    ctx.db.get(row.sessionId),
   ])
   // Membership deletion fences both departed members and deleted sessions.
+  const inSession = Boolean(
+    message
+      && session?.segments?.some((slice) => slice.segmentId === message.segmentId),
+  )
   return (
-    member?.userId === row.recipientId &&
-    member.sessionId === row.sessionId &&
-    message?.sessionId === row.sessionId &&
-    Boolean(await ctx.db.get(row.sessionId))
+    member?.userId === row.recipientId
+    && member.sessionId === row.sessionId
+    && inSession
   )
 }
 
@@ -128,8 +126,8 @@ async function consume(
   await insertOrdinaryBatch(ctx, recipientId, deliveries)
   for (const row of rows) await ctx.db.delete(row._id)
   console.log(
-    'notificationQueue ' +
-      JSON.stringify({
+    'notificationQueue '
+      + JSON.stringify({
         recipientId,
         removed: rows.map(({ _id }) => _id),
         delivered: deliveries.length,
@@ -147,8 +145,9 @@ export async function flushPendingNotifications(
   const ctx = app as QueueCtx
   const rows = await pendingFor(ctx, recipientId).take(inlineLimit + 1)
   if (!rows.length) return
-  if (rows.length > inlineLimit)
+  if (rows.length > inlineLimit) {
     throw new Error('Pending notification action exceeded experiment limit')
+  }
   await consume(ctx, recipientId, rows)
   const current = await recipientDrain(ctx, recipientId)
   if (current) await ctx.db.delete(current._id)
@@ -176,8 +175,9 @@ export const _recover = mutation({
       .query('notificationDrains')
       .withIndex('by_expiresAt', (q) => q.lte('expiresAt', Date.now()))
       .take(32)
-    for (const current of overdue)
+    for (const current of overdue) {
       await schedule(ctx, current.recipientId, current)
+    }
     return overdue.length
   },
 })
@@ -186,8 +186,9 @@ export const _recover = mutation({
 export const _hold = mutation({
   args: { recipientId: v.id('users') },
   handler: async (ctx, { recipientId }) => {
-    if (await recipientDrain(ctx, recipientId))
+    if (await recipientDrain(ctx, recipientId)) {
       throw new Error('Queue already active')
+    }
     const generation = crypto.randomUUID()
     await ctx.db.insert('notificationDrains', {
       recipientId,
@@ -217,8 +218,9 @@ export const _scheduleFailure = mutation({
   args: drainArgs,
   handler: async (ctx, args) => {
     const current = await recipientDrain(ctx, args.recipientId)
-    if (current?.generation !== args.generation)
+    if (current?.generation !== args.generation) {
       throw new Error('Missing held queue')
+    }
     const jobId = await ctx.scheduler.runAfter(0, failingJob, args)
     await ctx.db.patch(current._id, { jobId, expiresAt: Date.now() + leaseMs })
     return jobId

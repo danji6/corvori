@@ -9,6 +9,7 @@ import type { FilterBuilder, NamedTableInfo } from 'convex/server'
 import { internal } from '../_generated/api'
 import type { DataModel, Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
+import { isSideChatMessagePart } from '../lib/sideChatMessage'
 import { moveSearchEntries, updateSearchTitle } from './session/searchIndex'
 
 const PREVIEW_LENGTH = 140
@@ -55,7 +56,7 @@ type SyncActivityOptions = {
   session?:
     | Pick<
       Doc<'sessions'>,
-      'title' | 'lastMessagePreview' | 'firstMessagePreview' | 'parent'
+      'title' | 'lastMessagePreview' | 'firstMessagePreview' | 'parent' | 'sideChat'
     >
     | null
   senderMembershipId?: Id<'userSessions'>
@@ -107,7 +108,7 @@ export async function syncActivity(
       })
     ),
   )
-  if (!session?.parent) {
+  if (!session?.parent && !session?.sideChat) {
     await moveSearchEntries(ctx, sessionId, now)
     if (setsFirstPreview && !session?.title) {
       await updateSearchTitle(ctx, sessionId)
@@ -125,8 +126,13 @@ export function messagePreview(parts: unknown[] | string) {
   const text: string[] = []
   let codeFallback = ''
   for (const part of parts) {
-    if (!isTextPart(part)) continue
-    const { prose, code } = readMarkdownPreview(part.text)
+    const raw = isTextPart(part)
+      ? part.text
+      : isSideChatMessagePart(part)
+      ? part.text
+      : undefined
+    if (raw === undefined) continue
+    const { prose, code } = readMarkdownPreview(raw)
     codeFallback ||= code
     if (prose) text.push(prose)
   }
@@ -166,8 +172,11 @@ export function searchTextFromParts(parts: unknown[]): string {
     if (!isMessagePartRecord(part)) continue
     const { type } = part
 
-    if (type === 'text' && typeof part.text === 'string') {
-      segments.push(part.text)
+    if (
+      (type === 'text' && typeof part.text === 'string')
+      || isSideChatMessagePart(part)
+    ) {
+      segments.push(part.text as string)
       continue
     }
 
@@ -291,6 +300,7 @@ export const notATranscriptMarker = (q: MessageFilter) =>
     notACommandChip(q),
     q.neq(q.field('type'), 'contextReset'),
     q.neq(q.field('type'), 'presence'),
+    q.neq(q.field('type'), 'sideChat'),
   )
 
 /** Excludes prepared provider context from messages that interrupt a turn. */
@@ -303,6 +313,33 @@ export const allowsShellReportFollowUp = (q: MessageFilter) =>
     q.neq(q.field('extra.userKilled'), true),
     q.neq(q.field('extra.shellJobLost'), true),
   )
+
+const TRANSCRIPT_MARKER_TYPES = new Set<Doc<'messages'>['type']>([
+  'command',
+  'contextReset',
+  'presence',
+  'sideChat',
+])
+
+const CONTEXT_NOTE_TYPE_SET = new Set<Doc<'messages'>['type']>(CONTEXT_NOTE_TYPES)
+
+export function isNotTranscriptMarker(message: Pick<Doc<'messages'>, 'type'>) {
+  return !TRANSCRIPT_MARKER_TYPES.has(message.type)
+}
+
+export function isNotContextNote(message: Pick<Doc<'messages'>, 'type'>) {
+  return !CONTEXT_NOTE_TYPE_SET.has(message.type)
+}
+
+export function allowsShellReportFollowUpMessage(
+  message: Pick<Doc<'messages'>, 'extra'>,
+) {
+  const extra = message.extra
+  if (!extra) return true
+  if ('userKilled' in extra && extra.userKilled) return false
+  if ('shellJobLost' in extra && extra.shellJobLost) return false
+  return true
+}
 
 export function hasMessageScript(text: string) {
   if (!hasInterpolation(text)) return false

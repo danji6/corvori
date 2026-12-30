@@ -80,7 +80,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     args,
   )
   const paths = await rememberToolDecision(ctx, session, stream, matched, args)
-  await patchSegmentParts(ctx, message._id, row, parts)
+  await patchSegmentParts(ctx, stream.sessionId, message._id, row, parts)
   if (stream.execApprovalPending) {
     await publishReview(ctx, stream, row, parts)
   }

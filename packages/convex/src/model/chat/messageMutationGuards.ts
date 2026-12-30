@@ -1,9 +1,10 @@
-import type { QueryCtx } from '../../_generated/server'
 import type { Doc, Id } from '../../_generated/dataModel'
+import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
 import * as Memberships from '../session/memberships'
+import { canReadSegmentMessage } from '../session/segmentReader'
 
 export function assertRangeDeletable(
   ctx: Pick<AuthMutationCtx, 'userId' | 'role'>,
@@ -20,20 +21,23 @@ export function assertRangeDeletable(
 
 export async function requireMessageMutation(
   ctx: QueryCtx & Pick<AuthMutationCtx, 'userId' | 'role'>,
+  sessionId: Id<'sessions'>,
   messageId: Id<'messages'>,
   options?: { allowResetCancellation?: boolean },
 ) {
-  const message = await ctx.db.get(messageId)
-  if (!message) error('Not found', 404)
-
   const { session } = await Memberships.requireMember(
     ctx,
-    message.sessionId,
+    sessionId,
     ctx.userId,
   )
 
+  const message = await ctx.db.get(messageId)
+  if (!message || !(await canReadSegmentMessage(ctx, session, message))) {
+    error('Not found', 404)
+  }
+
   if (!options?.allowResetCancellation || !isQueuedContextReset(message)) {
-    await Memberships.requireNonBlockingStream(ctx, message.sessionId)
+    await Memberships.requireNonBlockingStream(ctx, sessionId)
   }
 
   if (session.settings?.disabled && session.ownerId !== ctx.userId) {
@@ -62,7 +66,7 @@ function isQueuedContextReset({ type, extra }: Doc<'messages'>) {
 type Caller = Pick<AuthMutationCtx, 'userId' | 'role'>
 
 /** Session owners and moderators may remove anyone's messages. */
-function canModerate(caller: Caller, session: Doc<'sessions'>) {
+export function canModerate(caller: Caller, session: Doc<'sessions'>) {
   return session.ownerId === caller.userId || minRole(caller.role, 'moderator')
 }
 

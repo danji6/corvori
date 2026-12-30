@@ -39,18 +39,28 @@ export function mutationCtx(
 ) {
   const doc: Part & { _id: string } = {
     _id: 'msg-1',
-    sessionId: 'session-1',
+    segmentId: 'seg-1',
+    position: '000000000000001!msg-1!2',
     sender: { type: 'user', id: 'user-1' },
     status: 'processing',
     selectedVersion: 1,
     _creationTime: Date.now(),
     ...message,
   }
-  const row = { _id: 'row-1', messageId: 'msg-1', version: 1, segmentIndex: 0, parts } // prettier-ignore
+  const row = {
+    _id: 'row-1',
+    segmentId: 'seg-1',
+    messageId: 'msg-1',
+    version: 1,
+    segmentIndex: 0,
+    parts,
+  } // prettier-ignore
   // A titled session keeps `scheduleTitle` from doing anything
   const session = {
     _id: 'session-1',
     title: 'Session',
+    tailSegmentId: 'seg-1',
+    segments: [{ segmentId: 'seg-1' }],
     ...(workspace && { folderId: 'ws-1' }),
   }
   const folder = {
@@ -62,6 +72,10 @@ export function mutationCtx(
   const { ctx, rows, scheduled } = lifecycleDatabase({
     messages: [doc],
     messageContents: [row],
+    messageSegments: [{ _id: 'seg-1', originSessionId: 'session-1' }],
+    sessionSegments: [
+      { _id: 'ss-1', sessionId: 'session-1', segmentId: 'seg-1', order: 0 },
+    ],
     sessions: [session],
     sessionFolders: [folder],
   })
@@ -98,12 +112,12 @@ export function runnerCtx(
       if (name.endsWith('_beginUserShellWindow')) {
         return claim === undefined
           ? {
-              sessionId: 'session-1',
-              workspaceId: 'ws-1',
-              command: 'ls -la',
-              toolCallId: TOOL_CALL_ID,
-              startedAt: Date.now(),
-            }
+            sessionId: 'session-1',
+            workspaceId: 'ws-1',
+            command: 'ls -la',
+            toolCallId: TOOL_CALL_ID,
+            startedAt: Date.now(),
+          }
           : claim
       }
       if (name.endsWith('_bindReference')) return undefined
@@ -133,15 +147,14 @@ export function runnerCtx(
     for (const next of outputs) {
       yield {
         event: next.status === 'running' ? 'chunk' : 'end',
-        data:
-          next.status === 'running'
-            ? JSON.stringify({ text: next.term, nextOffset: next.term.length })
-            : JSON.stringify({ status: next.status, exitCode: next.exitCode }),
+        data: next.status === 'running'
+          ? JSON.stringify({ text: next.term, nextOffset: next.term.length })
+          : JSON.stringify({ status: next.status, exitCode: next.exitCode }),
       }
     }
     if (!stayOpen) return
     await new Promise<void>((resolve) =>
-      signal?.addEventListener('abort', () => resolve(), { once: true }),
+      signal?.addEventListener('abort', () => resolve(), { once: true })
     )
   }
 

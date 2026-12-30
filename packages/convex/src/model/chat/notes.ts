@@ -4,6 +4,7 @@ import { inline } from '@cv/core/utils/strings'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
+import type { SideChatPhase } from '../../validators/messages'
 import type { SessionMode } from '../../validators/sessionModes'
 import { insertMessage } from '../messageContents'
 import { reserveMessageEvaluation, reserveSegmentEvaluation } from '../promptEvaluation/reserve'
@@ -74,6 +75,7 @@ export async function insertHiddenNote(
     return messageId
   }
   await reserveSegmentEvaluation(ctx, {
+    sessionId: session._id,
     messageId,
     invokerId,
     parts,
@@ -143,4 +145,48 @@ export function buildModeNoteContent(
   audience: ModeNoteAudience,
 ) {
   return systemNote(...modeNoteBody(mode, audience))
+}
+
+/** Formats the system note announcing entry into or promotion out of a side chat. */
+export function buildSideChatNoteContent(phase: SideChatPhase) {
+  if (phase === 'promoted') {
+    return systemNote(
+      'This side chat has been promoted to a standalone session. You are no longer in a side chat and can no longer message the former main chat via send_message.',
+    )
+  }
+  return systemNote(
+    'You are now in a side chat branched from the main session so the user can ask questions or work in parallel. Everything above is context from the main session. Use send_message to send findings, results, or updates back to the main chat when helpful.',
+  )
+}
+
+type SideChatNoteArgs = {
+  sessionId: Id<'sessions'>
+  agentId?: Id<'agents'>
+  userId: Id<'users'>
+  phase: SideChatPhase
+}
+
+/** Inserts a hidden system note recording a side-chat lifecycle boundary. */
+export async function insertSideChatNote(
+  ctx: MutationCtx,
+  { sessionId, agentId, userId, phase }: SideChatNoteArgs,
+) {
+  const sender = agentId
+    ? { type: 'agent' as const, id: agentId }
+    : { type: 'user' as const, id: userId }
+  const { messageId } = await insertMessage(
+    ctx,
+    {
+      sessionId,
+      sender,
+      role: 'system',
+      type: 'sideChat',
+      status: 'done',
+      hidden: true,
+      skipLinkPreviews: true,
+      extra: { phase },
+    },
+    [{ type: 'text', text: buildSideChatNoteContent(phase) }],
+  )
+  return (await ctx.db.get(messageId))?.position
 }

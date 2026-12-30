@@ -6,6 +6,8 @@ import type { ProviderHistorySnapshotArgs, StreamExecutionArgs } from '../../val
 import type { MessageWithParts } from '../messageContents'
 import { withModelParts } from '../promptEvaluation/messageParts'
 import { evaluateHistoryStatus, historyEvaluationStatus, readHistoryEvaluationInputs } from '../promptEvaluation/state'
+import { listEligibleHistory } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { getState } from '../session/state'
 import { contextNoteMatchesVersion } from './contextNotes'
 import { ownsExecution } from './execution'
@@ -99,25 +101,25 @@ async function readCompleted(
   return joinVisibleHistory(ctx, stream, ordered)
 }
 
-async function readLive(ctx: QueryCtx, stream: Doc<'streams'>, floor: number) {
+async function readLive(ctx: QueryCtx, stream: Doc<'streams'>, floor: string) {
   const currentId = stream.state.processingMessageId
   if (!currentId) return { notes: [], current: null }
   const includeCurrent = replaysProcessingMessage(stream.command)
-  const [notes, current] = await Promise.all([
-    ctx.db
-      .query('messages')
-      .withIndex('by_sessionId_contextAnchor', (q) =>
-        q
-          .eq('sessionId', stream.sessionId)
-          .eq('extra.anchorMessageId', currentId))
-      .collect(),
-    includeCurrent ? ctx.db.get(currentId) : null,
-  ])
+  const current = await ctx.db.get(currentId)
+  if (!current) return { notes: [], current: null }
 
-  const visible = notes.filter(note => note.contextEligible && note._creationTime > floor)
+  const notes = await ctx.db
+    .query('messages')
+    .withIndex('by_segmentId_contextAnchor', (q) =>
+      q
+        .eq('segmentId', current.segmentId)
+        .eq('extra.anchorMessageId', currentId))
+    .collect()
+
+  const visible = notes.filter(note => note.contextEligible && note.position > floor)
   const [joinedNotes, joinedCurrent] = await Promise.all([
     joinVisibleHistory(ctx, stream, visible),
-    current ? withModelParts(ctx, current) : null,
+    includeCurrent ? withModelParts(ctx, current) : null,
   ])
 
   return { notes: joinedNotes, current: joinedCurrent }
@@ -148,22 +150,18 @@ export function assembleProviderHistory(
   ])
 }
 
-export function listDoneHistory(
+export async function listDoneHistory(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
-  floor: number,
-  upper: number,
+  floor: string,
+  upper: string,
 ) {
   if (floor >= upper) return []
-  return ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('status', 'done')
-        .eq('contextEligible', true)
-        .gt('_creationTime', floor)
-        .lte('_creationTime', upper))
-    .order('asc')
-    .collect()
+  const slices = await getSessionSegments(ctx, sessionId)
+  return listEligibleHistory(ctx, slices, {
+    lower: floor,
+    lowerInclusive: false,
+    upper,
+    upperInclusive: true,
+  })
 }

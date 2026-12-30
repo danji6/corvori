@@ -29,13 +29,20 @@ function makeStreamingFixture(overrides?: {
   selectedVersion?: number
   extraContents?: Row[]
 }) {
+  const segmentId = 'seg_1'
   const db = lifecycleDatabase({
     sessions: [
       {
         _id: 'session_1',
         ownerId: 'user_1',
         title: 'Delta Test',
+        tailSegmentId: segmentId,
+        segments: [{ segmentId }],
       },
+    ],
+    messageSegments: [{ _id: segmentId, originSessionId: 'session_1' }],
+    sessionSegments: [
+      { _id: 'ss_1', sessionId: 'session_1', segmentId, order: 0 },
     ],
     sessionMembers: [
       {
@@ -76,7 +83,8 @@ function makeStreamingFixture(overrides?: {
       {
         _id: 'message_1',
         _creationTime: 100,
-        sessionId: 'session_1',
+        segmentId,
+        position: '000000000000100!message_1!2',
         sender: { type: 'agent', id: 'agent_1' },
         role: 'assistant',
         status: 'processing',
@@ -91,7 +99,7 @@ function makeStreamingFixture(overrides?: {
       {
         _id: 'content_1',
         messageId: 'message_1',
-        sessionId: 'session_1',
+        segmentId,
         version: overrides?.selectedVersion ?? 1,
         segmentIndex: 0,
         parts: overrides?.initialParts ?? [],
@@ -357,6 +365,7 @@ describe('stream deltas', () => {
     )
     await patchSegmentParts(
       ctx,
+      'session_1' as Id<'sessions'>,
       'message_1' as Id<'messages'>,
       hydrated!,
       [...hydrated!.parts, { type: 'plan-presentation', id: 'p1' }],

@@ -6,10 +6,11 @@ import { getByOwnerId as getSettings } from '../settings'
 import { requireFolder, sessionGroup } from './folderContext'
 import { grantMembership } from './memberships'
 import { resolveSessionModel } from './models'
+import { createInitialSegment } from './segments'
 import { requireOwnedAgent } from './sessionAccess'
 import { setApprovalMode as setStateApprovalMode } from './state'
 
-export { branch, copySession, duplicate } from './sessionDuplicate'
+export { branch, copySession, createSideChat, duplicate } from './sessionDuplicate'
 export { list } from './sessionQueries'
 export { get } from './sessionQueries'
 export { getSidebarItem } from './sessionQueries'
@@ -33,6 +34,7 @@ export { remove } from './sessionTeardown'
 export { _getWorkspaceContext } from './sessionWorkspace'
 export { _getMemberWorkspaceContext } from './sessionWorkspace'
 export { _patchSessionLog } from './sessionWorkspace'
+export { listSideChats, promoteSideChat } from './sideChats'
 
 export async function create(
   ctx: AuthMutationCtx,
@@ -73,6 +75,9 @@ export async function create(
     lastMessageAt: now,
     mode,
   })
+
+  const { tailSegmentId, segments } = await createInitialSegment(ctx, sessionId)
+  await ctx.db.patch(sessionId, { tailSegmentId, segments })
 
   if (args.activeAgentId) {
     await ctx.db.insert('sessionAgents', {

@@ -5,10 +5,7 @@ import { markCommandChip } from './chat/commandChips'
 
 export type ScheduledEvent = Doc<'scheduledEvents'>
 
-export type ScheduledEventFields = Omit<
-  ScheduledEvent,
-  '_id' | '_creationTime' | 'jobId'
->
+export type ScheduledEventFields = Omit<ScheduledEvent, '_id' | '_creationTime' | 'jobId'>
 
 export function getById(ctx: QueryCtx, eventId: Id<'scheduledEvents'>) {
   return ctx.db.get(eventId)
@@ -21,9 +18,8 @@ export function getByKey(
 ) {
   return ctx.db
     .query('scheduledEvents')
-    .withIndex('by_sessionId_dedupeKey', (q) =>
-      q.eq('sessionId', sessionId).eq('dedupeKey', dedupeKey),
-    )
+    .withIndex('by_sessionId_dedupeKey',
+      (q) => q.eq('sessionId', sessionId).eq('dedupeKey', dedupeKey))
     .unique()
 }
 
@@ -60,7 +56,7 @@ export async function consume(
   options?: { cancelJob?: boolean },
 ) {
   await remove(ctx, event, options)
-  await markCommandChip(ctx, event.messageId, 'ran')
+  await markCommandChip(ctx, event.messageId, 'ran', undefined, event.sessionId)
 }
 
 export async function fail(
@@ -70,7 +66,7 @@ export async function fail(
   options?: { cancelJob?: boolean },
 ) {
   await remove(ctx, event, options)
-  await markCommandChip(ctx, event.messageId, 'failed', message)
+  await markCommandChip(ctx, event.messageId, 'failed', message, event.sessionId)
 }
 
 export async function cancel(
@@ -81,7 +77,7 @@ export async function cancel(
 ) {
   await remove(ctx, event, { cancelJob: options?.cancelJob })
   if (options?.markChip !== false) {
-    await markCommandChip(ctx, event.messageId, 'cancelled', reason)
+    await markCommandChip(ctx, event.messageId, 'cancelled', reason, event.sessionId)
   }
 }
 

@@ -2,6 +2,12 @@ import { _claim } from '@cv/convex/model/stream/lifecycle'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/helpers/stream-lifecycle'
 
+const session = {
+  _id: 'session_1',
+  tailSegmentId: 'seg_1',
+  segments: [{ segmentId: 'seg_1' }],
+}
+
 describe('_claim', () => {
   test('computes the boundary for a fresh (empty) processing message', async () => {
     const stream = {
@@ -18,9 +24,23 @@ describe('_claim', () => {
       command: { kind: 'invoke' },
     }
     const { ctx, patches } = fakeCtx({
-      docs: [stream, { _id: 'message_1', _creationTime: 60 }],
+      docs: [
+        session,
+        stream,
+        {
+          _id: 'message_1',
+          _creationTime: 60,
+          segmentId: 'seg_1',
+          position: '000000000000060!message_1!2',
+        },
+      ],
       contents: [{ _id: 'content_1', segmentIndex: 0, parts: [] }],
-      firstMessage: { _id: 'user_2', _creationTime: 50 },
+      firstMessage: {
+        _id: 'user_2',
+        _creationTime: 50,
+        segmentId: 'seg_1',
+        position: '000000000000050!user_2!2',
+      },
     })
 
     const result = await _claim(ctx, {
@@ -86,10 +106,19 @@ describe('_claim', () => {
       state: { phase: 'pending' },
     }
     const { ctx, patches, inserts } = fakeCtx({
-      docs: [stream, { _id: 'agent_1', name: 'Agent', ownerId: 'owner_1' }],
+      docs: [
+        session,
+        stream,
+        { _id: 'agent_1', name: 'Agent', ownerId: 'owner_1' },
+      ],
       settings: { _id: 'settings_1', ownerId: 'owner_1' },
       // The newest done message becomes the context boundary.
-      firstMessage: { _id: 'user_2', _creationTime: 50 },
+      firstMessage: {
+        _id: 'user_2',
+        _creationTime: 50,
+        segmentId: 'seg_1',
+        position: '000000000000050!user_2!2',
+      },
     })
 
     const result = await _claim(ctx, {

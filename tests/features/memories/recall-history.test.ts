@@ -25,7 +25,20 @@ function fixture() {
   const index = readyIndex(f)
   data.agent = { ...agent({ memoriesEnabled: true }), home: null }
   f.rows('agents').push(data.agent)
-  f.rows('sessions').push({ _id: sessionId, ownerId: USER })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  f.rows('sessions').push({
+    _id: sessionId,
+    ownerId: USER,
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  f.rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  f.rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
 
   let time = 0
   const insert = f.db.insert
@@ -95,8 +108,9 @@ function fixture() {
       role: 'assistant',
     })
     setActiveReply(reply)
-    stream.contextBoundaryCreationTime =
-      (await f.ctx.db.get(input.messageId))!._creationTime
+    const inputDoc = (await f.ctx.db.get(input.messageId))!
+    stream.contextBoundaryCreationTime = inputDoc._creationTime
+    stream.contextBoundaryPosition = inputDoc.position
     return reply
   }
 
@@ -227,6 +241,7 @@ test.each(['summary', 'contextReset'] as const)('recalls again after a %s bounda
       type,
       role: 'assistant',
       summaryBoundaryCreationTime: type === 'summary' ? reply._creationTime : undefined,
+      summaryBoundaryPosition: type === 'summary' ? reply.position : undefined,
     })
     await f.start('Question after the boundary')
     const current = await f.edit(original, 'After boundary')
@@ -315,7 +330,7 @@ test('regenerates against the earlier boundary and restores snapshots by reply v
 
   const previous = (await f.ctx.db.get(first.messageId))!
   const previousVersion = previous.selectedVersion
-  const retry = await addVersion(f.ctx, { message: previous })
+  const retry = await addVersion(f.ctx, { sessionId, message: previous })
   await f.db.patch(first.messageId, { status: 'processing' })
   f.setActiveReply({ messageId: first.messageId, contentId: retry.contentId })
   f.stream.command = { kind: 'retry', previousVersion }
@@ -328,7 +343,7 @@ test('regenerates against the earlier boundary and restores snapshots by reply v
   await f.replyText('Regenerated reply')
 
   const reply = (await f.ctx.db.get(first.messageId))!
-  await setSelectedVersion(f.ctx, reply, previousVersion)
+  await setSelectedVersion(f.ctx, sessionId, reply, previousVersion)
   expect((await f.ctx.db.get(first.messageId))?.metadata).toMatchObject({
     recalledMemories: [original],
     replayRecalledMemories: true,

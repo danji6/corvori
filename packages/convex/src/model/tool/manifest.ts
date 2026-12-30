@@ -29,6 +29,8 @@ export type ToolManifest = {
   names: string[]
   /** Agent roster baked into the task tool description. */
   taskRoster?: string
+  /** Whether `send_message` may target the parent main chat (side chats). */
+  canMessageMain?: boolean
   /** Shell used to execute commands. Absent only on sidecar errors. */
   shell?: string
   /** External MCP metadata, keyed by name. */
@@ -61,7 +63,7 @@ export type ManifestInput = {
   toolkitContext?: ToolkitContext[]
   agent: Pick<Doc<'agents'>, 'tools' | 'shell'>
   invoker: Pick<Doc<'users'>, 'role'>
-  session: Pick<Session, 'workspace' | 'parent' | 'mode'>
+  session: Pick<Session, 'workspace' | 'parent' | 'sideChat' | 'mode'>
   resources: ToolResources
   spawnableAgents: SpawnableAgent[]
   /** The owner's settings, for the fields the agent may override. */
@@ -108,6 +110,11 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
     names.push(...capability.tools.filter(eligible))
   }
 
+  const canMessageMain = Boolean(data.session.sideChat && !data.session.parent)
+  if (canMessageMain && !names.includes(ToolNames.SEND_MESSAGE_TOOL_NAME)) {
+    names.push(ToolNames.SEND_MESSAGE_TOOL_NAME)
+  }
+
   const mcp = directMcpEntries(data, servers)
   names.push(...mcp.map((entry) => entry.name))
   const roster = names.includes(ToolNames.TASK_TOOL_NAME)
@@ -124,6 +131,7 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
     }),
     names,
     ...(roster && { taskRoster: roster }),
+    ...(canMessageMain && { canMessageMain: true }),
     ...(shell && { shell }),
     ...(mcp.length && { mcp }),
   }

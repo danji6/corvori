@@ -1,9 +1,12 @@
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { findTriggeringAgentInMessage } from '../chat/mentions'
-import { allowsShellReportFollowUp, notATranscriptMarker } from '../messages'
+import { allowsShellReportFollowUpMessage, isNotTranscriptMarker } from '../messages'
 import { getSessionWithWorkspace } from '../session/folderContext'
+import { findFirstMessage } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { scheduleStream } from './execution'
+import { MIN_POSITION } from './historyBoundary'
 import { STREAM_LEASE_MS } from './lifecycleClaims'
 
 export async function reserveFollowUp(
@@ -25,9 +28,8 @@ export async function reserveFollowUp(
     }
   }
 
-  const continuesTask =
-    boundaryMessage.sender.type === 'agent' &&
-    session.activeAgentId === stream.agentId
+  const continuesTask = boundaryMessage.sender.type === 'agent'
+    && session.activeAgentId === stream.agentId
   return Boolean(
     await reserveInvokeTurn(ctx, {
       taskRunId: continuesTask ? stream.taskRunId : undefined,
@@ -45,8 +47,7 @@ export async function reserveHandOff(
   invokedBy: Id<'users'>,
 ): Promise<boolean> {
   const processingMessageId = stream.state.processingMessageId
-  const boundaryMessage =
-    processingMessageId && (await ctx.db.get(processingMessageId))
+  const boundaryMessage = processingMessageId && (await ctx.db.get(processingMessageId))
   if (!boundaryMessage) return false
 
   return Boolean(
@@ -63,38 +64,22 @@ export async function earliestUnconsumedMessage(
   ctx: MutationCtx,
   stream: Doc<'streams'>,
 ): Promise<Doc<'messages'> | null> {
-  const boundary = stream.contextBoundaryCreationTime ?? 0
+  const boundary = stream.contextBoundaryPosition ?? MIN_POSITION
+  const slices = await getSessionSegments(ctx, stream.sessionId)
 
-  const lateUserMessage = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_senderType', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('sender.type', 'user')
-        .gt('_creationTime', boundary),
-    )
-    .filter(notATranscriptMarker)
-    .order('asc')
-    .first()
-
-  // Sub-agent reports and instructions from a parent agent
-  const lateReport = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_senderType', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('sender.type', 'agent')
-        .gt('_creationTime', boundary),
-    )
-    .filter((q) => q.eq(q.field('role'), 'user'))
-    .filter(allowsShellReportFollowUp)
-    .order('asc')
-    .first()
-
-  if (!lateUserMessage || !lateReport) return lateUserMessage ?? lateReport
-  return lateUserMessage._creationTime < lateReport._creationTime
-    ? lateUserMessage
-    : lateReport
+  return findFirstMessage(ctx, slices, {
+    order: 'asc',
+    bounds: { lower: boundary, lowerInclusive: false },
+    predicate: (message) => {
+      if (message.sender.type === 'user') {
+        return isNotTranscriptMarker(message)
+      }
+      if (message.sender.type === 'agent' && message.role === 'user') {
+        return allowsShellReportFollowUpMessage(message)
+      }
+      return false
+    },
+  })
 }
 
 export type ReserveInvokeTurnArgs = {
@@ -126,6 +111,7 @@ export async function reserveInvokeTurn(
     invokedBy,
     state: { phase: 'reserved' },
     contextBoundaryMessageId: boundaryMessage._id,
+    contextBoundaryPosition: boundaryMessage.position,
     contextBoundaryCreationTime: boundaryMessage._creationTime,
     command: { kind: 'invoke' },
     attempt: 0,
@@ -159,9 +145,8 @@ async function availableAgentForSession(
 
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', session._id).eq('agentId', agent._id),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', session._id).eq('agentId', agent._id))
     .unique()
   if (!link) return
 

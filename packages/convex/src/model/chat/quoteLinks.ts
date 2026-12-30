@@ -4,7 +4,7 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { ReplyQuote } from '../../validators/messages'
 
-type QuoteOwner = Pick<Doc<'messages'>, '_id' | 'sessionId' | 'replyQuotes'>
+type QuoteOwner = Pick<Doc<'messages'>, '_id' | 'segmentId' | 'replyQuotes'>
 
 /** Indexes sources and authors of quotes stored in the array field. */
 export async function insertQuoteLinks(ctx: MutationCtx, message: QuoteOwner) {
@@ -15,8 +15,9 @@ export async function insertQuoteLinks(ctx: MutationCtx, message: QuoteOwner) {
     seen.add(key)
     await ctx.db.insert('messageQuoteLinks', {
       messageId: message._id,
-      sessionId: message.sessionId,
+      segmentId: message.segmentId,
       sourceId: target?.id,
+      ...(target?.position !== undefined && { sourcePosition: target.position }),
       sender,
     })
   }

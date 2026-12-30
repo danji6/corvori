@@ -24,7 +24,7 @@ describe('_report', () => {
     // The report lands in the session as its own done user turn
     const message = inserts.find(({ table }) => table === 'messages')
     expect(message?.fields).toMatchObject({
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
       role: 'user',
       status: 'done',
       sender: { type: 'agent', id: 'agent_coder' },
@@ -117,10 +117,28 @@ describe('_report', () => {
     const command = 'python3 -m http.server 8090'
     const { ctx, inserts, scheduled } = fakeCtx({
       docs: [session, agent],
+      messages: [
+        { _id: 'msg_1', segmentId: 'seg_1', position: '0' },
+        { _id: 'msg_2', segmentId: 'seg_1', position: '1' },
+      ],
       shellJobs: [watchRow({ command, watcherId: undefined })],
       shellReferences: [
-        { _id: 'ref_2', sessionId: 'session_1', jobId: 'shell-2', number: 39 },
-        { _id: 'ref_1', sessionId: 'session_1', jobId: 'shell-1', number: 19 },
+        {
+          _id: 'ref_2',
+          sessionId: 'session_1',
+          segmentId: 'seg_1',
+          messageId: 'msg_2',
+          jobId: 'shell-2',
+          number: 39,
+        },
+        {
+          _id: 'ref_1',
+          sessionId: 'session_1',
+          segmentId: 'seg_1',
+          messageId: 'msg_1',
+          jobId: 'shell-1',
+          number: 19,
+        },
       ],
       sessionAgents: [agentLink],
     })

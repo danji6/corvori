@@ -17,6 +17,8 @@ function resumeCtx({
     ownerId: 'owner_1',
     activeAgentId: 'agent_current',
     disabled: false,
+    tailSegmentId: 'seg_1',
+    segments: [{ segmentId: 'seg_1' }],
   }
   const membership = { _id: 'membership_1', role: 'owner' }
   const agent = { _id: 'agent_original', ownerId: 'owner_1' }
@@ -28,6 +30,9 @@ function resumeCtx({
   const q = {
     eq: () => q,
     lt: () => q,
+    gt: () => q,
+    gte: () => q,
+    lte: () => q,
   }
 
   const inserted = new Map<string, Record<string, unknown>>()
@@ -36,6 +41,7 @@ function resumeCtx({
     db: {
       get: async (id: string) => {
         if (id === 'session_1') return session
+        if (id === 'seg_1') return { _id: 'seg_1', originSessionId: 'session_1' }
         if (id === 'agent_original') return agent
         if (id === boundary?._id) return boundary
         const message = messages.find((item) => item._id === id)
@@ -57,6 +63,13 @@ function resumeCtx({
           if (table === 'userSessions') {
             return { unique: async () => membership }
           }
+          if (table === 'sessionSegments') {
+            return {
+              collect: async () => [
+                { _id: 'ss_1', sessionId: 'session_1', segmentId: 'seg_1', order: 0 },
+              ],
+            }
+          }
           if (table === 'streams') {
             return { first: async () => null }
           }
@@ -64,10 +77,26 @@ function resumeCtx({
             return { unique: async () => null }
           }
           if (table === 'messages') {
+            const list = messages.map((item) => ({
+              segmentId: 'seg_1',
+              position: String(item._creationTime ?? 0).padStart(15, '0'),
+              ...item,
+            }))
             return {
               order: () => ({
-                collect: async () => messages,
-                first: async () => boundary,
+                collect: async () => list,
+                first: async () =>
+                  boundary
+                    ? {
+                      segmentId: 'seg_1',
+                      position: String(boundary._creationTime ?? 0).padStart(15, '0'),
+                      ...boundary,
+                    }
+                    : null,
+                take: async (n: number) => list.slice(0, n),
+                async *[Symbol.asyncIterator]() {
+                  yield* list
+                },
               }),
             }
           }

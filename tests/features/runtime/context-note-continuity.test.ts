@@ -7,6 +7,7 @@ import { _getProviderHistory } from '@cv/convex/model/stream/reads'
 import { trimProviderHistory } from '@cv/convex/model/stream/trimHistory'
 import type { ProviderContinuityScope } from '@cv/convex/validators/providerRequests'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
+import { messagePosition } from '@cv/core/message-position'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
@@ -21,6 +22,9 @@ const scope = {
 } as ProviderContinuityScope
 const continuity = { token: 'fixture-turn-state', authRevision: 'fixture-auth' }
 
+const SESSION_ID = 'session' as Id<'sessions'>
+const SEGMENT_ID = 'seg_1' as Id<'messageSegments'>
+
 async function fixture() {
   const f = skillsDatabase()
   let clock = 30
@@ -28,10 +32,24 @@ async function fixture() {
   f.db.insert = (table, fields) => insert(table, { ...fields, _creationTime: ++clock })
   f.rows('users').push({ _id: 'owner' })
   f.rows('agents').push({ _id: 'agent', name: 'Agent' })
+  f.rows('sessions').push({
+    _id: SESSION_ID,
+    ownerId: 'owner',
+    tailSegmentId: SEGMENT_ID,
+    segments: [{ segmentId: SEGMENT_ID }],
+  })
+  f.rows('messageSegments').push({ _id: SEGMENT_ID, originSessionId: SESSION_ID })
+  f.rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId: SESSION_ID,
+    segmentId: SEGMENT_ID,
+    order: 0,
+  })
   f.rows('messages').push({
     _id: 'output',
     _creationTime: 30,
-    sessionId: 'session',
+    segmentId: SEGMENT_ID,
+    position: messagePosition({ _id: 'output', _creationTime: 30 }),
     role: 'assistant',
     sender: { type: 'agent', id: 'agent' },
     status: 'processing',
@@ -39,7 +57,7 @@ async function fixture() {
   })
   f.rows('messageContents').push({
     _id: 'content',
-    sessionId: 'session',
+    segmentId: SEGMENT_ID,
     messageId: 'output',
     version: 1,
     segmentIndex: 0,
@@ -48,7 +66,7 @@ async function fixture() {
   f.rows('streams').push({
     _id: 'stream',
     _creationTime: 20,
-    sessionId: 'session',
+    sessionId: SESSION_ID,
     agentId: 'agent',
     invokedBy: 'owner',
     generation: 1,
@@ -61,6 +79,10 @@ async function fixture() {
     },
     contextBoundaryMessageId: 'user-message',
     contextBoundaryCreationTime: 10,
+    contextBoundaryPosition: messagePosition({
+      _id: 'user-message',
+      _creationTime: 10,
+    }),
   })
   await prepareProviderRequest(f.ctx, { ...execution, scope })
   await saveProviderContinuity(f.ctx, {
@@ -162,10 +184,17 @@ test.each([undefined, 'reminder'] as const)(
   async (type) => {
     const f = await fixture()
     const interjectionId = await f.db.insert('messages', {
-      sessionId: 'session',
+      segmentId: SEGMENT_ID,
       role: type ? 'system' : 'user',
       type,
       status: 'done',
+    })
+    const interjectionDoc = (await f.db.get(interjectionId))!
+    await f.db.patch(interjectionId, {
+      position: messagePosition({
+        _id: interjectionId,
+        _creationTime: Number(interjectionDoc._creationTime ?? 0),
+      }),
     })
     await prepareContextNote(
       f.ctx,
@@ -222,14 +251,22 @@ test('deleting an assistant message keeps its sandbox policy note active on the 
   // Simulate an already-deleted anchor row (e.g. existing orphaned notes).
   await f.db.delete('output')
   const nextId = await f.db.insert('messages', {
-    sessionId: 'session',
+    segmentId: SEGMENT_ID,
     role: 'assistant',
     sender: { type: 'agent', id: 'agent' },
     status: 'processing',
     selectedVersion: 1,
   })
+  const nextDoc = (await f.db.get(nextId))!
+  await f.db.patch(nextId, {
+    position: messagePosition({
+      _id: nextId,
+      _creationTime: Number(nextDoc._creationTime ?? 0),
+    }),
+  })
   await f.db.patch('stream', {
     contextBoundaryCreationTime: 100,
+    contextBoundaryPosition: messagePosition({ _id: 'boundary', _creationTime: 100 }),
     state: {
       phase: 'streaming',
       processingMessageId: nextId,
@@ -250,10 +287,9 @@ test('deleting an assistant message keeps its sandbox policy note active on the 
 
 test('deleting a retried assistant message keeps only the selected version sandbox note', async () => {
   const f = await fixture()
-  f.rows('sessions').push({ _id: 'session', ownerId: 'owner' })
   f.rows('userSessions').push({
     _id: 'membership',
-    sessionId: 'session',
+    sessionId: SESSION_ID,
     userId: 'owner',
     role: 'owner',
   })
@@ -275,7 +311,10 @@ test('deleting a retried assistant message keeps only the selected version sandb
   const priorStream = (await f.db.get('stream'))!
   await f.db.delete('stream')
   await f.db.patch('output', { status: 'done' })
-  await deleteMessage(f.ctx, { messageId: 'output' as Id<'messages'> })
+  await deleteMessage(f.ctx, {
+    sessionId: SESSION_ID,
+    messageId: 'output' as Id<'messages'>,
+  })
 
   const notesAfter = f.rows('messages').filter((row) => row.type === 'sandbox')
   expect(notesAfter).toHaveLength(1)
@@ -286,15 +325,23 @@ test('deleting a retried assistant message keeps only the selected version sandb
   })
 
   const nextId = await f.db.insert('messages', {
-    sessionId: 'session',
+    segmentId: SEGMENT_ID,
     role: 'assistant',
     sender: { type: 'agent', id: 'agent' },
     status: 'processing',
     selectedVersion: 1,
   })
+  const nextDoc = (await f.db.get(nextId))!
+  await f.db.patch(nextId, {
+    position: messagePosition({
+      _id: nextId,
+      _creationTime: Number(nextDoc._creationTime ?? 0),
+    }),
+  })
   f.rows('streams').push({
     ...priorStream,
     contextBoundaryCreationTime: 100,
+    contextBoundaryPosition: messagePosition({ _id: 'boundary', _creationTime: 100 }),
     state: {
       phase: 'streaming',
       processingMessageId: nextId,

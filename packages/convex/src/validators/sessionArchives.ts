@@ -1,11 +1,6 @@
 import { v } from 'convex/values'
 
-import {
-  messageExtraValidator,
-  messageMetaValidator,
-  messageTypeValidator,
-  roleValidator,
-} from './messages'
+import { messageExtraValidator, messageMetaValidator, messageTypeValidator, roleValidator } from './messages'
 import { authorKindValidator } from './sessionAuthors'
 
 export const sessionArchiveSenderSnapshotValidator = v.object({
@@ -72,7 +67,6 @@ export const currentSessionArchiveValidator = v.object({
         ...messageFields,
         authorKey: v.string(),
         senderName: v.optional(v.union(v.string(), v.null())),
-        replyTo: v.optional(archiveQuoteValidator),
         replyQuotes: v.optional(v.array(archiveQuoteValidator)),
       }),
     ),

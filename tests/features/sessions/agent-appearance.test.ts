@@ -24,7 +24,13 @@ function makeCtx(ownerId = 'user_1') {
   const tables: Record<string, Row[]> = {
     agents: [agent],
     settings: [settings],
-    sessions: [{ _id: sessionId }],
+    sessions: [{
+      _id: sessionId,
+      tailSegmentId: 'seg_1',
+      segments: [{ segmentId: 'seg_1' }],
+    }],
+    messageSegments: [{ _id: 'seg_1', originSessionId: sessionId }],
+    sessionSegments: [{ _id: 'ss_1', sessionId, segmentId: 'seg_1', order: 0 }],
     sessionMembers: [],
     userSessions: [],
     sessionAgents: [],
@@ -61,6 +67,7 @@ function makeCtx(ownerId = 'user_1') {
           return {
             unique: async () => rows[0] ?? null,
             first: async () => rows[0] ?? null,
+            collect: async () => rows,
           }
         },
       }),
@@ -122,7 +129,7 @@ describe('live agent appearance', () => {
     tables.sessionAgents.length = 0
     tables.messages.push({
       _id: 'message',
-      sessionId,
+      segmentId: 'seg_1',
       sender: { type: 'agent', id: agentId },
     })
     expect(await get(ctx, { agentId, sessionId })).not.toBeNull()
@@ -133,7 +140,7 @@ describe('live agent appearance', () => {
     tables.sessionAgents.push({ _id: 'link', sessionId, agentId })
     tables.messages.push({
       _id: 'message',
-      sessionId,
+      segmentId: 'seg_1',
       sender: { type: 'agent', id: agentId },
     })
     expect(await get(ctx, { agentId, sessionId })).toBeNull()
@@ -145,7 +152,7 @@ describe('live agent appearance', () => {
     join()
     tables.messages.push({
       _id: 'message',
-      sessionId: 'session_2',
+      segmentId: 'seg_2',
       sender: { type: 'agent', id: agentId },
     })
     expect(await get(ctx, { agentId, sessionId })).toBeNull()

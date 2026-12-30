@@ -264,6 +264,17 @@ describe('cap assertions', () => {
 describe('insertMessage', () => {
   function makeCtx() {
     const tables: Record<string, Record<string, unknown>[]> = {
+      sessions: [
+        {
+          _id: SESSION,
+          tailSegmentId: 'seg_1',
+          segments: [{ segmentId: 'seg_1' }],
+        },
+      ],
+      messageSegments: [{ _id: 'seg_1', originSessionId: SESSION }],
+      sessionSegments: [
+        { _id: 'ss_1', sessionId: SESSION, segmentId: 'seg_1', order: 0 },
+      ],
       messages: [],
       messageContents: [],
       sessionState: [],

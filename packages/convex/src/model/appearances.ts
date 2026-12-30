@@ -1,6 +1,7 @@
 import type { Id } from '../_generated/dataModel'
 import type { AuthQueryCtx } from '../functions'
 import { getAccess } from './session/memberships'
+import { getSessionSegments, positionInSlice } from './session/segments'
 import { getByOwnerId } from './settings'
 
 type AppearanceArgs = {
@@ -39,13 +40,20 @@ async function canReadInSession(
     .unique()
   if (linked) return true
 
-  const message = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_sender', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('sender.type', 'agent')
-        .eq('sender.id', agentId))
-    .first()
-  return message !== null
+  const slices = await getSessionSegments(ctx, sessionId)
+  for (const slice of slices) {
+    const messages = await ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_sender', (q) =>
+        q
+          .eq('segmentId', slice.segmentId)
+          .eq('sender.type', 'agent')
+          .eq('sender.id', agentId))
+      .collect()
+    if (messages.some((message) => positionInSlice(message.position, slice))) {
+      return true
+    }
+  }
+
+  return false
 }

@@ -3,15 +3,8 @@ import { transitionActive } from '@cv/core/workspace/transition'
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import {
-  type AuthMutationCtx,
-  type AuthQueryCtx,
-  requireRole,
-} from '../../functions'
-import type {
-  FolderCreateArgs,
-  FolderCreateBasicArgs,
-} from '../../validators/folders'
+import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../../functions'
+import type { FolderCreateArgs, FolderCreateBasicArgs } from '../../validators/folders'
 import { findUserBySubject } from '../users'
 import { requireFolder, sessionGroup } from './folderContext'
 import { folderView, ownerFolders } from './folderTree'
@@ -25,8 +18,9 @@ export async function list(ctx: AuthQueryCtx) {
 
 export function folderName(name: string) {
   const value = name.trim()
-  if (!value || value.length > 80)
+  if (!value || value.length > 80) {
     error('Use a folder name between 1 and 80 characters', 400)
+  }
   return value
 }
 
@@ -39,9 +33,8 @@ export async function create(
 
   const last = await ctx.db
     .query('sessionFolders')
-    .withIndex('by_ownerId_parentId_position', (q) =>
-      q.eq('ownerId', ctx.userId).eq('parentId', args.parentId),
-    )
+    .withIndex('by_ownerId_parentId_position',
+      (q) => q.eq('ownerId', ctx.userId).eq('parentId', args.parentId))
     .order('desc')
     .first()
 
@@ -80,32 +73,32 @@ export async function reorder(
   const all = await list(ctx)
   const folders = all.filter((folder) => folder.parentId === args.parentId)
 
-  const changed =
-    args.folderIds.length !== folders.length ||
-    new Set(args.folderIds).size !== folders.length ||
-    args.folderIds.some((id) => !folders.some((f) => f._id === id))
+  const changed = args.folderIds.length !== folders.length
+    || new Set(args.folderIds).size !== folders.length
+    || args.folderIds.some((id) => !folders.some((f) => f._id === id))
   if (changed) error('Folder list changed, try again', 409)
 
   for (const id of args.folderIds) await requireFolder(ctx, id, ctx.userId)
 
   const updating = all.some(
     (folder) =>
-      transitionActive(folder.contextLock) &&
-      folders.some(
+      transitionActive(folder.contextLock)
+      && folders.some(
         (sibling) =>
-          sibling._id === folder._id ||
-          folder.ancestorIds.includes(sibling._id),
+          sibling._id === folder._id
+          || folder.ancestorIds.includes(sibling._id),
       ),
   )
   if (updating) error('Folder sources are being updated', 409)
 
-  for (const [position, id] of args.folderIds.entries())
+  for (const [position, id] of args.folderIds.entries()) {
     await ctx.db.patch(id, {
       position,
       organizationRevision:
-        (folders.find((folder) => folder._id === id)?.organizationRevision ??
-          0) + 1,
+        (folders.find((folder) => folder._id === id)?.organizationRevision
+          ?? 0) + 1,
     })
+  }
 }
 
 export async function pin(
@@ -118,6 +111,7 @@ export async function pin(
     ctx.userId,
   )
   if (session.parent) error('Sub-agent sessions cannot be pinned', 409)
+  if (session.sideChat) error('Side chats cannot be pinned', 409)
   await ctx.db.patch(membership._id, {
     pinned: args.pinned || undefined,
     groupKey: sessionGroup(
@@ -146,9 +140,8 @@ export async function pinFolder(
 async function nextPinOrder(ctx: AuthMutationCtx) {
   const last = await ctx.db
     .query('sessionFolders')
-    .withIndex('by_owner_pinned_order', (q) =>
-      q.eq('ownerId', ctx.userId).eq('pinned', true),
-    )
+    .withIndex('by_owner_pinned_order',
+      (q) => q.eq('ownerId', ctx.userId).eq('pinned', true))
     .order('desc')
     .first()
   return Math.max(Date.now(), (last?.pinnedAt ?? 0) + 1)
@@ -161,8 +154,9 @@ export async function createWithSources(
   const user = await findUserBySubject(ctx, args.subject)
   if (!user) error('Profile not initialized', 409)
 
-  if (args.parentId && args.sources.length)
+  if (args.parentId && args.sources.length) {
     error('Subfolders inherit sources from their root folder', 400)
+  }
   if (args.sources.length) requireRole(user.role, 'admin')
 
   const auth = {

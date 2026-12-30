@@ -132,7 +132,7 @@ test('checkpoint summaries divide adjacent work only after the turn ends', async
     _id: id as Id<'messages'>,
     _creationTime: index,
     position: String(index),
-    sessionId: 'session' as Id<'sessions'>,
+    segmentId: 'seg_1' as Id<'messageSegments'>,
     sender: agent.sender,
     senderName: null,
     role: 'assistant',
@@ -165,9 +165,13 @@ test('checkpoint summaries divide adjacent work only after the turn ends', async
     ],
   })
   const loadWork = async () => {
-    const window = await joinSegmentsWithinBudget(db.ctx, messages, undefined, {
-      direction: 'newer',
-    })
+    const window = await joinSegmentsWithinBudget(
+      db.ctx,
+      'session' as Id<'sessions'>,
+      messages,
+      undefined,
+      { direction: 'newer' },
+    )
     const loaded = convertMessages(window.messages)
     return transcript(loaded.messages, {
       records: Object.fromEntries(loaded.byId),

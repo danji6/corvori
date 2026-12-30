@@ -1,4 +1,5 @@
 import { Avatar, Dialog, Input, RippleButton } from '@/components/ui'
+import { BotIcon, CogIcon, SearchIcon, UserIcon } from '@/components/ui/icons'
 import { useAvatarUrls } from '@/hooks/chat'
 import { type MessageSearchResult, useMessageSearch } from '@/hooks/chat/search'
 import { useActiveSessionId } from '@/hooks/chat/session'
@@ -6,8 +7,7 @@ import type { MessageRole } from '@/lib/chat'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { toDisplayName } from '@cv/core/utils/names'
-import { BotIcon, CogIcon, SearchIcon, UserIcon } from '@/components/ui/icons'
-import { type ReactNode, useCallback } from 'react'
+import { type ReactNode, useCallback, useEffect } from 'react'
 
 import { useMessageSeek } from '../messages/message-seek-context'
 
@@ -17,17 +17,19 @@ const SNIPPET_TRAIL = 220
 
 export type HistorySearchDialogProps = {
   open: boolean
+  afterPosition?: string
   onClose: () => void
 }
 
 export function HistorySearchDialog({
   open,
+  afterPosition,
   onClose,
 }: HistorySearchDialogProps) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
   const jump = useMessageSeek()
   const { query, term, setSearch, results, status, loadMore, isLoading } =
-    useMessageSearch(open ? sessionId : null)
+    useMessageSearch(open ? sessionId : null, afterPosition)
 
   const handleSelect = useCallback(
     (id: Id<'messages'>, segmentIndex: number) => {
@@ -37,7 +39,17 @@ export function HistorySearchDialog({
     [jump, onClose],
   )
 
-  const showEmpty = term.length > 0 && !isLoading && results.length === 0
+  // Multi-slice search walks newest-first; auto-advance past empty slices.
+  useEffect(() => {
+    if (open && term.length > 0 && results.length === 0 && status === 'CanLoadMore') {
+      loadMore(20)
+    }
+  }, [open, term, results.length, status, loadMore])
+
+  const showEmpty = term.length > 0
+    && !isLoading
+    && results.length === 0
+    && status === 'Exhausted'
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>

@@ -1,22 +1,14 @@
 import { _save, getBySessionAgent } from '@cv/convex/model/session/cache'
-import {
-  getSessionWithWorkspace,
-  workspaceKey,
-} from '@cv/convex/model/session/folderContext'
+import { getSessionWithWorkspace, workspaceKey } from '@cv/convex/model/session/folderContext'
+import { pin, pinFolder, reorder } from '@cv/convex/model/session/folders'
 import { cancel } from '@cv/convex/model/session/folderTransitionLocks'
 import { begin, commit } from '@cv/convex/model/session/folderTransitions'
-import { pin, pinFolder, reorder } from '@cv/convex/model/session/folders'
 import { duplicate } from '@cv/convex/model/session/sessionDuplicate'
 import { toListItem } from '@cv/convex/model/session/sessionQueries'
 import { redeem } from '@cv/convex/model/session/shares'
 import { getApprovals } from '@cv/convex/model/session/state'
 import { describe, expect, spyOn, test } from 'bun:test'
-import {
-  args,
-  cancelArgs,
-  commitArgs,
-  setup,
-} from '~/tests/helpers/session-folder-fixture'
+import { args, cancelArgs, commitArgs, setup } from '~/tests/helpers/session-folder-fixture'
 
 describe('session folders', () => {
   test('pins append deterministically even when several mutations share a timestamp', async () => {
@@ -249,9 +241,8 @@ describe('session folders', () => {
       'SHA-256',
       new TextEncoder().encode('invite'),
     )
-    const tokenHash = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('')
+    const tokenHash = Array.from(new Uint8Array(digest),
+      (byte) => byte.toString(16).padStart(2, '0')).join('')
     tables.sessionShares = [{ _id: 'share', sessionId: 's', tokenHash }]
     tables.userSessions = tables.userSessions!.filter(
       (member) => member._id !== 'mem',
@@ -323,6 +314,7 @@ describe('session folders', () => {
       ;(tables[table] ??= []).push({
         _id: 'busy',
         sessionId: 'child',
+        ...(table === 'messages' && { segmentId: 'seg_child' }),
         status: 'processing',
       })
       await expect(

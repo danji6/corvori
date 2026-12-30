@@ -16,6 +16,7 @@ const normalizedContextSettings = v.object({
 })
 
 export const rewordArgs = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   version: v.number(),
   part: partAddressValidator,
@@ -40,8 +41,8 @@ export type RewordReadArgs = Infer<typeof rewordReadArgs>
 
 export const rewordHistoryArgs = v.object({
   sessionId: v.id('sessions'),
-  floor: v.number(),
-  upper: v.number(),
+  floor: v.string(),
+  upper: v.string(),
   order: v.union(v.literal('asc'), v.literal('desc')),
   cursor: v.union(v.string(), v.null()),
 })

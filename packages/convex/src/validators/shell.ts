@@ -125,12 +125,14 @@ export const shellOutputDeliverySchema = v.object({
 })
 
 export const userShellPatchArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   toolCallId: v.string(),
   output: shellToolOutputValidator,
 })
 
 export const userShellFinishArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   toolCallId: v.string(),
   invokedBy: v.id('users'),
@@ -189,6 +191,7 @@ export const shellOriginArgsValidator = v.object({
 export const shellReferenceSchema = v.object({
   ...shellOriginArgsValidator.fields,
   ...shellReferenceArgsValidator.fields,
+  segmentId: v.id('messageSegments'),
   number: v.number(),
   version: v.number(),
   terminal: v.optional(shellToolOutputValidator),

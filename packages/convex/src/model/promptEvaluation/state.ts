@@ -5,11 +5,14 @@ import type { StreamExecutionArgs } from '../../validators/streams'
 import { modelOverrideView } from '../agent/modelOverride'
 import { segmentCapError } from '../caps'
 import { resolve as resolveMcpServers } from '../mcp/servers'
-import { getProcessingSegmentRow, setSegmentParts } from '../messageContents'
+import { getProcessingSegmentRow, getSegmentRow, setSegmentParts } from '../messageContents'
 import { isEvaluationPlaceholder, partsHaveScript, replaceEvaluationPlaceholders, scheduleTitle } from '../messages'
 import { findOverride } from '../session/authorProfiles'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { countParticipants, getActiveStream, getMembership } from '../session/memberships'
+import { ensureWritableMessage } from '../session/segmentCow'
+import { canReadSegmentMessage } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { getState, patchState } from '../session/state'
 import { getByOwnerId } from '../settings'
 import { agentWithHome } from '../skills/homes'
@@ -193,7 +196,7 @@ export async function finishEvaluation(ctx: MutationCtx, args: Completion) {
 
   if (
     evaluation.target.kind === 'message'
-    && !(await publishMessage(ctx, evaluation.target, args))
+    && !(await publishMessage(ctx, evaluation.sessionId, evaluation.target, args))
   ) {
     return false
   }
@@ -243,17 +246,26 @@ type MessageTarget = Extract<Evaluation['target'], { kind: 'message' }>
 
 async function publishMessage(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   target: MessageTarget,
   args: Completion,
 ) {
-  const [row, message] = await Promise.all([
+  const [session, row, message] = await Promise.all([
+    ctx.db.get(sessionId),
     ctx.db.get(target.contentId),
     ctx.db.get(target.messageId),
   ])
-  if (!row || !message) return false
+  if (!session || !row || !message) return false
+  if (!(await canReadSegmentMessage(ctx, session, message))) return false
 
-  const parts = messageResultParts(row, target, args)
-  await setSegmentParts(ctx, message, row, parts, args.id)
+  const { message: writable, cloned } = await ensureWritableMessage(ctx, session, message)
+  const writableRow = cloned
+    ? await getSegmentRow(ctx, writable._id, row.version, row.segmentIndex)
+    : row
+  if (!writableRow) return false
+
+  const parts = messageResultParts(writableRow, target, args)
+  await setSegmentParts(ctx, sessionId, writable, writableRow, parts, args.id)
 
   return true
 }
@@ -329,16 +341,29 @@ export async function readHistoryEvaluationInputs(
   preloadedRow?: Doc<'messageContents'> | null,
 ): Promise<HistoryEvaluationInputs> {
   const live = replaysProcessingMessage(stream.command)
-  const [pending, failed, processingRow] = await Promise.all([
-    listPending(ctx, stream.sessionId),
-    ctx.db
-      .query('promptEvaluations')
-      .withIndex('by_sessionId_state_finishedAt', (q) =>
-        q
-          .eq('sessionId', stream.sessionId)
-          .eq('state', 'failed')
-          .gte('finishedAt', stream._creationTime))
-      .collect(),
+  const slices = await getSessionSegments(ctx, stream.sessionId)
+  const uniqueSegmentIds = [...new Set(slices.map((slice) => slice.segmentId))]
+  const segmentDocs = await Promise.all(uniqueSegmentIds.map((id) => ctx.db.get(id)))
+  const evalSessionIds = new Set<Id<'sessions'>>([stream.sessionId])
+  for (const seg of segmentDocs) {
+    if (seg?.originSessionId) evalSessionIds.add(seg.originSessionId)
+  }
+  const sessionIdList = [...evalSessionIds]
+
+  const [pendingLists, failedLists, processingRow] = await Promise.all([
+    Promise.all(sessionIdList.map((sid) => listPending(ctx, sid))),
+    Promise.all(
+      sessionIdList.map((sid) =>
+        ctx.db
+          .query('promptEvaluations')
+          .withIndex('by_sessionId_state_finishedAt', (q) =>
+            q
+              .eq('sessionId', sid)
+              .eq('state', 'failed')
+              .gte('finishedAt', stream._creationTime))
+          .collect()
+      ),
+    ),
     !live
       ? null
       : preloadedRow !== undefined
@@ -346,7 +371,11 @@ export async function readHistoryEvaluationInputs(
       : getProcessingSegmentRow(ctx, stream),
   ])
 
-  return { pending, failed, processingRow }
+  return {
+    pending: pendingLists.flat(),
+    failed: failedLists.flat(),
+    processingRow,
+  }
 }
 
 /** Evaluates history readiness from preloaded evaluation inputs and boundary. */
@@ -358,6 +387,7 @@ export async function evaluateHistoryStatus(
 ) {
   let error: string | undefined
   let waiting = false
+  const session = await ctx.db.get(stream.sessionId)
 
   for (const evaluation of [...failed, ...pending]) {
     if (evaluation.target.kind !== 'message') continue
@@ -366,6 +396,7 @@ export async function evaluateHistoryStatus(
       ctx.db.get(evaluation.target.contentId),
     ])
     if (!message || !row || row.promptEvaluationId !== evaluation._id) continue
+    if (session && !(await canReadSegmentMessage(ctx, session, message))) continue
     if (row.version !== message.selectedVersion) continue
     if (!inProviderHistory(message, stream, boundary)) continue
     if (evaluation.state === 'failed') error ??= evaluation.error
@@ -403,7 +434,7 @@ function inProviderHistory(
   if (!message.contextEligible) return false
   if (message.type === 'mcp' && message.sender.id !== stream.agentId) return false // prettier-ignore
   if (message._id === boundary.summary?._id) return true
-  if (message._creationTime <= boundary.floor) return false
+  if (message.position <= boundary.floor) return false
 
   const anchored = current
     && message.extra
@@ -412,6 +443,6 @@ function inProviderHistory(
 
   return (
     Boolean(anchored)
-    || (message.status === 'done' && message._creationTime <= boundary.upper)
+    || (message.status === 'done' && message.position <= boundary.upper)
   )
 }

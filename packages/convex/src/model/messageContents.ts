@@ -16,9 +16,11 @@ import { isContextEligible, replaceEvaluationPlaceholders, searchTextFromParts }
 import { removePresentationParts } from './planPresentationParts'
 import { releaseEvaluation } from './promptEvaluation/records'
 import { resolveAuthor } from './session/authorProfiles'
+import { requireTailSegmentId } from './session/segments'
 import { advanceCompletedHistoryRevision } from './session/state'
 import { removeDeliveriesForMessage } from './shell/outputDeliveries'
 import { removeShellReferences } from './shell/references'
+import { releaseStorageBlob } from './storageBlobRefs'
 import { clearStreamDeltas, hydrateSegmentDeltas } from './stream/deltas'
 import { collectToolOutputStorageIds, retainedMemorySnapshots } from './stream/toolOutput'
 import { removeExecResultsForMessage } from './workspaceExec/resultRecords'
@@ -29,6 +31,8 @@ export type MessageWithParts = Doc<'messages'> & { parts: unknown[] }
 
 type InsertMessageFields = {
   sessionId: Id<'sessions'>
+  /** Optional target segment; defaults to the session's writable tail segment. */
+  segmentId?: Id<'messageSegments'>
   clientSendId?: Doc<'messages'>['clientSendId']
   sender: Doc<'messages'>['sender']
   senderName?: Doc<'messages'>['senderName']
@@ -38,8 +42,8 @@ type InsertMessageFields = {
   metadata?: Doc<'messages'>['metadata']
   hidden?: boolean
   extra?: Doc<'messages'>['extra']
-  replyTo?: Doc<'messages'>['replyTo']
   replyQuotes?: Doc<'messages'>['replyQuotes']
+  summaryBoundaryPosition?: string
   summaryBoundaryCreationTime?: number
   /** Bulk copies keep saved text without looking up its links. */
   skipLinkPreviews?: boolean
@@ -48,10 +52,11 @@ type InsertMessageFields = {
 /** Invalidates history if this document could be present in a completed snapshot. */
 export async function invalidateCompletedHistory(
   ctx: MutationCtx,
-  message: Pick<Doc<'messages'>, 'sessionId' | 'status' | 'contextEligible'>,
+  sessionId: Id<'sessions'>,
+  message: Pick<Doc<'messages'>, 'status' | 'contextEligible'>,
 ) {
   if (message.status === 'done' && message.contextEligible) {
-    await advanceCompletedHistoryRevision(ctx, message.sessionId)
+    await advanceCompletedHistoryRevision(ctx, sessionId)
   }
 }
 
@@ -213,11 +218,14 @@ export async function insertMessage(
 ) {
   assertPartsCap(parts)
   const segments = splitParts(parts, MESSAGE_SPLIT_BUDGET_BYTES)
-  const senderName = await readMessageSenderName(ctx, fields)
+  const senderName = await readMessageSenderName(ctx, fields) // dprint-ignore
+  const segmentId = fields.segmentId ?? (await requireTailSegmentId(ctx, fields.sessionId))
+  const { sessionId, segmentId: _providedSegmentId, ...messageFields } = fields
 
   // Convex assigns both inputs to the position key on insert, in this transaction.
   const messageId = await ctx.db.insert('messages', {
-    ...fields,
+    ...messageFields,
+    segmentId,
     senderName,
     position: '',
     selectedVersion: 1,
@@ -240,6 +248,7 @@ export async function insertMessage(
   let contentId = await insertSegment(
     ctx,
     messageId,
+    segmentId,
     fields,
     segments[0],
     0,
@@ -249,6 +258,7 @@ export async function insertMessage(
     contentId = await insertSegment(
       ctx,
       messageId,
+      segmentId,
       fields,
       segmentParts,
       index + 1,
@@ -256,7 +266,7 @@ export async function insertMessage(
     )
   }
 
-  await invalidateCompletedHistory(ctx, message)
+  await invalidateCompletedHistory(ctx, sessionId, message)
 
   return { messageId, contentId, segments }
 }
@@ -274,6 +284,7 @@ async function readMessageSenderName(
 async function insertSegment(
   ctx: MutationCtx,
   messageId: Id<'messages'>,
+  segmentId: Id<'messageSegments'>,
   fields: InsertMessageFields,
   parts: unknown[],
   segmentIndex: number,
@@ -281,7 +292,7 @@ async function insertSegment(
 ) {
   const contentId = await ctx.db.insert('messageContents', {
     messageId,
-    sessionId: fields.sessionId,
+    segmentId,
     version: 1,
     segmentIndex,
     parts,
@@ -299,6 +310,7 @@ async function insertSegment(
 }
 
 type AddVersionArgs = {
+  sessionId: Id<'sessions'>
   message: Doc<'messages'>
   parts?: unknown[]
 }
@@ -306,14 +318,14 @@ type AddVersionArgs = {
 /** Appends a fresh version and selects it (used by Retry). */
 export async function addVersion(
   ctx: MutationCtx,
-  { message, parts = [] }: AddVersionArgs,
+  { sessionId, message, parts = [] }: AddVersionArgs,
 ) {
   assertSegmentFits(parts)
   const version = message.versionCount + 1
 
   const contentId = await ctx.db.insert('messageContents', {
     messageId: message._id,
-    sessionId: message.sessionId,
+    segmentId: message.segmentId,
     version,
     segmentIndex: 0,
     parts,
@@ -329,7 +341,7 @@ export async function addVersion(
     metadata: undefined,
   })
 
-  await invalidatePartsChange(ctx, message, contextEligible)
+  await invalidatePartsChange(ctx, sessionId, message, contextEligible)
 
   return { contentId, version }
 }
@@ -342,7 +354,7 @@ export async function appendSegment(
   const segmentIndex = activeRow.segmentIndex + 1
   const contentId = await ctx.db.insert('messageContents', {
     messageId: activeRow.messageId,
-    sessionId: activeRow.sessionId,
+    segmentId: activeRow.segmentId,
     version: activeRow.version,
     segmentIndex,
     parts: [],
@@ -355,23 +367,29 @@ export async function appendSegment(
 /** Streams a segment row's parts, re-deriving the doc's eligibility cheaply. */
 export async function patchSegmentParts(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   messageId: Id<'messages'>,
   row: Doc<'messageContents'>,
   parts: unknown[],
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
   parts = preservePlanPresentationParts(row.parts, parts)
+
   await Promise.all([
     ctx.db.patch(row._id, { parts, transcriptSizeBytes: undefined }),
     clearStreamDeltas(ctx, row._id),
   ])
   const contextEligible = row.segmentIndex > 0 || isContextEligible(parts)
   const message = await ctx.db.get(messageId)
-  if (!message) return
+  if (!message) {
+    return
+  }
   if (message.contextEligible !== contextEligible) {
     await ctx.db.patch(messageId, { contextEligible })
   }
-  if (message.status !== 'done') return
+  if (message.status !== 'done') {
+    return
+  }
   if (canGenerateLinkPreviews(message)) {
     await reconcileLinkPreviews(ctx, row, parts)
   }
@@ -379,16 +397,17 @@ export async function patchSegmentParts(
     row.version === message.selectedVersion
     || message.contextEligible !== contextEligible
   ) {
-    await invalidatePartsChange(ctx, message, contextEligible)
+    await invalidatePartsChange(ctx, sessionId, message, contextEligible)
   }
 }
 
 async function invalidatePartsChange(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   message: Doc<'messages'>,
   contextEligible: boolean,
 ) {
-  await invalidateCompletedHistory(ctx, {
+  await invalidateCompletedHistory(ctx, sessionId, {
     ...message,
     contextEligible: message.contextEligible || contextEligible,
   })
@@ -417,6 +436,7 @@ export async function sealSegment(
 }
 
 type FinalizeTurnArgs = {
+  sessionId: Id<'sessions'>
   message: Doc<'messages'>
   row: Doc<'messageContents'>
   parts: unknown[]
@@ -426,12 +446,13 @@ type FinalizeTurnArgs = {
 /** Seals the active segment and finalizes the turn's message doc. */
 export async function finalizeTurn(
   ctx: MutationCtx,
-  { message, row, parts, metadata }: FinalizeTurnArgs,
+  { sessionId, message, row, parts, metadata }: FinalizeTurnArgs,
 ) {
   await sealSegment(ctx, row, parts, metadata)
 
   const segments = await listSelectedSegments(ctx, message)
   const contextEligible = segments.some((segment) => segment.parts.length > 0)
+
   await ctx.db.patch(message._id, {
     status: 'done',
     contextEligible,
@@ -442,11 +463,12 @@ export async function finalizeTurn(
     { ...message, status: 'done' },
     segments,
   )
-  await invalidateCompletedHistory(ctx, {
+  await invalidateCompletedHistory(ctx, sessionId, {
     ...message,
     status: 'done',
     contextEligible,
   })
+
   return segments
 }
 
@@ -459,9 +481,7 @@ export async function reconcileFinishedLinkPreviews(
   for (
     const segment of segments
       ?? (await listSelectedSegments(ctx, message))
-  ) {
-    await reconcileLinkPreviews(ctx, segment, segment.parts)
-  }
+  ) await reconcileLinkPreviews(ctx, segment, segment.parts)
 }
 
 /** Writes provider metadata to a segment row and the doc's turn accumulation. */
@@ -486,6 +506,7 @@ export async function saveSegmentMeta(
 /** Collapses the selected version to a single segment-0 row (message edit). */
 export async function replaceSelectedContent(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   message: Doc<'messages'>,
   parts: unknown[],
 ) {
@@ -525,12 +546,13 @@ export async function replaceSelectedContent(
 
   const contextEligible = isContextEligible(parts)
   await ctx.db.patch(message._id, { contextEligible })
-  await invalidatePartsChange(ctx, message, contextEligible)
+  await invalidatePartsChange(ctx, sessionId, message, contextEligible)
 }
 
 /** Replaces one segment's parts, re-deriving the doc's eligibility. */
 export async function setSegmentParts(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   message: Doc<'messages'>,
   row: Doc<'messageContents'>,
   parts: unknown[],
@@ -568,12 +590,13 @@ export async function setSegmentParts(
   const segments = await listSelectedSegments(ctx, message)
   const contextEligible = segments.some((segment) => segment.parts.length > 0)
   await ctx.db.patch(message._id, { contextEligible })
-  await invalidatePartsChange(ctx, message, contextEligible)
+  await invalidatePartsChange(ctx, sessionId, message, contextEligible)
 }
 
 /** Points the message at another version and updates the denormalized fields. */
 export async function setSelectedVersion(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   message: Doc<'messages'>,
   version: number,
 ) {
@@ -587,7 +610,7 @@ export async function setSelectedVersion(
     contextEligible,
     metadata: mergeSegmentMetadata(segments),
   })
-  await invalidatePartsChange(ctx, message, contextEligible)
+  await invalidatePartsChange(ctx, sessionId, message, contextEligible)
 }
 
 /** Deletes every content row of a message, releasing its tool-output blobs. */
@@ -599,14 +622,16 @@ export async function deleteVersions(
   await removeShellReferences(ctx, messageId)
   await removeMcpOperations(ctx, messageId)
   await removeExecResultsForMessage(ctx, messageId)
+
   const rows = await listAllRows(ctx, messageId)
   const message = await ctx.db.get(messageId)
+
   for (const row of rows) {
     if (message) await removePresentationParts(ctx, message, row.parts)
     await releaseEvaluation(ctx, row.promptEvaluationId)
     await deleteLinkPreviewImages(ctx, row)
-    for (const storageId of collectToolOutputStorageIds(row.parts)) {
-      await ctx.storage.delete(storageId).catch(() => {})
+    for (const storageId of new Set(collectToolOutputStorageIds(row.parts))) {
+      await releaseStorageBlob(ctx, storageId)
     }
     await clearStreamDeltas(ctx, row._id)
     await ctx.db.delete(row._id)

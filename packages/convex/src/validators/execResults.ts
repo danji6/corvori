@@ -3,6 +3,7 @@ import { streamExecutionArgsValidator } from './streams'
 
 export const execResultSchema = v.object({
   sessionId: v.id('sessions'),
+  segmentId: v.id('messageSegments'),
   number: v.number(),
   messageId: v.id('messages'),
   contentId: v.id('messageContents'),

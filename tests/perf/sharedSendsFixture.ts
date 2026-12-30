@@ -1,14 +1,10 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  type MutationCtx,
-  internalMutation,
-} from '@cv/convex/_generated/server'
+import { internalMutation, type MutationCtx } from '@cv/convex/_generated/server'
 import type { AuthMutationCtx } from '@cv/convex/functions'
-import {
-  discardSession,
-  notifyAgentEvent,
-} from '@cv/convex/model/notifications/records'
+import { discardSession, notifyAgentEvent } from '@cv/convex/model/notifications/records'
 import { insertUnreadNotification } from '@cv/convex/model/notifications/retention'
+import { canReadSegmentMessage, listMessagesInRange } from '@cv/convex/model/session/segmentReader'
+import { createInitialSegment, getSessionSegments } from '@cv/convex/model/session/segments'
 import { MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 import { v } from 'convex/values'
 
@@ -20,6 +16,7 @@ export const _session = internalMutation({
   handler: async (ctx, { userIds }) => {
     const ownerId = userIds[0]
     const sessionId = await ctx.db.insert('sessions', { ownerId, title })
+    await ctx.db.patch(sessionId, await createInitialSegment(ctx, sessionId))
     for (const userId of userIds) {
       await ctx.db.insert('userSessions', {
         userId,
@@ -36,9 +33,7 @@ export const _session = internalMutation({
 async function unread(ctx: MutationCtx, recipientId: Id<'users'>) {
   const rows = await ctx.db
     .query('notifications')
-    .withIndex('by_recipientId_attention', (q) =>
-      q.eq('recipientId', recipientId),
-    )
+    .withIndex('by_recipientId_attention', (q) => q.eq('recipientId', recipientId))
     .collect()
   return rows.filter((row) => row.status === 'unread')
 }
@@ -116,22 +111,22 @@ export const _verify = internalMutation({
     const recipients = await checkActivity(ctx, sessionIds, memberActivity)
     for (const { messageId, sessionId } of sends) {
       const message = await ctx.db.get(messageId)
-      if (message?.sessionId !== sessionId)
+      if (!message || !(await canReadSegmentMessage(ctx, sessionId, message))) {
         throw new Error('Missing sent message')
+      }
     }
     for (const [userId, sessions] of recipients) {
       const rows = await unread(ctx, userId)
       const deliveries = sends.filter(
-        ({ senderId, sessionId }) =>
-          senderId !== userId && sessions.has(sessionId),
+        ({ senderId, sessionId }) => senderId !== userId && sessions.has(sessionId),
       )
       const kept = Math.min(
         ordinary + deliveries.length,
         MAX_UNREAD_NOTIFICATIONS,
       )
       if (
-        rows.filter((row) => row.attention).length !== protectedCount ||
-        rows.filter((row) => !row.attention).length !== kept
+        rows.filter((row) => row.attention).length !== protectedCount
+        || rows.filter((row) => !row.attention).length !== kept
       ) {
         throw new Error('Inbox retention changed')
       }
@@ -171,9 +166,9 @@ export const _verifyRace = internalMutation({
     const ordinary = rows.filter((row) => !row.attention)
     const count = await unreadCount(ctx, recipientId)
     if (
-      ordinary.length !== expectedCount ||
-      count?.count !== expectedCount ||
-      !ordinary.some((row) => row.sourceMessageId === messageId)
+      ordinary.length !== expectedCount
+      || count?.count !== expectedCount
+      || !ordinary.some((row) => row.sourceMessageId === messageId)
     ) {
       throw new Error(
         'Concurrent inbox change lost a notification or its count',
@@ -213,9 +208,7 @@ export const _inspectInbox = internalMutation({
   handler: async (ctx, { recipientId }) => {
     const rows = await ctx.db
       .query('notifications')
-      .withIndex('by_recipientId_attention', (q) =>
-        q.eq('recipientId', recipientId),
-      )
+      .withIndex('by_recipientId_attention', (q) => q.eq('recipientId', recipientId))
       .order('asc')
       .collect()
     const count = await unreadCount(ctx, recipientId)
@@ -227,13 +220,10 @@ export const _inspectMessages = internalMutation({
   args: { sessionIds: v.array(v.id('sessions')) },
   handler: async (ctx, { sessionIds }) => {
     const groups = await Promise.all(
-      sessionIds.map((sessionId) =>
-        ctx.db
-          .query('messages')
-          .withIndex('by_sessionId_position', (q) =>
-            q.eq('sessionId', sessionId),
-          )
-          .collect(),
+      sessionIds.map(async (sessionId) =>
+        listMessagesInRange(ctx, await getSessionSegments(ctx, sessionId), {
+          order: 'asc',
+        })
       ),
     )
     return groups
@@ -255,9 +245,8 @@ export const _rejoin = internalMutation({
   handler: async (ctx, { recipientId, sessionId }) => {
     const member = await ctx.db
       .query('userSessions')
-      .withIndex('by_sessionId_userId', (q) =>
-        q.eq('sessionId', sessionId).eq('userId', recipientId),
-      )
+      .withIndex('by_sessionId_userId',
+        (q) => q.eq('sessionId', sessionId).eq('userId', recipientId))
       .unique()
     if (!member) throw new Error('Missing original membership')
     const { _id, _creationTime, ...fields } = member

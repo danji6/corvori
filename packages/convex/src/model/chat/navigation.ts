@@ -1,14 +1,19 @@
 import { MESSAGE_WINDOW_BUDGET_BYTES, MESSAGE_WINDOW_MAX_ROWS } from '@cv/core/const'
 import { clipReplyQuote } from '@cv/core/reply-quote'
+import { mergedStream, stream } from 'convex-helpers/server/stream'
 import type { PaginationOptions } from 'convex/server'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
+import schema from '../../schema'
 import { getAccess } from '../session/memberships'
+import { applyPositionRange, canReadSegmentMessage } from '../session/segmentReader'
+import { clipSlices, getSessionSegments } from '../session/segments'
 import { quotedText } from './replies'
 
 type NavigationArgs = {
   sessionId: Id<'sessions'>
+  afterPosition?: string
   paginationOpts: PaginationOptions
 }
 
@@ -35,20 +40,39 @@ function destination(message: Doc<'messages'>, parent?: Id<'agents'>) {
 /** Page through message identities without joining content, tools or versions. */
 export async function messageDestinations(
   ctx: AuthQueryCtx,
-  { sessionId, paginationOpts }: NavigationArgs,
+  { sessionId, afterPosition, paginationOpts }: NavigationArgs,
 ) {
   const access = await getAccess(ctx, sessionId, ctx.userId)
   if (!access) return { page: [], isDone: true, continueCursor: '' }
 
-  const result = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_position', q => q.eq('sessionId', sessionId))
-    .order('desc')
-    .paginate({
-      ...paginationOpts,
-      maximumRowsRead: MESSAGE_WINDOW_MAX_ROWS,
-      maximumBytesRead: MESSAGE_WINDOW_BUDGET_BYTES,
-    })
+  const slices = await getSessionSegments(ctx, sessionId)
+  const clipped = clipSlices(
+    slices,
+    afterPosition !== undefined
+      ? { lower: afterPosition, lowerInclusive: false }
+      : {},
+  )
+  if (clipped.length === 0) {
+    return { page: [], isDone: true, continueCursor: '' }
+  }
+
+  const ordered = [...clipped].reverse()
+  const streams = ordered.map((slice) =>
+    stream(ctx.db, schema)
+      .query('messages')
+      .withIndex('by_segmentId_position',
+        (q) => applyPositionRange(q.eq('segmentId', slice.segmentId), slice))
+      .order('desc')
+  )
+  const combined = streams.length === 1
+    ? streams[0]
+    : mergedStream(streams, ['position'])
+
+  const result = await combined.paginate({
+    ...paginationOpts,
+    maximumRowsRead: MESSAGE_WINDOW_MAX_ROWS,
+    maximumBytesRead: MESSAGE_WINDOW_BUDGET_BYTES,
+  })
 
   const parent = await parentAgent(ctx, sessionId, result.page)
   const page = result.page.map(row => destination(row, parent)).filter(item =>
@@ -60,13 +84,15 @@ export async function messageDestinations(
 /** Preview the same excerpt used for a whole-message reply. */
 export async function messageDestinationPreview(
   ctx: AuthQueryCtx,
-  { messageId }: { messageId: Id<'messages'> },
+  { sessionId, messageId }: { sessionId: Id<'sessions'>; messageId: Id<'messages'> },
 ) {
-  const message = await ctx.db.get(messageId)
-  if (!message) return null
-  const access = await getAccess(ctx, message.sessionId, ctx.userId)
+  const access = await getAccess(ctx, sessionId, ctx.userId)
   if (!access) return null
-  const parent = await parentAgent(ctx, message.sessionId, [message])
+  const message = await ctx.db.get(messageId)
+  if (!message || !(await canReadSegmentMessage(ctx, sessionId, message))) {
+    return null
+  }
+  const parent = await parentAgent(ctx, sessionId, [message])
   if (!destination(message, parent)) return null
 
   const text = await quotedText(ctx, message)

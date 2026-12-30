@@ -4,6 +4,7 @@ import { insertMessage } from '@cv/convex/model/messageContents'
 import { reserveSegmentEvaluation } from '@cv/convex/model/promptEvaluation/reserve'
 import { setMode } from '@cv/convex/model/session/sessionSettings'
 import { _getContext, _getStepPreflight } from '@cv/convex/model/stream/reads'
+import { messagePosition } from '@cv/core/message-position'
 import * as ToolNames from '@cv/core/tool-names'
 import { describe, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
@@ -74,8 +75,12 @@ describe('stream step preflight', () => {
         },
         [{ type: 'text', text: '#eval\nreturn "hi"\n#end' }],
       )
-      await f.db.patch(messageId, { _creationTime: 1 })
+      await f.db.patch(messageId, {
+        _creationTime: 0,
+        position: messagePosition({ _id: messageId, _creationTime: 0 }),
+      })
       await reserveSegmentEvaluation(f.ctx, {
+        sessionId: first.stream.sessionId,
         messageId,
         invokerId: f.ctx.userId,
         version: 1,

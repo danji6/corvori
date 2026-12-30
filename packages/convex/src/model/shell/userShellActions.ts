@@ -12,6 +12,7 @@ import type { ShellJobContext, ShellJobOptions } from '../tool/shell'
 const PATCH_INTERVAL_MS = 100
 
 export type RunUserShellArgs = {
+  sessionId: Id<'sessions'>
   messageId: Id<'messages'>
   invokedBy: Id<'users'>
   silent: boolean
@@ -26,8 +27,9 @@ export async function _run(
   args: RunUserShellArgs,
   options: ShellJobOptions = {},
 ) {
-  const { messageId, invokedBy, silent } = args
+  const { sessionId, messageId, invokedBy, silent } = args
   const context = await ctx.runMutation(internal.chat._beginUserShellWindow, {
+    sessionId,
     messageId,
   })
   if (!context) return
@@ -71,7 +73,7 @@ export async function _run(
       lastPatch = Date.now()
       lastWaiting = waiting
 
-      if (!(await patch(ctx, messageId, toolCallId, next))) {
+      if (!(await patch(ctx, sessionId, messageId, toolCallId, next))) {
         // The message was deleted while the command ran
         await killQuietly(ctx, job, next.jobId, options)
         return
@@ -83,7 +85,7 @@ export async function _run(
 
   // Still running means the time window ran out, not the command
   if (!errorText && output?.status === 'running') {
-    if (!(await patch(ctx, messageId, toolCallId, output))) {
+    if (!(await patch(ctx, sessionId, messageId, toolCallId, output))) {
       await killQuietly(ctx, job, output.jobId, options)
       return
     }
@@ -92,6 +94,7 @@ export async function _run(
   }
 
   await ctx.runMutation(internal.chat._finishUserShell, {
+    sessionId,
     messageId,
     toolCallId,
     invokedBy,
@@ -104,11 +107,13 @@ export async function _run(
 /** Writes the running output. False once the message is gone. */
 function patch(
   ctx: ActionCtx,
+  sessionId: Id<'sessions'>,
   messageId: Id<'messages'>,
   toolCallId: string,
   output: ShellToolOutput,
 ) {
   return ctx.runMutation(internal.chat._patchUserShell, {
+    sessionId,
     messageId,
     toolCallId,
     output,

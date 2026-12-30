@@ -1,13 +1,7 @@
 import { settleAbandonedTaskParts } from '@cv/convex/lib/subagent'
 import { deliverChildReport } from '@cv/convex/model/stream/subagents'
 import { describe, expect, test } from 'bun:test'
-import {
-  childStream1,
-  coderLink,
-  owner,
-  reportDocs,
-  taskPart,
-} from '~/tests/helpers/subagent-lifecycle'
+import { childStream1, coderLink, owner, reportDocs, taskPart } from '~/tests/helpers/subagent-lifecycle'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 describe('deliverChildReport', () => {
@@ -30,7 +24,7 @@ describe('deliverChildReport', () => {
     // The report lands in the parent session as its own done user turn
     const report = inserts.find(({ table }) => table === 'messages')
     expect(report?.fields).toMatchObject({
-      sessionId: 'parent_session',
+      segmentId: 'seg_parent',
       role: 'user',
       status: 'done',
       sender: { type: 'agent', id: 'agent_explorer' },

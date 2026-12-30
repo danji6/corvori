@@ -6,13 +6,8 @@ import type { BeginAttachmentSendArgs } from '../../validators/attachmentSends'
 import { removeAttachment } from '../attachments/files'
 import * as Memberships from '../session/memberships'
 import { wakeAttachmentTurn } from '../stream/execution'
-import {
-  ATTACHMENT_SEND_LEASE_MS,
-  CLIENT_SEND_ID,
-  findAttachmentSend,
-  findDeliveredSend,
-  ownsDeliveredSend,
-} from './attachmentSendRecords'
+import { MIN_POSITION } from '../stream/historyBoundary'
+import { ATTACHMENT_SEND_LEASE_MS, CLIENT_SEND_ID, findAttachmentSend, findDeliveredSend, ownsDeliveredSend } from './attachmentSendRecords'
 import { slowModeRemainingMs } from './send'
 
 export async function beginAttachmentSend(
@@ -30,20 +25,21 @@ export async function beginAttachmentSend(
 
   const delivered = await findDeliveredSend(ctx, args)
   if (delivered) {
-    if (!ownsDeliveredSend(delivered, ctx.userId))
+    if (!ownsDeliveredSend(delivered, ctx.userId)) {
       error('Client send ID is already in use', 409)
+    }
     return { messageId: delivered._id }
   }
 
   const now = Date.now()
   const existing = await findAttachmentSend(ctx, args)
   if (existing) {
-    if (existing.senderId !== ctx.userId)
+    if (existing.senderId !== ctx.userId) {
       error('Client send ID is already in use', 409)
+    }
     if (existing.expiresAt > now) {
-      const sameFiles =
-        existing.slots.length === occurrenceIds.length &&
-        existing.slots.every(
+      const sameFiles = existing.slots.length === occurrenceIds.length
+        && existing.slots.every(
           (slot, index) => slot.occurrenceId === occurrenceIds[index],
         )
       if (!sameFiles) {
@@ -59,8 +55,9 @@ export async function beginAttachmentSend(
     session.settings?.slowModeMs,
     now,
   )
-  if (remainingMs > 0)
+  if (remainingMs > 0) {
     error(`Slow mode: wait ${Math.ceil(remainingMs / 1000)}s`, 429)
+  }
 
   const pendingId = await ctx.db.insert('attachmentSends', {
     sessionId,
@@ -83,26 +80,27 @@ async function pinEmptyTurnBoundary(
 ) {
   const stream = await Memberships.getActiveStream(ctx, sessionId)
   if (!stream?.state.processingMessageId) return
-  if (stream.contextBoundaryCreationTime !== undefined) return
+  if (stream.contextBoundaryPosition !== undefined) return
 
   const { command } = stream
-  const readsLiveHistory =
-    command.kind === 'impersonate' ||
-    (command.kind === 'invoke' && !command.preserveContextBoundary)
+  const readsLiveHistory = command.kind === 'impersonate'
+    || (command.kind === 'invoke' && !command.preserveContextBoundary)
   if (!readsLiveHistory) return
-  await ctx.db.patch(stream._id, { contextBoundaryCreationTime: 0 })
+
+  await ctx.db.patch(stream._id, {
+    contextBoundaryPosition: MIN_POSITION,
+    contextBoundaryCreationTime: 0,
+  })
 }
 
 function assertSendIdentifiers(clientSendId: string, occurrenceIds: string[]) {
   if (!CLIENT_SEND_ID.test(clientSendId)) error('Invalid client send ID', 400)
   const unique = new Set(occurrenceIds)
   if (
-    !occurrenceIds.length ||
-    unique.size !== occurrenceIds.length ||
-    occurrenceIds.some((id) => !id || id.length > 128)
-  ) {
-    error('Invalid attachment list', 400)
-  }
+    !occurrenceIds.length
+    || unique.size !== occurrenceIds.length
+    || occurrenceIds.some((id) => !id || id.length > 128)
+  ) error('Invalid attachment list', 400)
 }
 
 export async function renewAttachmentSend(
@@ -121,8 +119,8 @@ export async function renewAttachmentSend(
   const stream = await Memberships.getActiveStream(ctx, send.sessionId)
 
   if (
-    stream?.state.phase === 'awaiting_attachments' &&
-    stream.leaseExpiresAt < expiresAt + ATTACHMENT_SEND_LEASE_MS
+    stream?.state.phase === 'awaiting_attachments'
+    && stream.leaseExpiresAt < expiresAt + ATTACHMENT_SEND_LEASE_MS
   ) {
     await ctx.db.patch(stream._id, {
       leaseExpiresAt: expiresAt + ATTACHMENT_SEND_LEASE_MS,

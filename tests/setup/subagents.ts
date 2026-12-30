@@ -70,8 +70,8 @@ export function fakeCtx({
         if (table === 'notifications') {
           return [...byId.values()].filter(
             (row) =>
-              row.recipientId &&
-              captured.every(([field, value]) => {
+              row.recipientId
+              && captured.every(([field, value]) => {
                 const actual = field
                   .split('.')
                   .reduce<unknown>(
@@ -115,6 +115,19 @@ export function fakeCtx({
           return userId
             ? members.filter((row) => row.userId === userId[1])
             : members
+        }
+        if (table === 'sessionSegments') {
+          const sessionId = captured.find(([field]) => field === 'sessionId')
+          const doc = sessionId ? byId.get(String(sessionId[1])) : undefined
+          if (doc && Array.isArray(doc.segments)) {
+            return doc.segments.map((slice, order) => ({
+              _id: `ss_${doc._id}_${order}`,
+              sessionId: doc._id,
+              order,
+              ...(slice as Record<string, unknown>),
+            }))
+          }
+          return []
         }
         if (table === 'sessionState') {
           const sessionId = captured.find(([field]) => field === 'sessionId')

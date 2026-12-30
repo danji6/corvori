@@ -5,6 +5,7 @@ import { autoCompact, runScheduledEvent, timeout } from '@cv/convex/model/chat/s
 import { sendMessage } from '@cv/convex/model/chat/send'
 import * as ContextTokens from '@cv/convex/model/context'
 import { insertMessage } from '@cv/convex/model/messageContents'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { _stream } from '@cv/convex/model/stream/engine'
 import { compactBeforeDispatch, reachesCompactionThreshold } from '@cv/convex/model/stream/engineCompaction'
 import * as EngineSetup from '@cv/convex/model/stream/engineSetup'
@@ -140,11 +141,21 @@ async function fixture({ withHistory = true, withMedia = false } = {}) {
     runAt: ctx.scheduler.runAfter,
     cancel: async () => {},
   })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
   rows('sessions').push({
     _id: sessionId,
     ownerId: userId,
     activeAgentId: agentId,
     model: { id: modelId, contextWindow },
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('agents').push({ _id: agentId, ownerId: userId, name: 'Agent' })
   rows('sessionAgents').push({ _id: 'link', sessionId, agentId })
@@ -484,6 +495,9 @@ test('drops an unconsumed recall decision when the reply is repurposed as a summ
 test('seals settled tool output into the summary and resumes without requiring new input', async () => {
   const f = await fixture({ withHistory: false })
   const parentId = await f.ctx.db.insert('sessions', { ownerId: userId })
+  const parentInit = await createInitialSegment(f.ctx, parentId)
+  await f.ctx.db.patch(parentId, parentInit)
+  const parentSegId = parentInit.tailSegmentId
   await f.ctx.db.patch(f.execution.streamId, { reportToParent: true })
   await f.ctx.db.patch(sessionId, {
     parent: {
@@ -544,7 +558,7 @@ test('seals settled tool output into the summary and resumes without requiring n
   expect(history.at(-1)?.parts).toEqual([settled])
   const summary = await completeSummary(f, compact.execution)
   expect(
-    f.rows('messages').filter((row) => row.sessionId === parentId),
+    f.rows('messages').filter((row) => row.segmentId === parentSegId),
   ).toHaveLength(0)
   const resumed = await current(f)
   const reply = (await _claim(f.ctx, resumed.execution))!
@@ -556,7 +570,7 @@ test('seals settled tool output into the summary and resumes without requiring n
   })
   await _complete(f.ctx, resumed.execution)
   expect(
-    f.rows('messages').filter((row) => row.sessionId === parentId),
+    f.rows('messages').filter((row) => row.segmentId === parentSegId),
   ).toHaveLength(1)
 })
 

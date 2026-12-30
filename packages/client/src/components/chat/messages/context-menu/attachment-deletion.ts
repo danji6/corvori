@@ -9,7 +9,7 @@ import type { UIMessage } from 'ai'
 import type { GroupScope } from './message-menu-state'
 
 export type AttachmentDeletion = {
-  args: DeleteMessageAttachmentArgs
+  args: Omit<DeleteMessageAttachmentArgs, 'sessionId'>
   filename: string
   isLastContent: boolean
 }
@@ -31,8 +31,9 @@ export function selectAttachmentDeletion({
   record,
 }: AttachmentSelection): AttachmentDeletion | null {
   const index = Number(tile?.dataset.attachmentIndex)
-  if (!Number.isSafeInteger(index) || index < 0 || !scope || !record)
+  if (!Number.isSafeInteger(index) || index < 0 || !scope || !record) {
     return null
+  }
 
   const slice = slices.find((slice) => slice.segmentIndex === scope.segmentIndex)
   const group = slice?.groups[scope.groupIndex]
@@ -48,11 +49,10 @@ export function selectAttachmentDeletion({
   }
   const hasOtherContent = slices.some((segment) =>
     segment.parts.some((part, index) => {
-      const selected =
-        segment.segmentIndex === address.segmentIndex &&
-        index === address.partIndex
+      const selected = segment.segmentIndex === address.segmentIndex
+        && index === address.partIndex
       return !selected && isMessageContent(part)
-    }),
+    })
   )
 
   return {
@@ -64,7 +64,7 @@ export function selectAttachmentDeletion({
       expectedFileKey,
     },
     filename: tile?.dataset.attachmentName || file.filename || 'Attachment',
-    isLastContent:
-      !record.hasOlderSegments && !record.hasNewerSegments && !hasOtherContent,
+    isLastContent: !record.hasOlderSegments && !record.hasNewerSegments
+      && !hasOtherContent,
   }
 }

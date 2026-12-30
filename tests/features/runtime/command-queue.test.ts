@@ -38,8 +38,14 @@ function drainCtx({
   const docs = new Map<string, Doc>([
     [
       'session_1',
-      { _id: 'session_1', activeAgentId: activeAgentId ?? undefined },
+      {
+        _id: 'session_1',
+        activeAgentId: activeAgentId ?? undefined,
+        tailSegmentId: 'seg_1',
+        segments: [{ segmentId: 'seg_1' }],
+      },
     ],
+    ['seg_1', { _id: 'seg_1', originSessionId: 'session_1' }],
   ])
 
   for (const item of queue) {
@@ -47,6 +53,8 @@ function drainCtx({
     if (deletedChips.includes(item.messageId)) continue
     docs.set(item.messageId, {
       _id: item.messageId,
+      segmentId: 'seg_1',
+      position: '0',
       extra: { name: item.name, status: 'queued' },
     })
   }

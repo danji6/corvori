@@ -92,6 +92,27 @@ export function isSubagentReportPart(
   )
 }
 
+/**
+ * A message sent from a side chat agent to its parent main session via `send_message`.
+ */
+export type SideChatMessagePart = {
+  type: 'sidechat-message'
+  sessionId: string
+  agentName: string
+  title?: string
+  text: string
+}
+
+export function isSideChatMessagePart(
+  part: unknown,
+): part is SideChatMessagePart {
+  return (
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'sidechat-message'
+  )
+}
+
 export type { ShellReportPart } from '@cv/core/types/tools'
 
 const SHELL_REPORT_STATUS_LABELS: Record<ShellReportPart['status'], string> = {
@@ -263,7 +284,12 @@ export function isRenderablePartGroup(group: PartGroup): boolean {
   if (isFileLinkPart(part) || isSkillLinkPart(part) || isPlanLinkPart(part)) {
     return true
   }
-  if (isSubagentReportPart(part) || isShellReportPart(part) || isMentionYieldPart(part)) {
+  if (
+    isSubagentReportPart(part)
+    || isSideChatMessagePart(part)
+    || isShellReportPart(part)
+    || isMentionYieldPart(part)
+  ) {
     return true
   }
   if (isTextUIPart(part) || isReasoningUIPart(part)) {
@@ -295,7 +321,7 @@ export function attachmentPartSelection({
   expectedVersion,
   expectedSegmentPartCount,
   expectedFileKey,
-}: DeleteMessageAttachmentArgs) {
+}: Omit<DeleteMessageAttachmentArgs, 'sessionId'>) {
   return {
     addresses: [address],
     expected: {

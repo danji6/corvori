@@ -80,6 +80,58 @@ test('shares identical prefixes across agents and rejects stale attempts to chan
   expect(await resolve('Changed rules')).not.toBe(stream.sessionId)
 })
 
+test('preserves inherited parent route on branched sessions and still isolates switched agents', async () => {
+  const stream = {
+    _id: 'stream' as Id<'streams'>,
+    sessionId: 'branch-session' as Id<'sessions'>,
+    agentId: 'agent-a',
+    generation: 1,
+    state: { phase: 'streaming' },
+  }
+  const { ctx, rows } = lifecycleDatabase({
+    streams: [stream],
+    sessionState: [{
+      _id: 'state-1',
+      sessionId: stream.sessionId,
+      stepCount: 0,
+      cacheId: {
+        agentId: 'agent-a',
+        prefixDigest: '',
+        switchedAgents: false,
+        route: 'parent-session',
+      },
+      updatedAt: 1,
+    }],
+  })
+  const resolve = async (systemPrompt: string) =>
+    resolveProviderCacheId(ctx, {
+      streamId: stream._id,
+      generation: stream.generation,
+      prefixDigest: await providerPrefixDigest({
+        sessionId: stream.sessionId,
+        systemPrompt,
+        remainingPrompts: [],
+        wireDefinitions: [],
+      }),
+    })
+
+  // Primary agent inherits parent-session route and preserves it after recording its digest.
+  expect(await resolve('Parent rules')).toBe('parent-session')
+  expect(rows('sessionState')[0]?.cacheId).toMatchObject({
+    agentId: 'agent-a',
+    route: 'parent-session',
+    switchedAgents: false,
+  })
+  expect(await resolve('Parent rules')).toBe('parent-session')
+
+  // Switching to another agent isolates its different prefix while keeping parent route for agent-a.
+  stream.agentId = 'agent-b'
+  const otherRoute = await resolve('Different rules')
+  expect(otherRoute).toMatch(/^[a-f0-9]{64}$/)
+  stream.agentId = 'agent-a'
+  expect(await resolve('Parent rules')).toBe('parent-session')
+})
+
 test('hashes ordered provider tool contracts and rendered prompts before history', async () => {
   const marker: PromptItem = { type: 'message-history' }
   const lookup = {

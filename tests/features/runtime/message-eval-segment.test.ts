@@ -3,12 +3,7 @@ import type { ActionCtx } from '@cv/convex/_generated/server'
 import { editMessage } from '@cv/convex/model/chat/mutations'
 import { sendMessage } from '@cv/convex/model/chat/send'
 import { runPromptEvaluation } from '@cv/convex/model/promptEvaluation/runner'
-import {
-  finishEvaluation,
-  pinInstance,
-  readInput,
-  readState,
-} from '@cv/convex/model/promptEvaluation/state'
+import { finishEvaluation, pinInstance, readInput, readState } from '@cv/convex/model/promptEvaluation/state'
 import { patchState } from '@cv/convex/model/session/state'
 import { buildEvalContext } from '@cv/convex/model/stream/evalContext'
 import { evaluateRequest } from '@cv/core/interpreter/request'
@@ -17,6 +12,7 @@ import { getFunctionName } from 'convex/server'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 const sessionId = 'session' as Id<'sessions'>
+const segmentId = 'seg_1' as Id<'messageSegments'>
 const owner = 'owner' as Id<'users'>
 const script = '#eval\nreturn shell("printf", "literal text")\n#end'
 
@@ -26,6 +22,15 @@ function fixture(role: 'admin' | 'user' = 'admin', workspace = true) {
     _id: sessionId,
     ownerId: owner,
     folderId: workspace ? 'folder' : undefined,
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  f.rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  f.rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   f.rows('users').push({ _id: owner, role })
   f.rows('userSessions').push({ _id: 'member', sessionId, userId: owner })
@@ -106,8 +111,9 @@ test('an admin send without an agent captures shell output once and preserves at
     url,
     init,
   ) => {
-    if (String(url).endsWith('/instance'))
+    if (String(url).endsWith('/instance')) {
       return Response.json({ bootId: 'sidecar' })
+    }
     const { input, grant } = JSON.parse(String(init?.body))
     if (input) {
       expect(input.context).toMatchObject({ tools: [], isAdmin: true })
@@ -164,7 +170,7 @@ test('role changes and edits revoke shell access and the previous result cannot 
   expect((await readState(f.ctx, { id }))?.allowed).toBe(false)
   await f.db.patch(owner, { role: 'admin' })
 
-  await editMessage(f.ctx, { messageId, content: script })
+  await editMessage(f.ctx, { sessionId, messageId, content: script })
   const edited = row.promptEvaluationId as Id<'promptEvaluations'>
   expect(edited).not.toBe(id)
   expect((await readState(f.ctx, { id: edited }))?.allowed).toBe(false)
@@ -227,8 +233,9 @@ test('a non-admin send still evaluates scripts with the normal shell denial', as
     url,
     init,
   ) => {
-    if (String(url).endsWith('/instance'))
+    if (String(url).endsWith('/instance')) {
       return Response.json({ bootId: 'sidecar' })
+    }
     if (String(url).endsWith('/acknowledge')) return Response.json({ ok: true })
     const { input } = JSON.parse(String(init?.body))
     expect(input.shell).toBeUndefined()

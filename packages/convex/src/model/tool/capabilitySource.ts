@@ -13,6 +13,7 @@ export async function capabilitySource(data: StreamContext): Promise<string> {
       memoryReady: data.memoryReady,
       role: data.invoker.role,
       parent: data.session.parent,
+      sideChat: Boolean(data.session.sideChat),
       mode: data.session.mode,
       disabled: data.session.settings?.disabled,
       lock: data.session.contextLock,

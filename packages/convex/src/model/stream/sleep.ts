@@ -31,9 +31,7 @@ export function startSleep(input: unknown, now = Date.now()) {
 
 /** Repeated SDK patches must keep the original deadline for each direct call. */
 export function reserveDirectSleeps(saved: unknown[], incoming: unknown[]) {
-  const directSleeps = incoming.some(part =>
-    isPendingSleep(part) && !part.scriptId
-  )
+  const directSleeps = incoming.some(part => isPendingSleep(part) && !part.scriptId)
   if (!directSleeps) return incoming
   const deadlines = new Map(
     saved.filter(isPendingSleep).map(
@@ -70,7 +68,13 @@ export async function finishDirectSleeps(
     return { ...part, state: 'output-available', output: { wakeAt } }
   })
   if (!changed) return parts
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, next)
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    row,
+    next,
+  )
   return next
 }
 

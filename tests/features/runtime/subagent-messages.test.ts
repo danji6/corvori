@@ -31,11 +31,21 @@ async function fixture() {
   db.insert = (table, fields) => insert(table, { _creationTime: clock++, ...fields })
   Object.assign(ctx, { userId: owner })
   Object.assign(ctx.scheduler, { cancel: async () => {} })
+  const parentSegId = 'seg_parent' as Id<'messageSegments'>
   rows('sessions').push({
     _id: parent,
     title: 'Main',
     ownerId: owner,
     activeAgentId: parentAgent._id,
+    tailSegmentId: parentSegId,
+    segments: [{ segmentId: parentSegId }],
+  })
+  rows('messageSegments').push({ _id: parentSegId, originSessionId: parent })
+  rows('sessionSegments').push({
+    _id: 'ss_parent',
+    sessionId: parent,
+    segmentId: parentSegId,
+    order: 0,
   })
   rows('agents').push({ ...parentAgent }, explorer)
   rows('sessionAgents').push({ _id: 'link', sessionId: parent, agentId: parentAgent._id })

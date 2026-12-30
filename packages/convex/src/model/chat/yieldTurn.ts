@@ -185,7 +185,13 @@ async function settleAccepted(
       }
       : candidate
   )
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    row,
+    parts,
+  )
   if (target._id !== pending.request.targetAgentId) {
     await updateMentionTriggers(ctx, stream.state.processingMessageId, target._id)
   }
@@ -202,7 +208,13 @@ async function decline(
       ? { ...pending.part, state: 'declined' as const, reason }
       : candidate
   )
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    row,
+    parts,
+  )
   await updateMentionTriggers(ctx, stream.state.processingMessageId, undefined)
 }
 

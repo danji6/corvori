@@ -1,13 +1,8 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  type MutationCtx,
-  internalMutation,
-} from '@cv/convex/_generated/server'
+import { internalMutation, type MutationCtx } from '@cv/convex/_generated/server'
 import { set as setCredential } from '@cv/convex/model/credentials'
-import {
-  insertMessage,
-  patchSegmentParts,
-} from '@cv/convex/model/messageContents'
+import { insertMessage, patchSegmentParts } from '@cv/convex/model/messageContents'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { modelReference } from '@cv/core/model-reference'
 import { v } from 'convex/values'
 
@@ -82,6 +77,7 @@ export const _turn = internalMutation({
       activeAgentId: agentId,
       model: { id: model },
     })
+    await ctx.db.patch(sessionId, await createInitialSegment(ctx, sessionId))
     await ctx.db.insert('userSessions', {
       sessionId,
       userId: ownerId,
@@ -128,6 +124,7 @@ export const _turn = internalMutation({
       leaseExpiresAt: Date.now() + 60_000,
       contextBoundaryMessageId: latest.messageId,
       contextBoundaryCreationTime: boundary._creationTime,
+      contextBoundaryPosition: boundary.position,
     })
     return { streamId, generation }
   },
@@ -140,7 +137,7 @@ export const _appendResult = internalMutation({
     const contentId = stream?.state.processingContentId
     const row = contentId && (await ctx.db.get(contentId))
     if (!row) throw new Error('Missing processing content')
-    await patchSegmentParts(ctx, row.messageId, row, [
+    await patchSegmentParts(ctx, stream.sessionId, row.messageId, row, [
       ...row.parts,
       {
         type: 'tool-write_todo',

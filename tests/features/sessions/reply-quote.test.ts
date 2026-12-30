@@ -5,14 +5,31 @@ import { buildRows, findPartRow } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { replaceReplyQuotes } from '@cv/convex/model/chat/quoteLinks'
-import { forgetQuotedMessage, getReplyAttachment, quoteMessage, remapReplyQuote, resolveReplyQuotes } from '@cv/convex/model/chat/replies'
-import { clipReplyQuote, MAX_REPLY_REFERENCES, quotableText, REPLY_QUOTE_MAX_CHARS, REPLY_SELECTION_MAX_CHARS, replyQuoteFields, replyQuotesFor } from '@cv/core/reply-quote'
+import { forgetQuotedMessage, getReplyAttachment, quoteMessage, resolveReplyQuotes } from '@cv/convex/model/chat/replies'
+import { clipReplyQuote, MAX_REPLY_REFERENCES, quotableText, REPLY_QUOTE_MAX_CHARS, REPLY_SELECTION_MAX_CHARS, replyQuoteFields } from '@cv/core/reply-quote'
 import { describe, expect, test } from 'bun:test'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { entry, syncPage } from '~/tests/helpers/older-pages'
 
 const SESSION = 'session_1' as Id<'sessions'>
+const SEG = 'seg_1' as Id<'messageSegments'>
 const sender = { type: 'user', id: 'user_1' }
+
+function sessionTables() {
+  return {
+    sessions: [
+      {
+        _id: SESSION,
+        tailSegmentId: SEG,
+        segments: [{ segmentId: SEG }],
+      },
+    ],
+    messageSegments: [{ _id: SEG, originSessionId: SESSION }],
+    sessionSegments: [
+      { _id: 'ss_1', sessionId: SESSION, segmentId: SEG, order: 0 },
+    ],
+  }
+}
 
 const text = (value: string) => ({ type: 'text' as const, text: value })
 const tool = { type: 'tool-shell', toolCallId: 'call_1' }
@@ -22,37 +39,40 @@ const file = {
   url: '/image.png',
 }
 
-test.each([1, 2])('reconciles optimistic removal of %d quotes while newer messages arrive', (count) => {
-  const store = createMessageStore()
-  const reply = entry(1, [text('Reply body')])
-  const id = reply.message.id
-  const quotes = Array.from({ length: count }, (_, i) => ({
-    text: `Quoted text ${i}`,
-    sender: reply.record.sender,
-    senderName: null,
-  }))
-  Object.assign(reply.record, replyQuoteFields(quotes))
-  const overlap = entry(2, [text('Still loaded')])
-  const live = { isAtLiveTail: true }
-  const replyRow = () => store.getRows().find((row) => row.kind === 'reply')
-  syncPage(store, [reply, overlap], live)
-  expect(replyRow()?.messageId).toBe(id)
+test.each([1, 2])(
+  'reconciles optimistic removal of %d quotes while newer messages arrive',
+  (count) => {
+    const store = createMessageStore()
+    const reply = entry(1, [text('Reply body')])
+    const id = reply.message.id
+    const quotes = Array.from({ length: count }, (_, i) => ({
+      text: `Quoted text ${i}`,
+      sender: reply.record.sender,
+      senderName: null,
+    }))
+    Object.assign(reply.record, replyQuoteFields(quotes))
+    const overlap = entry(2, [text('Still loaded')])
+    const live = { isAtLiveTail: true }
+    const replyRow = () => store.getRows().find((row) => row.kind === 'reply')
+    syncPage(store, [reply, overlap], live)
+    expect(replyRow()?.messageId).toBe(id)
 
-  const rejectRemoval = store.beginReplyQuoteRemoval(id)
-  syncPage(store, [reply, overlap, entry(3, [text('New message')])], live)
-  expect(store.getMessage(id)).toEqual(reply.message)
-  expect(replyRow()).toBeUndefined()
+    const rejectRemoval = store.beginReplyQuoteRemoval(id)
+    syncPage(store, [reply, overlap, entry(3, [text('New message')])], live)
+    expect(store.getMessage(id)).toEqual(reply.message)
+    expect(replyRow()).toBeUndefined()
 
-  rejectRemoval(false)
-  expect(replyRow()?.messageId).toBe(id)
-  expect(replyQuotesFor(store.getMessageMetadata(id))).toEqual(quotes)
+    rejectRemoval(false)
+    expect(replyRow()?.messageId).toBe(id)
+    expect(store.getMessageMetadata(id)?.replyQuotes).toEqual(quotes)
 
-  const confirmRemoval = store.beginReplyQuoteRemoval(id)
-  confirmRemoval(true)
-  expect(replyRow()).toBeUndefined()
-  expect(replyQuotesFor(store.getMessageMetadata(id))).toHaveLength(0)
-  expect(store.getMessage(id)).toEqual(reply.message)
-})
+    const confirmRemoval = store.beginReplyQuoteRemoval(id)
+    confirmRemoval(true)
+    expect(replyRow()).toBeUndefined()
+    expect(store.getMessageMetadata(id)?.replyQuotes).toBeUndefined()
+    expect(store.getMessage(id)).toEqual(reply.message)
+  },
+)
 
 describe('quotableText', () => {
   test('quotes an agent turn by its final answer', () => {
@@ -120,11 +140,13 @@ describe('reply block selection', () => {
 
   function database() {
     return lifecycleDatabase({
+      ...sessionTables(),
       messages: [
         {
           _id: messageId,
           _creationTime: 1,
-          sessionId: SESSION,
+          segmentId: SEG,
+          position: '0',
           sender: record.sender,
           role: message.role,
           status: 'done',
@@ -134,6 +156,7 @@ describe('reply block selection', () => {
       messageContents: [
         {
           _id: 'old',
+          segmentId: SEG,
           messageId,
           version: 1,
           segmentIndex: 3,
@@ -141,6 +164,7 @@ describe('reply block selection', () => {
         },
         {
           _id: 'first',
+          segmentId: SEG,
           messageId,
           version: 2,
           segmentIndex: 3,
@@ -148,6 +172,7 @@ describe('reply block selection', () => {
         },
         {
           _id: 'last',
+          segmentId: SEG,
           messageId,
           version: 2,
           segmentIndex: 7,
@@ -210,7 +235,10 @@ describe('reply block selection', () => {
     const secondId = 'second' as Id<'messages'>
     rows('messages').push({ ...rows('messages')[0], _id: secondId, role: 'user' })
     rows('messageContents').push({
-      _id: 'second_part', messageId: secondId, version: 2, segmentIndex: 0,
+      _id: 'second_part',
+      messageId: secondId,
+      version: 2,
+      segmentIndex: 0,
       parts: [text('Another message')],
     })
     const references = [
@@ -219,15 +247,19 @@ describe('reply block selection', () => {
     ]
     const args = { sessionId: SESSION, content: 'Body' }
     const quotes = await resolveReplyQuotes(ctx, { ...args, replyReferences: references })
-    expect(quotes.map(({ text }) => text)).toEqual(['this segment\n\nFinal', 'Another message'])
-    rows('messages')[1].sessionId = 'different_session'
+    expect(quotes.map(({ text }) => text)).toEqual([
+      'this segment\n\nFinal',
+      'Another message',
+    ])
+    rows('messages')[1].segmentId = 'different_segment'
     await expect(resolveReplyQuotes(ctx, {
       ...args,
       replyReferences: [references[0], { messageId: secondId }],
     })).rejects.toThrow('Quoted message not found')
     await expect(resolveReplyQuotes(ctx, {
       ...args,
-      replyReferences: Array.from({ length: MAX_REPLY_REFERENCES + 1 }, () => references[1]),
+      replyReferences: Array.from({ length: MAX_REPLY_REFERENCES + 1 },
+        () => references[1]),
     })).rejects.toThrow(`up to ${MAX_REPLY_REFERENCES}`)
   })
 
@@ -378,38 +410,6 @@ describe('reply block selection', () => {
     ).toBeUndefined()
   })
 
-  test('remaps the quoted block when a copied message has different segments', async () => {
-    const { ctx, rows } = database()
-    const copyId = 'message_copy' as Id<'messages'>
-    rows('messages').push({ _id: copyId, _creationTime: 2, selectedVersion: 1 })
-    rows('messageContents').push({
-      _id: 'copy',
-      messageId: copyId,
-      version: 1,
-      segmentIndex: 0,
-      parts: message.parts,
-    })
-    const quote = await quoteMessage(ctx, SESSION, messageId, {
-      segmentIndex: 7,
-      partIndex: 0,
-    })
-
-    const copy = await remapReplyQuote(
-      ctx,
-      quote,
-      new Map([[messageId, copyId]]),
-    )
-
-    expect(copy).toMatchObject({
-      text: 'Final answer',
-      target: {
-        id: copyId,
-        creationTime: 2,
-        part: { segmentIndex: 0, partIndex: firstParts.length },
-      },
-    })
-  })
-
   test.each([
     { segmentIndex: 3, partIndex: 1 },
     { segmentIndex: 4, partIndex: 0 },
@@ -429,7 +429,8 @@ describe('quoteMessage', () => {
   const message = (overrides: Record<string, unknown>) => ({
     _id: 'message_1',
     _creationTime: 1,
-    sessionId: SESSION,
+    segmentId: SEG,
+    position: '0',
     sender,
     role: 'user',
     status: 'done',
@@ -438,21 +439,23 @@ describe('quoteMessage', () => {
   })
 
   const quote = (row: ReturnType<typeof message>) => {
-    const { ctx } = lifecycleDatabase({ messages: [row] })
+    const { ctx } = lifecycleDatabase({ ...sessionTables(), messages: [row] })
     return quoteMessage(ctx, SESSION, row._id as Id<'messages'>)
   }
 
   test('rejects messages from another session', async () => {
-    await expect(quote(message({ sessionId: 'session_2' }))).rejects.toThrow()
+    await expect(quote(message({ segmentId: 'seg_other' }))).rejects.toThrow()
   })
 
   test('stores an attachment summary from the selected version across segments', async () => {
     const row = message({ selectedVersion: 2 })
     const { ctx } = lifecycleDatabase({
+      ...sessionTables(),
       messages: [row],
       messageContents: [
         {
           _id: 'old',
+          segmentId: SEG,
           messageId: row._id,
           version: 1,
           segmentIndex: 0,
@@ -460,6 +463,7 @@ describe('quoteMessage', () => {
         },
         {
           _id: 'first',
+          segmentId: SEG,
           messageId: row._id,
           version: 2,
           segmentIndex: 0,
@@ -467,6 +471,7 @@ describe('quoteMessage', () => {
         },
         {
           _id: 'second',
+          segmentId: SEG,
           messageId: row._id,
           version: 2,
           segmentIndex: 1,
@@ -480,6 +485,7 @@ describe('quoteMessage', () => {
     expect(quote.target).toEqual({
       id: row._id as Id<'messages'>,
       creationTime: 1,
+      position: '0',
     })
   })
 
@@ -498,34 +504,51 @@ describe('quoteMessage', () => {
 
 describe('forgetQuotedMessage', () => {
   test('detaches only the replies quoting the deleted message', async () => {
-    const reply = (id: string, targetId: string) => ({
-      _id: id,
-      replyTo: {
-        target: { id: targetId, creationTime: 1 },
-        sender,
-        senderName: 'Quoted name',
-        text: 'quoted',
-      },
-    })
+    const reply1 = {
+      _id: 'reply_1',
+      segmentId: SEG,
+      position: 'reply_1',
+    } as Doc<'messages'>
+    const reply2 = {
+      _id: 'reply_2',
+      segmentId: SEG,
+      position: 'reply_2',
+    } as Doc<'messages'>
     const { ctx, rows } = lifecycleDatabase({
-      messages: [reply('reply_1', 'deleted'), reply('reply_2', 'kept')],
+      ...sessionTables(),
+      messages: [reply1, reply2],
     })
+    const makeQuote = (targetId: string, position?: string) => ({
+      target: {
+        id: targetId as Id<'messages'>,
+        creationTime: 1,
+        ...(position !== undefined && { position }),
+      },
+      sender: { type: 'user' as const, id: 'user_1' as Id<'users'> },
+      senderName: 'Quoted name',
+      text: 'quoted',
+    })
+    await replaceReplyQuotes(ctx, reply1, [makeQuote('deleted', 'pos_deleted')])
+    await replaceReplyQuotes(ctx, reply2, [makeQuote('kept', 'pos_kept')])
 
-    await forgetQuotedMessage(ctx, 'deleted' as Id<'messages'>)
+    await forgetQuotedMessage(ctx, rows('sessions')[0] as never, {
+      _id: 'deleted_cow_clone' as Id<'messages'>,
+      position: 'pos_deleted',
+    } as Doc<'messages'>)
 
-    expect(rows('messages')[0].replyTo).toEqual({
+    expect(rows('messages')[0].replyQuotes).toEqual([{
       sender,
       senderName: 'Quoted name',
       text: '',
-    })
-    expect(rows('messages')[1].replyTo).toMatchObject({
+    }])
+    expect(rows('messages')[1].replyQuotes).toMatchObject([{
       target: { id: 'kept' },
       text: 'quoted',
-    })
+    }])
   })
 
   test('clears only quotes from the deleted source in a multi-reference message', async () => {
-    const message = { _id: 'reply', sessionId: SESSION } as Doc<'messages'>
+    const message = { _id: 'reply', segmentId: SEG, position: 'reply' } as Doc<'messages'>
     const removed = 'removed' as Id<'messages'>
     const kept = 'kept' as Id<'messages'>
     const quote = (id: Id<'messages'>, text: string) => ({
@@ -535,7 +558,10 @@ describe('forgetQuotedMessage', () => {
       text,
     })
     const keptQuote = quote(kept, 'Keep this')
-    const { ctx, rows } = lifecycleDatabase({ messages: [message] })
+    const { ctx, rows } = lifecycleDatabase({
+      ...sessionTables(),
+      messages: [message],
+    })
     await replaceReplyQuotes(ctx, message, [
       quote(removed, 'First excerpt'),
       keptQuote,
@@ -543,11 +569,14 @@ describe('forgetQuotedMessage', () => {
     ])
     expect(rows('messageQuoteLinks')).toHaveLength(2)
 
-    await forgetQuotedMessage(ctx, removed)
+    await forgetQuotedMessage(ctx, rows('sessions')[0] as never, removed)
 
     const detached = { sender: keptQuote.sender, senderName: 'Quoted name', text: '' }
     expect(message.replyQuotes).toEqual([detached, keptQuote, detached])
-    expect(rows('messageQuoteLinks').map((link) => link.sourceId)).toEqual([undefined, kept])
+    expect(rows('messageQuoteLinks').map((link) => link.sourceId)).toEqual([
+      undefined,
+      kept,
+    ])
     await replaceReplyQuotes(ctx, message, [])
     expect(rows('messageQuoteLinks')).toHaveLength(0)
   })
@@ -561,22 +590,31 @@ describe('getReplyAttachment', () => {
 
   function database(member: boolean) {
     const { ctx, rows } = lifecycleDatabase({
-      sessions: [{ _id: SESSION }],
+      ...sessionTables(),
       userSessions: member
         ? [{ _id: 'member', sessionId: SESSION, userId }]
         : [{ _id: 'member', sessionId: 'other-session', userId }],
       messages: [
         {
           _id: messageId,
-          sessionId: SESSION,
+          segmentId: SEG,
+          position: '0',
           selectedVersion: 2,
           status: 'done',
         },
       ],
       messageContents: [
-        { _id: 'old', messageId, version: 1, segmentIndex: 0, parts: [file] },
+        {
+          _id: 'old',
+          segmentId: SEG,
+          messageId,
+          version: 1,
+          segmentIndex: 0,
+          parts: [file],
+        },
         {
           _id: 'caption',
+          segmentId: SEG,
           messageId,
           version: 2,
           segmentIndex: 0,
@@ -584,6 +622,7 @@ describe('getReplyAttachment', () => {
         },
         {
           _id: 'first',
+          segmentId: SEG,
           messageId,
           version: 2,
           segmentIndex: 1,
@@ -592,7 +631,10 @@ describe('getReplyAttachment', () => {
       ],
     })
     const auth = Object.assign(ctx, { userId, role: 'user', subject: userId })
-    return { rows, attachment: () => getReplyAttachment(auth, { messageId }) }
+    return {
+      rows,
+      attachment: () => getReplyAttachment(auth, { sessionId: SESSION, messageId }),
+    }
   }
 
   test('finds the first file in the selected version and follows attachment removal', async () => {

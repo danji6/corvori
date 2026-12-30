@@ -1,16 +1,14 @@
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { prepareSkillContext } from '@cv/convex/model/skills/context'
 import { availableToolkits } from '@cv/convex/model/toolkits/access'
 import { configureComponent } from '@cv/convex/model/toolkits/components'
 import { publish } from '@cv/convex/model/toolkits/publication'
 import { select } from '@cv/convex/model/toolkits/selection'
 import { settings } from '@cv/convex/model/toolkits/settings'
-import {
-  toolkitSkillFingerprint,
-  withCurrentSkillContext,
-} from '@cv/convex/model/toolkits/skillContext'
+import { toolkitSkillFingerprint, withCurrentSkillContext } from '@cv/convex/model/toolkits/skillContext'
 import { inspectToolkit } from '@cv/sidecar/toolkits/manifest'
-import { type ToolSet, asSchema } from 'ai'
+import { asSchema, type ToolSet } from 'ai'
 import { expect, spyOn, test } from 'bun:test'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -51,6 +49,7 @@ async function fixture() {
       ownerId: 'owner',
       parent,
     })) as Id<'sessions'>
+    await f.db.patch(sessionId, await createInitialSegment(f.ctx, sessionId))
     await f.db.insert('userSessions', { sessionId, userId: 'owner' })
     const streamId = (await f.db.insert('streams', {
       agentId,
@@ -227,8 +226,7 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
   const f = skillRequests(root)
   try {
     await mkdir(path.join(root, '.agents/skills/review'), { recursive: true })
-    await writeFile(path.join(root, '.agents/toolkit.json'),
-      '{"name":"Toolkit"}')
+    await writeFile(path.join(root, '.agents/toolkit.json'), '{"name":"Toolkit"}')
     await writeFile(
       path.join(root, '.agents/skills/review/SKILL.md'),
       '---\nname: review\ndescription: Inspect evidence\n---\nInstructions',

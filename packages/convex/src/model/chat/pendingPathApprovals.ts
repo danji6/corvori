@@ -78,7 +78,7 @@ export async function queuePathRecheck(
   const parts = row.parts.map((part) =>
     matching.has(part) ? { ...part, approvalRecheck: token } : part
   )
-  await patchSegmentParts(ctx, messageId, row, parts)
+  await patchSegmentParts(ctx, stream.sessionId, messageId, row, parts)
   await ctx.scheduler.runAfter(0, internal.actions.streams._recheckPaths, args)
   // Actions are at-most-once. A terminated worker must release its prompts too.
   await ctx.scheduler.runAfter(60_000, internal.streams._finishPathRecheck, args)

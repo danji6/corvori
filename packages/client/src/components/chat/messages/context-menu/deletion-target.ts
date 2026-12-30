@@ -22,19 +22,19 @@ export type DeletionTarget =
     | { kind: 'group'; messageIds: string[]; noteCount: number }
     | {
       kind: 'work'
-      args: DeleteWorkGroupArgs
+      args: Omit<DeleteWorkGroupArgs, 'sessionId'>
       from: NonNullable<DeleteMessagesFromArgs['from']>
       partial: boolean
     }
     | {
       kind: 'attachment'
-      args: DeleteMessageAttachmentArgs
+      args: Omit<DeleteMessageAttachmentArgs, 'sessionId'>
       lastContent: boolean
     }
     | {
       kind: 'block'
       lastContent?: boolean
-      args: DeleteMessagePartsArgs & {
+      args: Omit<DeleteMessagePartsArgs, 'sessionId'> & {
         expected: NonNullable<DeleteMessagePartsArgs['expected']>
       }
     }

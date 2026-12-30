@@ -21,23 +21,29 @@ export async function resolveProviderCacheId(
   const { sessionId, agentId } = stream
   const { prefixDigest } = args
   const baseline = (await getState(ctx, sessionId))?.cacheId
+  const route = baseline?.route ?? sessionId
   if (baseline?.switchedAgents) {
-    return baseline.prefixDigest === prefixDigest ? sessionId : prefixDigest
+    return baseline.prefixDigest === prefixDigest ? route : prefixDigest
   }
 
   if (baseline && baseline.agentId !== agentId) {
     await patchState(ctx, sessionId, {
       cacheId: { ...baseline, switchedAgents: true },
     })
-    return baseline.prefixDigest === prefixDigest ? sessionId : prefixDigest
+    return baseline.prefixDigest === prefixDigest ? route : prefixDigest
   }
 
   if (baseline?.prefixDigest !== prefixDigest) {
     await patchState(ctx, sessionId, {
-      cacheId: { agentId, prefixDigest, switchedAgents: false },
+      cacheId: {
+        agentId,
+        prefixDigest,
+        switchedAgents: false,
+        ...(baseline?.route && { route: baseline.route }),
+      },
     })
   }
-  return sessionId
+  return route
 }
 
 /** Describes the identity change without retaining raw cache keys. */

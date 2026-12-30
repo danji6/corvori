@@ -1,4 +1,4 @@
-import { type Value, compareValues } from 'convex/values'
+import { compareValues, type Value } from 'convex/values'
 
 type Row = Record<string, unknown> & { _id: string }
 
@@ -69,15 +69,21 @@ export function lifecycleDatabase(seed: Record<string, Row[]> = {}) {
             )
             return range
           },
-          gt: (key: string, value: number) => {
-            predicates.push((row) => Number(field(row, key)) > value)
+          gt: (key: string, value: Value) => {
+            predicates.push(
+              (row) => compareValues(field(row, key) as Value, value) > 0,
+            )
+            return range
+          },
+          lte: (key: string, value: Value) => {
+            predicates.push(
+              (row) => compareValues(field(row, key) as Value, value) <= 0,
+            )
             return range
           },
         }
         const selected = () =>
-          rows(table).filter((row) =>
-            predicates.every((predicate) => predicate(row)),
-          )
+          rows(table).filter((row) => predicates.every((predicate) => predicate(row)))
         const query = {
           withIndex: (
             _name: string,

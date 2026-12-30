@@ -6,6 +6,8 @@ import type { DeferredCommandName, QueuedCommand } from '../../validators/comman
 import { deleteVersions, insertMessage } from '../messageContents'
 import { removeForSession as removeSessionCache } from '../session/cache'
 import * as Memberships from '../session/memberships'
+import { detachFrozenMessages, isMessageMutableInPlace } from '../session/segmentCow'
+import { canReadSegmentMessage } from '../session/segmentReader'
 import { getState, patchState } from '../session/state'
 import { insertCommandChip, markCommandChip } from './commandChips'
 import { findQueuedCompaction, startQueuedCompaction } from './compactionQueue'
@@ -100,7 +102,7 @@ async function invokeCommand(
     if (active?.command.kind === 'compact') {
       error('Compaction is already running', 409)
     }
-    if (await findQueuedCompaction(ctx, queue)) {
+    if (await findQueuedCompaction(ctx, session, queue)) {
       error('Compaction is already queued', 409)
     }
   }
@@ -170,12 +172,15 @@ async function runQueuedCommand(
   entry: QueuedCommand,
 ) {
   // Deleting a visible chip is how the user cancels its waiting command
-  if (entry.messageId && !(await ctx.db.get(entry.messageId))) return
+  if (entry.messageId) {
+    const chip = await ctx.db.get(entry.messageId)
+    if (!chip || !(await canReadSegmentMessage(ctx, session, chip))) return
+  }
 
   try {
     await executeCommand(ctx, session, entry)
     if (entry.messageId && entry.name !== 'new') {
-      await markCommandChip(ctx, entry.messageId, 'ran')
+      await markCommandChip(ctx, entry.messageId, 'ran', undefined, session._id)
     }
   } catch (err) {
     if (entry.messageId) {
@@ -184,6 +189,7 @@ async function runQueuedCommand(
         entry.messageId,
         'failed',
         sanitizeChatError(err),
+        session._id,
       )
     }
   }
@@ -216,8 +222,16 @@ async function executeContextReset(
 ) {
   await removeSessionCache(ctx, sessionId)
   if (queuedChipId) {
-    await deleteVersions(ctx, queuedChipId)
-    await ctx.db.delete(queuedChipId)
+    const chip = await ctx.db.get(queuedChipId)
+    if (chip) {
+      if (await isMessageMutableInPlace(ctx, chip)) {
+        await deleteVersions(ctx, queuedChipId)
+        await ctx.db.delete(queuedChipId)
+      } else {
+        const session = await ctx.db.get(sessionId)
+        if (session) await detachFrozenMessages(ctx, session, [chip])
+      }
+    }
   }
 
   await insertMessage(

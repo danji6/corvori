@@ -1,10 +1,7 @@
 'use node'
 
 import { toDirectoryBlock, toFileBlock, toPlanBlock, toSkillBlock } from '@cv/convex/lib/workspace'
-import {
-  type SkillTextSnapshot,
-  isCompleteSkillSnapshot,
-} from '@cv/core/skills/snapshot'
+import { isCompleteSkillSnapshot, type SkillTextSnapshot } from '@cv/core/skills/snapshot'
 import { decodeMcpOutput } from '@cv/core/types/mcp-result'
 import type { MessageRole } from '@cv/core/types/roles'
 import type { WorkspaceDirectoryLink, WorkspaceSkippedLink, WorkspaceTextLink } from '@cv/core/types/workspace'
@@ -21,6 +18,7 @@ import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { isShellReportPart, toShellReportBlock } from '../../lib/shellReport'
+import { isSideChatMessagePart, toSideChatMessageBlock } from '../../lib/sideChatMessage'
 import { isSubagentReportPart, toSubagentReportBlock } from '../../lib/subagent'
 import { isShellToolPart, toUserShellBlock } from '../../lib/userShell'
 import type { PlanLinkPart } from '../plans'
@@ -88,6 +86,9 @@ export async function resolvePart(
   }
   if (isSubagentReportPart(part)) {
     return { type: 'text' as const, text: toSubagentReportBlock(part) }
+  }
+  if (isSideChatMessagePart(part)) {
+    return { type: 'text' as const, text: toSideChatMessageBlock(part) }
   }
   if (isShellReportPart(part)) {
     return { type: 'text' as const, text: toShellReportBlock(part) }

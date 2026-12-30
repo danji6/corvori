@@ -191,6 +191,7 @@ export async function reserveMessageEvaluation(
 }
 
 type SegmentReservation = {
+  sessionId: Id<'sessions'>
   messageId: Id<'messages'>
   invokerId: Id<'users'>
   version: number
@@ -205,18 +206,17 @@ export async function reserveSegmentEvaluation(
 ) {
   if (!partsHaveScript(input.parts)) return
 
-  const { messageId, version, segmentIndex, invokerId, origin } = input
-  const [message, row] = await Promise.all([
+  const { sessionId, messageId, version, segmentIndex, invokerId, origin } = input
+  const [message, row, session] = await Promise.all([
     ctx.db.get(messageId),
     getSegmentRow(ctx, messageId, version, segmentIndex),
+    ctx.db.get(sessionId),
   ])
-  if (!message || !row) return
-
-  const session = await ctx.db.get(message.sessionId)
-  if (!session) return
+  if (!message || !row || !session) return
 
   await reserveStoredSegment(
     ctx,
+    sessionId,
     message,
     row,
     invokerId,
@@ -247,6 +247,7 @@ export async function reserveLiveEvaluation(
 
   await reserveStoredSegment(
     ctx,
+    stream.sessionId,
     message,
     row,
     stream.invokedBy,
@@ -256,6 +257,7 @@ export async function reserveLiveEvaluation(
 
 async function reserveStoredSegment(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   message: Doc<'messages'>,
   row: Doc<'messageContents'>,
   invokedBy: Id<'users'>,
@@ -265,7 +267,7 @@ async function reserveStoredSegment(
   if (!partsHaveScript(row.parts)) return
   await releaseEvaluation(ctx, row.promptEvaluationId)
   await reserveMessageEvaluation(ctx, {
-    sessionId: message.sessionId,
+    sessionId,
     messageId: message._id,
     contentId: row._id,
     hidden: message.hidden,

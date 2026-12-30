@@ -57,7 +57,7 @@ export async function cancelEvaluation(
         }),
         searchText: message?.hidden ? undefined : searchTextFromParts(parts),
       })
-      await advanceCompletedHistoryRevision(ctx, row.sessionId)
+      await advanceCompletedHistoryRevision(ctx, evaluation.sessionId)
     }
   }
   if (evaluation.bootId) {

@@ -2,6 +2,42 @@ import type { AuthMutationCtx } from '@cv/convex/functions'
 
 type Row = Record<string, unknown> & { _id: string }
 
+const DEFAULT_INDEX_FIELDS: Record<string, string[]> = {
+  by_sessionId_order: ['sessionId', 'order', '_creationTime', '_id'],
+  by_sessionId_position: ['sessionId', 'position', '_creationTime', '_id'],
+  by_segmentId_position: ['segmentId', 'position', '_creationTime', '_id'],
+  by_segmentId_status_contextEligible_position: [
+    'segmentId',
+    'status',
+    'contextEligible',
+    'position',
+    '_creationTime',
+    '_id',
+  ],
+  by_segmentId_type_status_position: [
+    'segmentId',
+    'type',
+    'status',
+    'position',
+    '_creationTime',
+    '_id',
+  ],
+  by_segmentId_senderType_position: [
+    'segmentId',
+    'sender.type',
+    'position',
+    '_creationTime',
+    '_id',
+  ],
+  by_messageId_version_segment: [
+    'messageId',
+    'version',
+    'segmentIndex',
+    '_creationTime',
+    '_id',
+  ],
+}
+
 /** Minimal indexed database fixture for skill ownership, paging and transition behavior. */
 export function skillsDatabase(indexes: Record<string, string[]> = {}) {
   const tables = new Map<string, Row[]>()
@@ -22,7 +58,7 @@ export function skillsDatabase(indexes: Record<string, string[]> = {}) {
       const id = `${table}_${++sequence}`
       rows(table).push({
         _id: id,
-        ...(table === 'messages' && { _creationTime: 0 }),
+        ...(table === 'messages' && { _creationTime: sequence }),
         ...fields,
       })
       return id
@@ -159,9 +195,7 @@ export function skillsDatabase(indexes: Record<string, string[]> = {}) {
           query.withIndex(name, select),
         withIndex: (name: string, select: (range: typeof index) => unknown) => {
           indexFields = indexes[name]
-            ?? (name === 'by_sessionId_position'
-              ? ['sessionId', 'position', '_creationTime', '_id']
-              : indexFields)
+            ?? (DEFAULT_INDEX_FIELDS[name] ?? indexFields)
           select?.(index)
           return query
         },

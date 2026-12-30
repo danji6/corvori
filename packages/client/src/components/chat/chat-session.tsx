@@ -1,10 +1,11 @@
-import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useActiveSessionId, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
+import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useActiveSessionId, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useUserProfile, useWorkspaceFileIndex } from '@/hooks/chat'
 import { useSessionSkillIndex } from '@/hooks/chat/composer-skills'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import type { SubmitChatMessage } from '@/hooks/chat/send'
 import { useNavPadding } from '@/hooks/nav-padding'
 import type { PendingMessage } from '@/lib/chat'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
+import { canBranchSession } from '@/lib/chat/messages'
 import { toast, toastError } from '@/lib/notifications'
 import { generateId } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
@@ -15,11 +16,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatSessionView } from './chat-session-view'
 import type { ChatProps } from './chat-types'
 import { type MessageEditChange, MessageEditProvider } from './messages/editor'
+import { ChatSearchProvider } from './search'
 import type { AgentItem } from './sessions/agent-combobox'
 import { ShortcutsDialog } from './shortcuts'
+import { useOptionalSideChats } from './side-chats/side-chat-context'
 
 type ChatSessionProps = Pick<ChatProps, 'width' | 'onError'> & {
   sessionId: string
+  surface?: 'main' | 'side'
+  afterPosition?: string
+  transcriptReady?: boolean
   pendingMessage: PendingMessage | null
   onPendingStarted: () => void
   activeAgentName?: string
@@ -28,13 +34,22 @@ type ChatSessionProps = Pick<ChatProps, 'width' | 'onError'> & {
 }
 
 export function ChatSession(props: ChatSessionProps) {
-  return (
-    <ChatMessagesProvider>
+  const inner = (
+    <ChatMessagesProvider
+      afterPosition={props.afterPosition}
+      ready={props.transcriptReady}
+    >
       <StreamStoreProvider>
         <ChatSessionContent {...props} />
       </StreamStoreProvider>
     </ChatMessagesProvider>
   )
+
+  // Isolate side-chat search state so unmounting a side chat never clears main search.
+  if (props.surface === 'side') {
+    return <ChatSearchProvider>{inner}</ChatSearchProvider>
+  }
+  return inner
 }
 
 type ChatSessionContentProps = ChatSessionProps
@@ -63,6 +78,8 @@ function EvalCompletionNotifier({
 
 function ChatSessionContent({
   sessionId,
+  surface = 'main',
+  afterPosition,
   pendingMessage,
   onPendingStarted,
   activeAgentName,
@@ -74,6 +91,9 @@ function ChatSessionContent({
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const currentSessionId = activeSessionId ?? (sessionId as Id<'sessions'>)
   const session = useActiveSession() // dprint-ignore
+  const profile = useUserProfile()
+  const sideChats = useOptionalSideChats()
+  const navPadding = useNavPadding()
   const fileIndex = useWorkspaceFileIndex(session?._id ?? currentSessionId, true)
   const skillIndex = useSessionSkillIndex(session?._id ?? currentSessionId, true)
   const status = useChatStatus()
@@ -256,6 +276,22 @@ function ChatSessionContent({
             }
           }
           break
+        case 'btw':
+          if (!canBranchSession(session, profile)) {
+            handleError(
+              new ChatWarning(
+                'Only the session owner can open a side chat.',
+                'side-chat-owner-only',
+              ),
+            )
+            break
+          }
+          if (!sideChats) break
+          await sideChats.startSideChat({
+            sourceSessionId: session._id,
+            prompt: argument || undefined,
+          })
+          break
         case 'shortcuts':
           setShowShortcuts(true)
           break
@@ -263,6 +299,8 @@ function ChatSessionContent({
     },
     [
       session,
+      profile,
+      sideChats,
       compact,
       resetContext,
       timeout,
@@ -306,11 +344,19 @@ function ChatSessionContent({
     [editMessage, editMessagePart, messageStore],
   )
 
+  const isSide = surface === 'side'
+
   return (
-    <MessageEditProvider sessionId={currentSessionId} onEdit={handleEdit}>
+    <MessageEditProvider
+      sessionId={currentSessionId}
+      messageStore={messageStore}
+      onEdit={handleEdit}
+    >
       <ChatSessionView
+        surface={surface}
+        afterPosition={afterPosition}
         dockWidth={`min(95%, ${width ?? '800px'} - var(--spacing)*36)`}
-        topPadding={useNavPadding()}
+        topPadding={isSide ? 2 : navPadding}
         status={status}
         error={error}
         revealError={localError?.revealDock}

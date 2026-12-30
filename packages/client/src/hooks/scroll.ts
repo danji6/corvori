@@ -154,35 +154,37 @@ export function useAtBottomSticky(
     onReachBottomRef.current = onReachBottom
   }, [onReachBottom])
 
-  const onScroll = useCallback(
-    (e?: Event, autoScrolling = false, extraBottomInset = 0) => {
-      const { distFromBottom, contentFits } = getScrollMetrics(e)
-      const reservedInset = bottomInset + extraBottomInset
-      const visibleDistance = Math.max(0, distFromBottom - reservedInset)
-      const atBottom = visibleDistance < NEAR_BOTTOM_THRESHOLD
+  const onScroll = useCallback((
+    e?: Event,
+    autoScrolling = false,
+    extraBottomInset = 0,
+    scrollElement?: HTMLElement | null,
+  ) => {
+    const { distFromBottom, contentFits } = getScrollMetrics(e, scrollElement)
+    const reservedInset = bottomInset + extraBottomInset
+    const visibleDistance = Math.max(0, distFromBottom - reservedInset)
+    const atBottom = visibleDistance < NEAR_BOTTOM_THRESHOLD
 
-      if (releasedRef.current) {
-        // Stay released when there's nothing to scroll
-        if (atBottom && !contentFits) return
-        releasedRef.current = false
-      }
+    if (releasedRef.current) {
+      // Stay released when there's nothing to scroll
+      if (atBottom && !contentFits) return
+      releasedRef.current = false
+    }
 
-      const prev = isStuckRef.current
-      const next = nextStickyBottomState({
-        isStuck: prev,
-        distanceFromBottom: distFromBottom,
-        unstickDistance,
-        autoScrolling,
-        suspended,
-        bottomInset: reservedInset,
-      })
-      if (next === prev) return
-      isStuckRef.current = next
-      if (next) onReachBottomRef.current?.()
-      setIsStuck(next)
-    },
-    [bottomInset, unstickDistance, suspended],
-  )
+    const prev = isStuckRef.current
+    const next = nextStickyBottomState({
+      isStuck: prev,
+      distanceFromBottom: distFromBottom,
+      unstickDistance,
+      autoScrolling,
+      suspended,
+      bottomInset: reservedInset,
+    })
+    if (next === prev) return
+    isStuckRef.current = next
+    if (next) onReachBottomRef.current?.()
+    setIsStuck(next)
+  }, [bottomInset, unstickDistance, suspended])
 
   const release = useCallback(() => {
     if (suspended) return
@@ -301,8 +303,10 @@ function getScrollHeight(container: HTMLElement | Window) {
   return container.scrollHeight
 }
 
-function getScrollMetrics(e?: Event) {
-  const target = e?.currentTarget
+function getScrollMetrics(e?: Event, fallbackElement?: HTMLElement | null) {
+  const target = e?.currentTarget instanceof HTMLElement
+    ? e.currentTarget
+    : fallbackElement
   if (target instanceof HTMLElement) {
     return {
       scrollTop: target.scrollTop,

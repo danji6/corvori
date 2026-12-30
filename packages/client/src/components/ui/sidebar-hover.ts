@@ -4,10 +4,16 @@ const HOVER_OPEN_DELAY = 150
 const HOVER_CLOSE_DELAY = 200
 
 const OPEN_POPUP_SELECTOR = '[data-popup-open]:not([data-slot="tooltip-trigger"])'
+const OPEN_DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 
 /** Returns true when a portaled menu, select, or popover opened from the panel is active. */
 function hasOpenPopup(panel: HTMLElement | null): boolean {
   return Boolean(panel?.querySelector(OPEN_POPUP_SELECTOR))
+}
+
+/** Returns true when a modal dialog or confirmation dialog is active. */
+function hasOpenDialog(): boolean {
+  return Boolean(document.querySelector(OPEN_DIALOG_SELECTOR))
 }
 
 /** Returns true when keyboard focus is inside a text input within the panel. */
@@ -69,11 +75,12 @@ export type SidebarHoverPanelHandlers = {
   onBlurCapture: () => void
 }
 
-type ShrinkLatch = 'idle' | 'shrinking' | 'latched'
+type FloatLatch = 'idle' | 'shrinking' | 'latched'
 type Point = { x: number; y: number }
 
 export type SidebarHoverControl = {
   isFloating: boolean
+  float: () => void
   cancel: (suppressIfTriggerHovered?: boolean) => void
   dismiss: () => void
   latchShrink: () => void
@@ -106,14 +113,14 @@ export function useSidebarOverlayDismiss({
         return
       }
       if (hasOpenPopup(surfaceRef.current)) return
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (hasOpenDialog()) return
       onDismiss()
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (hasOpenPopup(surfaceRef.current)) return
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (hasOpenDialog()) return
       onDismiss()
     }
 
@@ -141,7 +148,7 @@ export function useSidebarHover({
   const pointerInPanelRef = useRef(false)
   const pointerDownRef = useRef(false)
   const suppressedRef = useRef(false)
-  const shrinkLatchRef = useRef<ShrinkLatch>('idle')
+  const latchRef = useRef<FloatLatch>('idle')
   const lastPointerRef = useRef<Point | null>(null)
 
   const active = enabled && !isOpen
@@ -164,7 +171,7 @@ export function useSidebarHover({
       clearTimers()
       pointerInPanelRef.current = false
       pointerDownRef.current = false
-      shrinkLatchRef.current = 'idle'
+      latchRef.current = 'idle'
       suppressedRef.current = suppressIfTriggerHovered && pointerOnTriggerRef.current
       setHovered(false)
     },
@@ -178,33 +185,59 @@ export function useSidebarHover({
     [],
   )
 
+  const latchIfDialogOpen = useCallback(() => {
+    if (!hasOpenDialog()) return false
+    clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = undefined
+    if (latchRef.current === 'idle') latchRef.current = 'latched'
+    return true
+  }, [])
+
+  const float = useCallback(() => {
+    if (!enabled || isOpen) return
+    clearTimers()
+    suppressedRef.current = false
+    if (!isPointerActive() && latchRef.current === 'idle') {
+      latchRef.current = 'latched'
+    }
+    setHovered(true)
+  }, [enabled, isOpen, clearTimers, isPointerActive])
+
   const latchShrink = useCallback(() => {
     if (!isFloating) return
     clearTimeout(closeTimerRef.current)
     closeTimerRef.current = undefined
-    shrinkLatchRef.current = 'shrinking'
+    latchRef.current = 'shrinking'
   }, [isFloating])
 
   const finishShrink = useCallback(() => {
-    if (shrinkLatchRef.current !== 'shrinking') return
+    if (latchRef.current !== 'shrinking') return
+    if (hasOpenDialog()) {
+      latchRef.current = 'latched'
+      return
+    }
     const point = lastPointerRef.current
     if (!point) {
-      shrinkLatchRef.current = isPointerActive() ? 'idle' : 'latched'
+      latchRef.current = isPointerActive() ? 'idle' : 'latched'
       return
     }
     const inSurface = isPointInElement(surfaceRef.current, point.x, point.y)
     const inTrigger = isPointInElement(triggerElementRef.current, point.x, point.y)
     pointerInPanelRef.current = inSurface
     pointerOnTriggerRef.current = inTrigger
-    shrinkLatchRef.current = inSurface || inTrigger ? 'idle' : 'latched'
+    latchRef.current = inSurface || inTrigger ? 'idle' : 'latched'
   }, [isPointerActive, surfaceRef])
 
   const scheduleOpen = useCallback(() => {
     if (!enabled || isOpen || suppressedRef.current || openTimerRef.current) return
-    if (hasOpenPopup(surfaceRef.current)) return
+    if (hasOpenPopup(surfaceRef.current) || hasOpenDialog()) return
     openTimerRef.current = setTimeout(() => {
       openTimerRef.current = undefined
-      if (pointerOnTriggerRef.current && !hasOpenPopup(surfaceRef.current)) {
+      if (
+        pointerOnTriggerRef.current
+        && !hasOpenPopup(surfaceRef.current)
+        && !hasOpenDialog()
+      ) {
         setHovered(true)
       }
     }, HOVER_OPEN_DELAY)
@@ -213,13 +246,15 @@ export function useSidebarHover({
   const scheduleClose = useCallback(() => {
     clearTimeout(openTimerRef.current)
     openTimerRef.current = undefined
-    if (closeTimerRef.current || shrinkLatchRef.current !== 'idle') return
+    if (latchIfDialogOpen()) return
+    if (closeTimerRef.current || latchRef.current !== 'idle') return
     closeTimerRef.current = setTimeout(() => {
       closeTimerRef.current = undefined
+      if (latchIfDialogOpen()) return
       if (
         isPointerActive()
         || pointerDownRef.current
-        || shrinkLatchRef.current !== 'idle'
+        || latchRef.current !== 'idle'
         || hasOpenPopup(surfaceRef.current)
         || isTextInputFocused(surfaceRef.current)
       ) {
@@ -227,14 +262,14 @@ export function useSidebarHover({
       }
       setHovered(false)
     }, HOVER_CLOSE_DELAY)
-  }, [isPointerActive, surfaceRef])
+  }, [isPointerActive, latchIfDialogOpen, surfaceRef])
 
   useEffect(() => {
     if (active) return
     clearTimers()
     pointerInPanelRef.current = false
     pointerDownRef.current = false
-    shrinkLatchRef.current = 'idle'
+    latchRef.current = 'idle'
     lastPointerRef.current = null
     suppressedRef.current = false
   }, [active, clearTimers])
@@ -247,6 +282,7 @@ export function useSidebarHover({
     const handlePointerUp = (event: PointerEvent) => {
       pointerDownRef.current = false
       lastPointerRef.current = { x: event.clientX, y: event.clientY }
+      if (latchIfDialogOpen()) return
       // Pointer-captured drags (e.g. resizing the floating panel) can fire pointerout
       // mid-drag; re-check the final pointer position before scheduling hover dismissal.
       if (isPointInElement(surfaceRef.current, event.clientX, event.clientY, 4)) {
@@ -269,15 +305,17 @@ export function useSidebarHover({
       if (isInsideElement(surfaceRef.current, event.target)) return
       if (isInsideElement(triggerElementRef.current, event.target)) return
       if (hasOpenPopup(surfaceRef.current)) return
+      if (latchIfDialogOpen()) return
       cancel()
     }
 
     const handlePointerMove = (event: PointerEvent) => {
       lastPointerRef.current = { x: event.clientX, y: event.clientY }
+      if (latchIfDialogOpen()) return
       if (
         isPointerActive()
         || closeTimerRef.current
-        || shrinkLatchRef.current !== 'idle'
+        || latchRef.current !== 'idle'
       ) {
         return
       }
@@ -293,11 +331,14 @@ export function useSidebarHover({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (hasOpenPopup(surfaceRef.current)) return
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (latchIfDialogOpen()) return
       cancel(true)
     }
 
-    const handleWindowBlur = () => cancel()
+    const handleWindowBlur = () => {
+      if (latchIfDialogOpen()) return
+      cancel()
+    }
 
     window.addEventListener('pointerup', handlePointerUp)
     window.addEventListener('pointercancel', handlePointerCancel)
@@ -314,7 +355,7 @@ export function useSidebarHover({
       document.removeEventListener('pointermove', handlePointerMove)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isFloating, isPointerActive, surfaceRef, cancel, scheduleClose])
+  }, [isFloating, isPointerActive, surfaceRef, cancel, latchIfDialogOpen, scheduleClose])
 
   const onTriggerEnter = useCallback(
     (event: React.PointerEvent) => {
@@ -323,7 +364,9 @@ export function useSidebarHover({
       triggerElementRef.current = event.currentTarget
       pointerOnTriggerRef.current = true
       suppressedRef.current = false
-      if (shrinkLatchRef.current === 'latched') shrinkLatchRef.current = 'idle'
+      if (latchRef.current === 'latched' && !hasOpenDialog()) {
+        latchRef.current = 'idle'
+      }
       if (!enabled || isOpen) return
       clearTimeout(closeTimerRef.current)
       closeTimerRef.current = undefined
@@ -345,8 +388,8 @@ export function useSidebarHover({
   )
 
   const onTriggerDown = useCallback((event: React.PointerEvent) => {
-    if (event.pointerType === 'touch') return
     triggerElementRef.current = event.currentTarget
+    if (event.pointerType === 'touch') return
     clearTimeout(openTimerRef.current)
     openTimerRef.current = undefined
   }, [])
@@ -357,7 +400,9 @@ export function useSidebarHover({
       if (!isInsideElement(surfaceRef.current, event.target)) return
       lastPointerRef.current = { x: event.clientX, y: event.clientY }
       pointerInPanelRef.current = true
-      if (shrinkLatchRef.current === 'latched') shrinkLatchRef.current = 'idle'
+      if (latchRef.current === 'latched' && !hasOpenDialog()) {
+        latchRef.current = 'idle'
+      }
       clearTimeout(closeTimerRef.current)
       closeTimerRef.current = undefined
     },
@@ -391,6 +436,7 @@ export function useSidebarHover({
 
   return {
     isFloating,
+    float,
     cancel,
     dismiss,
     latchShrink,

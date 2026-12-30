@@ -4,6 +4,7 @@ import { type Infer, v } from 'convex/values'
 import { approvalModeValidator, exactShellDetailsValidator, toolApprovalsValidator } from './approvals'
 import { queuedCommandValidator } from './commands'
 import { modelSelectionValidator, tokenUsageValidator } from './providers'
+import { sessionSegmentSliceValidator } from './segments'
 import { sessionArchiveValidator } from './sessionArchives'
 import { sessionModeValidator } from './sessionModes'
 import { toolManifestValidator } from './tools'
@@ -48,6 +49,14 @@ export const sessionBranchSourceValidator = v.object({
   messageId: v.id('messages'),
 })
 export type SessionBranchSource = Infer<typeof sessionBranchSourceValidator>
+
+/** Links an active side chat to its root parent session until promoted. */
+export const sessionSideChatValidator = v.object({
+  parentSessionId: v.id('sessions'),
+  /** Position of the last copied message; auto-titling starts after this point. */
+  branchPosition: v.optional(v.string()),
+})
+export type SessionSideChat = Infer<typeof sessionSideChatValidator>
 
 export const capabilityCacheFields = {
   effectiveTools: v.optional(toolManifestValidator),
@@ -96,6 +105,13 @@ export const branchSessionArgsValidator = v.object({
 })
 export type BranchSessionArgs = Infer<typeof branchSessionArgsValidator>
 
+export const createSideChatArgsValidator = v.object({
+  sessionId: v.id('sessions'),
+  upToMessageId: v.optional(v.id('messages')),
+  prompt: v.optional(v.string()),
+})
+export type CreateSideChatArgs = Infer<typeof createSideChatArgsValidator>
+
 export const beginSessionCopyArgsValidator = v.object({
   sessionId: v.id('sessions'),
   upToMessageId: v.optional(v.id('messages')),
@@ -125,6 +141,12 @@ export const sessionSchema = v.object({
   taskDirectory: v.optional(v.string()),
   parent: v.optional(sessionParentValidator),
   branchedFrom: v.optional(sessionBranchSourceValidator),
+  branchRootId: v.optional(v.id('sessions')),
+  sideChat: v.optional(sessionSideChatValidator),
+  /** Ordered chain of message segment slices visible to this session. */
+  segments: v.optional(v.array(sessionSegmentSliceValidator)),
+  /** Writable tail segment for new messages and streams. */
+  tailSegmentId: v.optional(v.id('messageSegments')),
   lastShellJobNumber: v.optional(v.number()),
   lastExecResultNumber: v.optional(v.number()),
   lastMessageAt: v.optional(v.number()),
@@ -160,6 +182,8 @@ export const sessionStateSchema = v.object({
       agentId: v.id('agents'),
       prefixDigest: v.string(),
       switchedAgents: v.boolean(),
+      /** Inherited routing key when branched from a warmed parent session. */
+      route: v.optional(v.string()),
     }),
   ),
   updatedAt: v.number(),

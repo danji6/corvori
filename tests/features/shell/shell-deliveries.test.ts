@@ -1,19 +1,11 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { MutationCtx } from '@cv/convex/_generated/server'
-import {
-  deleteVersions,
-  replaceSelectedContent,
-} from '@cv/convex/model/messageContents'
+import { deleteVersions, replaceSelectedContent } from '@cv/convex/model/messageContents'
 import { _report } from '@cv/convex/model/shell/jobs'
-import {
-  executionPosition,
-  positionFromRanges,
-  readPosition,
-  recordDelivery,
-  removeDeliveriesForParts,
-} from '@cv/convex/model/shell/outputDeliveries'
+import { executionPosition, positionFromRanges, readPosition, recordDelivery, removeDeliveriesForParts } from '@cv/convex/model/shell/outputDeliveries'
 import { _patchMessage } from '@cv/convex/model/stream/lifecycleProgress'
 import { makeOutputPreview } from '@cv/convex/model/stream/toolOutput'
+import { messagePosition } from '@cv/core/message-position'
 import type { ShellOutputRange, ShellToolOutput } from '@cv/core/types/tools'
 import { describe, expect, spyOn, test } from 'bun:test'
 import { fakeCtx } from '~/tests/helpers/stream-lifecycle'
@@ -31,17 +23,25 @@ const source = {
   partId: 'call_1',
 }
 
+const segmentId = 'seg_1' as Id<'messageSegments'>
+
 const session = {
   _id: 'session_1',
   ownerId: 'user_1',
+  tailSegmentId: segmentId,
+  segments: [{ segmentId }],
 }
+
+const pos = (id: string, time: number) =>
+  messagePosition({ _id: id, _creationTime: time })
 
 const message = {
   _id: 'message_1',
   _creationTime: 10,
+  position: pos('message_1', 10),
   selectedVersion: 1,
   status: 'done',
-  sessionId: 'session_1',
+  segmentId,
 }
 
 const stream = {
@@ -51,6 +51,7 @@ const stream = {
   leaseExpiresAt: Infinity,
   command: { kind: 'invoke' },
   contextBoundaryCreationTime: 5,
+  contextBoundaryPosition: pos('boundary_5', 5),
   state: {
     phase: 'streaming',
     processingMessageId: 'message_1',
@@ -102,7 +103,7 @@ describe('shell output delivery provenance', () => {
       docs: [
         { ...session },
         { ...message },
-        { ...message, _id: 'later', _creationTime: 20 },
+        { ...message, _id: 'later', _creationTime: 20, position: pos('later', 20) },
       ],
     })
     const ctx = fixture.ctx as MutationCtx
@@ -179,9 +180,12 @@ describe('shell output delivery provenance', () => {
       offset: 0,
       covered: [{ start: 4, end: 10 }],
     })
-    await replaceSelectedContent(ctx, { ...message } as never, [
-      { type: 'text', text: 'edited' },
-    ])
+    await replaceSelectedContent(
+      ctx,
+      reader.sessionId,
+      { ...message } as never,
+      [{ type: 'text', text: 'edited' }],
+    )
     expect((await readPosition(ctx, reader, 'job-1')).covered).toEqual([])
   })
 
@@ -191,8 +195,8 @@ describe('shell output delivery provenance', () => {
         { ...session },
         { ...message, status: 'processing' },
         { ...stream },
-        { ...message, _id: 'before', _creationTime: 1 },
-        { ...message, _id: 'report', _creationTime: 20 },
+        { ...message, _id: 'before', _creationTime: 1, position: pos('before', 1) },
+        { ...message, _id: 'report', _creationTime: 20, position: pos('report', 20) },
       ],
     })
     const ctx = fixture.ctx as MutationCtx
@@ -213,7 +217,10 @@ describe('shell output delivery provenance', () => {
       jobId: 'job-1',
     }
     expect((await executionPosition(ctx, args))?.offset).toBe(6)
-    await ctx.db.patch(args.streamId, { contextBoundaryCreationTime: 20 })
+    await ctx.db.patch(args.streamId, {
+      contextBoundaryCreationTime: 20,
+      contextBoundaryPosition: pos('report', 20),
+    })
     expect((await executionPosition(ctx, args))?.offset).toBe(10)
     await ctx.db.patch(source.messageId, { selectedVersion: 2 })
     expect((await executionPosition(ctx, args))?.offset).toBe(4)

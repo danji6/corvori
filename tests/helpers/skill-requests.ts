@@ -25,6 +25,7 @@ import { observe } from '@cv/convex/model/toolkits/observation'
 import { skillAccess, skillContext } from '@cv/convex/model/toolkits/skills'
 import type { memoryToolChangeArgs } from '@cv/convex/validators/memoryTools'
 import type { PrepareContextNoteArgs, StreamExecutionArgs } from '@cv/convex/validators/streams'
+import { messagePosition } from '@cv/core/message-position'
 import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
 import { skillMetadata } from '@cv/sidecar/agent-files/catalog'
 import { projectSkillReadSchema, readProjectSkill } from '@cv/sidecar/agent-files/read-project-skill'
@@ -56,12 +57,15 @@ export function skillRequests(root: string) {
     shareUserDisplayNames: false,
     shareAgentDisplayNames: false,
   }
+  const segmentId = 'seg_1'
   const session = {
     _id: 'session',
     ownerId: 'owner',
     activeAgentId: 'agent',
     folderId: 'folder',
     model: { id: 'fixture-model' },
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
   }
   const folder = {
     _id: 'folder',
@@ -72,6 +76,13 @@ export function skillRequests(root: string) {
   }
   rows('agents').push(agent)
   rows('sessions').push(session)
+  rows('messageSegments').push({ _id: segmentId, originSessionId: session._id })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId: session._id,
+    segmentId,
+    order: 0,
+  })
   rows('modelProviders').push({
     _id: 'provider',
     ownerId: agent.ownerId,
@@ -264,7 +275,7 @@ export function skillRequests(root: string) {
     let boundaryId: string | undefined
     if (text !== null) {
       const messageId = await db.insert('messages', {
-        sessionId: session._id,
+        segmentId,
         status: 'done',
         contextEligible: true,
         selectedVersion: 1,
@@ -272,7 +283,15 @@ export function skillRequests(root: string) {
         senderName: 'User',
         role: 'user',
       })
+      const created = (await db.get(messageId))!
+      await db.patch(messageId, {
+        position: messagePosition({
+          _id: messageId,
+          _creationTime: Number(created._creationTime ?? 0),
+        }),
+      })
       await db.insert('messageContents', {
+        segmentId,
         messageId,
         version: 1,
         segmentIndex: 0,
@@ -301,7 +320,7 @@ export function skillRequests(root: string) {
     if (!streamId) throw new Error('Expected a reserved stream')
     execution.streamId = streamId
     const outputId = await db.insert('messages', {
-      sessionId: session._id,
+      segmentId,
       status: 'processing',
       contextEligible: false,
       selectedVersion: 1,
@@ -309,7 +328,15 @@ export function skillRequests(root: string) {
       sender: { type: 'agent', id: agent._id },
       role: 'assistant',
     })
+    const createdOutput = (await db.get(outputId))!
+    await db.patch(outputId, {
+      position: messagePosition({
+        _id: outputId,
+        _creationTime: Number(createdOutput._creationTime ?? 0),
+      }),
+    })
     const contentId = await db.insert('messageContents', {
+      segmentId,
       messageId: outputId,
       version: 1,
       segmentIndex: 0,
@@ -413,20 +440,30 @@ export function skillRequests(root: string) {
     nextTurn,
     async compact() {
       await removeForSession(fixture.ctx, 'session' as never)
-      const last = Math.max(
-        ...rows('messages').map((row) => Number(row._creationTime)),
-      )
+      const latest = [...rows('messages')]
+        .sort((a, b) => String(a.position ?? '').localeCompare(String(b.position ?? '')))
+        .at(-1)
+      const last = latest ? Number(latest._creationTime) : 0
       const messageId = await db.insert('messages', {
-        sessionId: 'session',
+        segmentId,
         type: 'summary',
         role: 'assistant',
         status: 'done',
         contextEligible: true,
         selectedVersion: 1,
         summaryBoundaryCreationTime: last,
+        summaryBoundaryPosition: latest?.position as string | undefined,
         sender: { type: 'agent', id: agent._id },
       })
+      const created = (await db.get(messageId))!
+      await db.patch(messageId, {
+        position: messagePosition({
+          _id: messageId,
+          _creationTime: Number(created._creationTime ?? 0),
+        }),
+      })
       await db.insert('messageContents', {
+        segmentId,
         messageId,
         version: 1,
         segmentIndex: 0,

@@ -1,28 +1,18 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  drainCommandQueue,
-  resetContext,
-  resumeAgentMessage,
-} from '@cv/convex/model/chat/commands'
+import { drainCommandQueue, resetContext, resumeAgentMessage } from '@cv/convex/model/chat/commands'
 import { deleteMessage } from '@cv/convex/model/chat/mutations'
 import { retryMessage } from '@cv/convex/model/chat/retry'
-import {
-  executeCompact,
-  invokeAgent,
-  sendMessage,
-} from '@cv/convex/model/chat/send'
+import { executeCompact, invokeAgent, sendMessage } from '@cv/convex/model/chat/send'
 import { insertMessage } from '@cv/convex/model/messageContents'
 import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
 import { consumeInterjections } from '@cv/convex/model/stream/lifecycleProgress'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
-import {
-  _getProviderHistory,
-  _hasActiveMedia,
-} from '@cv/convex/model/stream/reads'
+import { _getProviderHistory, _hasActiveMedia } from '@cv/convex/model/stream/reads'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 const sessionId = 'session' as Id<'sessions'>
+const segmentId = 'seg_1' as Id<'messageSegments'>
 const userId = 'owner' as Id<'users'>
 const agentId = 'agent' as Id<'agents'>
 
@@ -31,14 +21,22 @@ function fixture() {
   const { db, ctx, rows } = state
   let clock = 1
   const insert = db.insert
-  db.insert = (table, fields) =>
-    insert(table, { _creationTime: clock++, ...fields })
+  db.insert = (table, fields) => insert(table, { _creationTime: clock++, ...fields })
 
   rows('sessions').push({
     _id: sessionId,
     ownerId: userId,
     activeAgentId: agentId,
     title: 'Existing session',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('agents').push({ _id: agentId, ownerId: userId, name: 'Agent' })
   rows('sessionAgents').push({ _id: 'link', sessionId, agentId })
@@ -50,10 +48,9 @@ function fixture() {
         ctx,
         {
           sessionId,
-          sender:
-            role === 'assistant'
-              ? { type: 'agent', id: agentId }
-              : { type: 'user', id: userId },
+          sender: role === 'assistant'
+            ? { type: 'agent', id: agentId }
+            : { type: 'user', id: userId },
           role,
           status: 'done',
         },
@@ -142,7 +139,7 @@ test('deleting a queued /new during compaction cancels it', async () => {
   expect(await resetContext(ctx, { sessionId })).toEqual({ queued: true })
   const chip = rows('messages').find((row) => row.type === 'command')!
 
-  await deleteMessage(ctx, { messageId: chip._id as Id<'messages'> })
+  await deleteMessage(ctx, { sessionId, messageId: chip._id as Id<'messages'> })
   await _complete(ctx, execution)
   await drainCommandQueue(ctx, { sessionId })
 
@@ -182,7 +179,7 @@ test('a reset hides older summaries and media, and deletion restores the precedi
 
   expect(await historyIds()).toEqual([later])
   expect(await _hasActiveMedia(ctx, execution)).toBe(false)
-  await deleteMessage(ctx, { messageId: marker })
+  await deleteMessage(ctx, { sessionId, messageId: marker })
 
   expect(await historyIds()).toEqual([summary, withMedia, later])
   expect(await _hasActiveMedia(ctx, execution)).toBe(true)
@@ -218,6 +215,7 @@ test.each(['retry', 'resume'] as const)(
     const { ctx, message, claim } = fixture()
     const earlier = await message('Earlier question')
     const reply = await message('Earlier reply', 'assistant')
+    const earlierDoc = (await ctx.db.get(earlier))!
     await insertMessage(
       ctx,
       {
@@ -226,7 +224,8 @@ test.each(['retry', 'resume'] as const)(
         sender: { type: 'agent', id: agentId },
         type: 'summary',
         status: 'done',
-        summaryBoundaryCreationTime: (await ctx.db.get(earlier))!._creationTime,
+        summaryBoundaryCreationTime: earlierDoc._creationTime,
+        summaryBoundaryPosition: earlierDoc.position,
       },
       [{ type: 'text', text: 'A summary created after the older reply' }],
     )
@@ -234,7 +233,7 @@ test.each(['retry', 'resume'] as const)(
     await message('Later question')
 
     if (operation === 'retry') {
-      await retryMessage(ctx, { messageId: reply })
+      await retryMessage(ctx, { sessionId, messageId: reply })
     } else {
       await resumeAgentMessage(ctx, { sessionId })
     }

@@ -1,10 +1,18 @@
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
 import type { StreamCommand } from '../../validators/streams'
+import { applyPositionRange, findLatestByType } from '../session/segmentReader'
+import { clipSlices, getSessionSegments } from '../session/segments'
+
+/** Sorts strictly before every valid `messagePosition`. */
+export const MIN_POSITION = ''
+
+/** Sorts strictly after every valid `messagePosition`. */
+export const MAX_POSITION = '\uffff'
 
 type HistoryStream = Pick<
   Doc<'streams'>,
-  'sessionId' | 'contextBoundaryCreationTime' | 'command'
+  'sessionId' | 'contextBoundaryPosition' | 'command'
 >
 
 /** Retry and resume write to a historical message with a fixed history ceiling. */
@@ -34,67 +42,85 @@ export function latestClaimAnchor(ctx: QueryCtx, stream: Doc<'streams'>) {
   return latestHistoryAnchor(ctx, stream.sessionId, undefined, !resumed)
 }
 
-export function historyUpperBound(stream: HistoryStream) {
+export function historyUpperBound(stream: HistoryStream): string {
   return (
-    stream.contextBoundaryCreationTime
-      ?? (isHistoricalTurn(stream.command) ? 0 : Number.MAX_SAFE_INTEGER)
+    stream.contextBoundaryPosition
+      ?? (isHistoricalTurn(stream.command) ? MIN_POSITION : MAX_POSITION)
   )
 }
 
 /** Returns the last reset visible at this turn's history upper bound. */
-export function latestContextReset(
+export async function latestContextReset(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
-  upper: number,
+  upper: string,
 ) {
-  return ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_type_status', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('type', 'contextReset')
-        .eq('status', 'done')
-        .lte('_creationTime', upper))
-    .order('desc')
-    .first()
+  const slices = await getSessionSegments(ctx, sessionId)
+  return findLatestByType(ctx, slices, {
+    type: 'contextReset',
+    status: 'done',
+    bounds: { upper, upperInclusive: true },
+  })
 }
 
 /** Finds the newest content or reset that can serve as a turn's upper bound. */
 export async function latestHistoryAnchor(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
-  before?: number,
+  before?: string,
   includeSummary = true,
 ) {
-  const content = ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) => {
-      const done = q
-        .eq('sessionId', sessionId)
-        .eq('status', 'done')
-        .eq('contextEligible', true)
-      return before === undefined ? done : done.lt('_creationTime', before)
-    })
-  const candidates = includeSummary
-    ? content
-    : content.filter((q) => q.neq(q.field('type'), 'summary'))
-  const resets = ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_type_status', (q) => {
-      const done = q
-        .eq('sessionId', sessionId)
-        .eq('type', 'contextReset')
-        .eq('status', 'done')
-      return before === undefined ? done : done.lt('_creationTime', before)
-    })
+  const slices = await getSessionSegments(ctx, sessionId)
+  const bounds = before === undefined
+    ? {}
+    : { upper: before, upperInclusive: false }
+
   const [message, reset] = await Promise.all([
-    candidates.order('desc').first(),
-    resets.order('desc').first(),
+    latestEligibleContent(ctx, slices, bounds, includeSummary),
+    findLatestByType(ctx, slices, {
+      type: 'contextReset',
+      status: 'done',
+      bounds,
+    }),
   ])
 
-  return reset && (!message || reset._creationTime > message._creationTime)
+  return reset && (!message || reset.position > message.position)
     ? reset
     : message
+}
+
+async function latestEligibleContent(
+  ctx: QueryCtx,
+  slices: Awaited<ReturnType<typeof getSessionSegments>>,
+  bounds: { upper?: string; upperInclusive?: boolean },
+  includeSummary: boolean,
+): Promise<Doc<'messages'> | null> {
+  const clipped = [...clipSlices(slices, bounds)].reverse()
+  for (const slice of clipped) {
+    const query = ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_status_contextEligible_position',
+        (q) =>
+          applyPositionRange(
+            q
+              .eq('segmentId', slice.segmentId)
+              .eq('status', 'done')
+              .eq('contextEligible', true),
+            slice,
+          ))
+      .order('desc')
+
+    if (includeSummary) {
+      const hit = await query.first()
+      if (hit) return hit
+      continue
+    }
+
+    for await (const row of query) {
+      if (row.type !== 'summary') return row
+    }
+  }
+  return null
 }
 
 /** Resolves the exclusive history floor and the summary carried across it. */
@@ -107,40 +133,37 @@ export async function resolveHistoryBoundary(
   return readHistoryBoundary(ctx, sessionId, historyUpperBound(stream), historical)
 }
 
-/** Resolves the history floor at a creation-time ceiling. */
+/** Resolves the history floor at a position ceiling. */
 export async function readHistoryBoundary(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
-  upper: number,
+  upper: string,
   historical: boolean,
 ) {
-  const reset = await latestContextReset(ctx, sessionId, upper)
-  const resetAt = reset?._creationTime ?? 0
-  const summary = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_type_status', (q) => {
-      const range = q
-        .eq('sessionId', sessionId)
-        .eq('type', 'summary')
-        .eq('status', 'done')
-        .gt('_creationTime', resetAt)
-      return historical ? range.lte('_creationTime', upper) : range
-    })
-    .filter((q) => {
-      const logical = q.field('summaryBoundaryCreationTime')
-      const created = q.field('_creationTime')
-      // A summary can be created after a queued message it did not summarize.
-      return q.and(
-        q.eq(q.field('contextEligible'), true),
-        q.or(
-          q.and(q.gte(logical, resetAt), q.lte(logical, upper)),
-          q.and(q.eq(logical, undefined), q.lte(created, upper)),
-        ),
-      )
-    })
-    .order('desc')
-    .first()
+  const slices = await getSessionSegments(ctx, sessionId)
+  const reset = await findLatestByType(ctx, slices, {
+    type: 'contextReset',
+    status: 'done',
+    bounds: { upper, upperInclusive: true },
+  })
+  const resetAt = reset?.position ?? MIN_POSITION
 
-  const floor = summary?.summaryBoundaryCreationTime ?? summary?._creationTime
+  const summary = await findLatestByType(ctx, slices, {
+    type: 'summary',
+    status: 'done',
+    bounds: {
+      lower: resetAt,
+      lowerInclusive: false,
+      ...(historical && { upper, upperInclusive: true }),
+    },
+    predicate: (row) => {
+      if (!row.contextEligible) return false
+      // A summary can be created after a queued message it did not summarize.
+      const logical = row.summaryBoundaryPosition ?? row.position
+      return logical >= resetAt && logical <= upper
+    },
+  })
+
+  const floor = summary?.summaryBoundaryPosition ?? summary?.position
   return { upper, floor: floor ?? resetAt, resetAt, summary }
 }

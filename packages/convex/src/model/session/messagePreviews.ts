@@ -4,6 +4,8 @@ import { isShellToolPart } from '../../lib/userShell'
 import { withParts } from '../messageContents'
 import { messagePreview } from '../messages'
 import { updateSearchTitle } from './searchIndex'
+import { findFirstMessage } from './segmentReader'
+import { getSessionSegments } from './segments'
 
 /** Extracts the display preview string from a single settled visible message. */
 export function previewForMessage(
@@ -33,9 +35,9 @@ export async function refreshMessagePreviews(
   const session = await ctx.db.get(sessionId)
   if (!session?.lastMessagePreview && !session?.firstMessagePreview) return
 
-  const lastMessagePreview = await findPreview(ctx, sessionId, 'desc')
+  const lastMessagePreview = await findPreview(ctx, session, 'desc')
   const firstMessagePreview = session.firstMessagePreview
-    ? await findPreview(ctx, sessionId, 'asc')
+    ? await findPreview(ctx, session, 'asc')
     : undefined
 
   const firstChanged = firstMessagePreview !== session.firstMessagePreview
@@ -51,22 +53,30 @@ export async function refreshMessagePreviews(
 
 async function findPreview(
   ctx: QueryCtx,
-  sessionId: Id<'sessions'>,
+  session: Doc<'sessions'>,
   order: 'asc' | 'desc',
 ) {
-  const messages = ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_position', (q) => q.eq('sessionId', sessionId))
-    .order(order)
+  const slices = await getSessionSegments(ctx, session._id)
+  const branchFloor = session.sideChat?.branchPosition
+  let found: string | undefined
 
-  for await (const message of messages) {
-    if (message.hidden || message.type === 'summary') continue
-    if (message.role === 'assistant' && message.status === 'processing') {
-      continue
-    }
+  await findFirstMessage(ctx, slices, {
+    order,
+    bounds: branchFloor !== undefined
+      ? { lower: branchFloor, lowerInclusive: false }
+      : undefined,
+    predicate: async (message) => {
+      if (message.hidden || message.type === 'summary') return false
+      if (message.role === 'assistant' && message.status === 'processing') {
+        return false
+      }
+      const { parts } = await withParts(ctx, message)
+      const preview = previewForMessage(message, parts)
+      if (!preview) return false
+      found = preview
+      return true
+    },
+  })
 
-    const { parts } = await withParts(ctx, message)
-    const preview = previewForMessage(message, parts)
-    if (preview) return preview
-  }
+  return found
 }

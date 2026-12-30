@@ -51,6 +51,8 @@ import { ToolApprovalPicker } from './workspace/tool-approval-picker'
 const DOCK_HIDE_DISTANCE = 160
 
 type ChatSessionViewProps = {
+  surface?: 'main' | 'side'
+  afterPosition?: string
   dockWidth: string
   topPadding: number
   status: ReturnType<typeof useChatStatus>
@@ -76,6 +78,8 @@ type ChatSessionViewProps = {
 }
 
 export function ChatSessionView({
+  surface = 'main',
+  afterPosition,
   dockWidth,
   topPadding,
   status,
@@ -152,11 +156,14 @@ export function ChatSessionView({
   const { open: openSearch } = useChatSearch()
   const { isOpen: searchOpen, close: closeSearch } = useChatSearchHost()
 
+  const isSide = surface === 'side'
+  const scrollMode = isSide ? 'element' : 'window'
+
   // Layout
   const [alertHeight, setAlertHeight] = useState(0)
   const [widgetsRef, widgetsHeight] = useElementHeight<HTMLDivElement>()
   const keyboardViewport = useKeyboardViewport()
-  const keyboardInset = keyboardViewport.bottomInset
+  const keyboardInset = isSide ? 0 : keyboardViewport.bottomInset
   const chatWidth = useChatWidth()
   const avatarSize = useAvatarSize()
   const showBackgrounds = useSettings()?.messageBackgrounds
@@ -410,6 +417,7 @@ export function ChatSessionView({
 
   return (
     <ChatShortcutsProvider
+      surface={surface}
       messageListRef={messageListRef}
       onPinToBottom={pinToBottom}
       onAbort={handleAbort}
@@ -422,6 +430,7 @@ export function ChatSessionView({
         >
           <ChatLayout
             scrollbar
+            scrollMode={scrollMode}
             onScrollbarNavigate={clearComposerReveal}
             bottomInset={keyboardInset}
             mainContent={(bottomPadding, dockHeight) => (
@@ -437,6 +446,9 @@ export function ChatSessionView({
                 >
                   <MessageList
                     ref={messageListRef}
+                    scrollMode={scrollMode}
+                    scrollbar
+                    onScrollbarNavigate={clearComposerReveal}
                     className='mx-auto w-full flex-1'
                     innerStyle={messageStyle}
                     showBackgrounds={showBackgrounds}
@@ -597,6 +609,9 @@ export function ChatSessionView({
                   fileDropDisabled={isEditing || showInteractionPicker}
                   shellAvailable={canApproveTools}
                   draftKey={sessionId}
+                  fullscreenId={isSide && sessionId
+                    ? `side-composer:${sessionId}`
+                    : undefined}
                   className={cn(
                     'w-full',
                     showInteractionPicker && 'hidden',
@@ -609,6 +624,7 @@ export function ChatSessionView({
           <HistorySearchDialog
             key={sessionId ?? 'none'}
             open={searchOpen}
+            afterPosition={afterPosition}
             onClose={closeSearch}
           />
         </MessageSeekProvider>

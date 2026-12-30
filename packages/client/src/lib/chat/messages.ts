@@ -60,7 +60,6 @@ function convertDoc(doc: WindowMessage): ConvertedEntry {
       type: doc.type,
       hidden: doc.hidden,
       extra: doc.extra,
-      replyTo: doc.replyTo,
       replyQuotes: doc.replyQuotes,
       selectedVersion: doc.selectedVersion,
       versionCount: doc.versionCount,

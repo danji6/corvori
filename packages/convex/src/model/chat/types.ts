@@ -2,7 +2,7 @@ import type { ReasoningUIPart } from 'ai'
 import type { Infer } from 'convex/values'
 
 import type { commandExtraValidator } from '../../validators/commands'
-import type { modeExtraValidator, presenceExtraValidator, reminderExtraValidator, skillsExtraValidator, workspaceExtraValidator } from '../../validators/messages'
+import type { modeExtraValidator, presenceExtraValidator, reminderExtraValidator, sideChatExtraValidator, skillsExtraValidator, workspaceExtraValidator } from '../../validators/messages'
 
 /**
  * Payloads carried by the `messages.extra` field, keyed by the message `type`
@@ -21,6 +21,8 @@ export type MessageExtra = {
   mode: Infer<typeof modeExtraValidator>
   /** A participant who joined or left the session. */
   presence: Infer<typeof presenceExtraValidator>
+  /** A side-chat lifecycle boundary (branched or promoted). */
+  sideChat: Infer<typeof sideChatExtraValidator>
   /** The announced invoked command, and how far it got. */
   command: Infer<typeof commandExtraValidator>
 }

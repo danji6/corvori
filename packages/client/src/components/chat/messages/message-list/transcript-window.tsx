@@ -26,6 +26,8 @@ type TranscriptWindowProps = {
   showBackgrounds: boolean
   /** Hints that initial mount will align to the tail, avoiding a top-row mount pass. */
   initialAlignBottom?: boolean
+  scrollMode?: 'window' | 'element'
+  scrollContainerRef?: RefObject<HTMLElement | null>
   transitions: ReadonlyMap<string, RowTransition>
   projection: ReadonlyMap<string, RowTransition>
   shift: boolean
@@ -35,13 +37,17 @@ type TranscriptWindowProps = {
   onResize: () => void
 }
 
-/** Renders window-virtualized rows with keyed measurements for detail edits. */
+type RestoredViewport = { storeOffset: number; start: number }
+
+/** Renders virtualized rows with keyed measurements for detail edits. */
 export function TranscriptWindow({
   ref,
   rows,
   editingRowIndex = -1,
   showBackgrounds,
   initialAlignBottom = false,
+  scrollMode = 'window',
+  scrollContainerRef,
   transitions,
   projection,
   shift,
@@ -55,9 +61,10 @@ export function TranscriptWindow({
     () => describeTranscriptRows(rows, projection),
     [rows, projection],
   )
-  const [transcript] = useState(() => createTranscriptVirtualizer(entries))
+  const [transcript] = useState(() => createTranscriptVirtualizer(entries, scrollMode))
   const { store, driver, layout } = transcript
   transcript.update(entries, shift, editingRowIndex)
+
   const [version, rerender] = useReducer(
     store.$getStateVersion,
     undefined,
@@ -65,9 +72,7 @@ export function TranscriptWindow({
   )
   const reportResize = useEffectEvent(onResize)
   const onRowsMeasured = useMessageList()?.onRowsMeasured
-  const [restoredViewport, setRestoredViewport] = useState<
-    { storeOffset: number; start: number }
-  >()
+  const [restoredViewport, setRestoredViewport] = useState<RestoredViewport>()
   const forwardNearbyMenu = useNearbyMessageMenu()
   const totalSize = store.$getTotalSize()
 
@@ -79,12 +84,15 @@ export function TranscriptWindow({
       }
       if (events & UPDATE_SIZE_EVENT) reportResize()
     })
-    driver.$observe(root.current!)
+    const container = scrollMode === 'element'
+      ? scrollContainerRef?.current ?? undefined
+      : undefined
+    driver.$observe(root.current!, container)
     return () => {
       unsubscribe()
       driver.$dispose()
     }
-  }, [driver, store])
+  }, [driver, store, scrollMode, scrollContainerRef])
 
   useLayoutEffect(() => {
     driver.$effect()
@@ -128,7 +136,10 @@ export function TranscriptWindow({
 
   const { retain, windowIndices } = useRetainedWindow(rows, visibleIndices)
   const restoreViewport = useEffectEvent((lifetime: AbortSignal) => {
-    const start = -root.current!.getBoundingClientRect().top
+    const viewportTop = scrollMode === 'element'
+      ? (scrollContainerRef?.current?.getBoundingClientRect().top ?? 0)
+      : 0
+    const start = viewportTop - root.current!.getBoundingClientRect().top
     const covered = transcript.coversViewport(visibleIndices, start)
     retain(covered ? lifetime : undefined)
     if (covered) return
@@ -155,9 +166,7 @@ export function TranscriptWindow({
   const nextMountedEditKey = editOutsideRange && !keepEditorMounted
     ? undefined
     : editingRowKey
-  if (nextMountedEditKey !== mountedEditKey) {
-    setMountedEditKey(nextMountedEditKey)
-  }
+  if (nextMountedEditKey !== mountedEditKey) setMountedEditKey(nextMountedEditKey)
 
   const revealEditor = useEffectEvent(() => {
     if (editOutsideRange) driver.$scroll(editingRowIndex, { align: 'nearest' })

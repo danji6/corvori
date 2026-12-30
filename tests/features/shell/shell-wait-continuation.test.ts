@@ -1,13 +1,6 @@
 import { finalizeMessageParts } from '@cv/convex/model/messages'
-import {
-  bindReference,
-  findReference,
-  removeShellReferences,
-} from '@cv/convex/model/shell/references'
-import {
-  finishShellWait,
-  pendingShellWaits,
-} from '@cv/convex/model/shell/waits'
+import { bindReference, findReference, removeShellReferences } from '@cv/convex/model/shell/references'
+import { finishShellWait, pendingShellWaits } from '@cv/convex/model/shell/waits'
 import { expect, test } from 'bun:test'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 
@@ -101,12 +94,25 @@ test('a stopped wait is saved as a cancelled read', () => {
 test('jobs share chat numbers across child agents and numbers are not recycled', async () => {
   const { ctx } = lifecycleDatabase({
     sessions: [
-      { _id: 'chat' },
-      { _id: 'child', parent: { sessionId: 'chat' } },
+      { _id: 'chat', tailSegmentId: 'seg_chat', segments: [{ segmentId: 'seg_chat' }] },
+      {
+        _id: 'child',
+        parent: { sessionId: 'chat' },
+        tailSegmentId: 'seg_child',
+        segments: [{ segmentId: 'seg_child' }],
+      },
+    ],
+    messageSegments: [
+      { _id: 'seg_chat', originSessionId: 'chat' },
+      { _id: 'seg_child', originSessionId: 'child' },
+    ],
+    sessionSegments: [
+      { _id: 'ss_chat', sessionId: 'chat', segmentId: 'seg_chat', order: 0 },
+      { _id: 'ss_child', sessionId: 'child', segmentId: 'seg_child', order: 0 },
     ],
     messages: [
-      { _id: 'first', sessionId: 'child', selectedVersion: 2 },
-      { _id: 'second', sessionId: 'chat', selectedVersion: 1 },
+      { _id: 'first', segmentId: 'seg_child', position: '1', selectedVersion: 2 },
+      { _id: 'second', segmentId: 'seg_chat', position: '2', selectedVersion: 1 },
     ],
   })
   const base = {

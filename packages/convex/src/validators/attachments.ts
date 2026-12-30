@@ -71,6 +71,7 @@ export const attachmentSchema = v.object({
   previewStorageId: v.optional(v.id('_storage')),
   uploaderId: v.id('users'),
   sessionId: v.id('sessions'),
+  segmentId: v.optional(v.id('messageSegments')),
   messageId: v.optional(v.id('messages')),
   pendingSendId: v.optional(v.id('attachmentSends')),
   /** Present when it's a generated image. */

@@ -2,21 +2,15 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MutationCtx } from '@cv/convex/_generated/server'
 import { notificationPreview } from '@cv/convex/model/notifications/records'
 import { insertUnreadNotification } from '@cv/convex/model/notifications/retention'
-import {
-  type GenericDatabaseWriter,
-  type GenericMutationCtx,
-  type MutationBuilder,
-  internalMutationGeneric,
-  makeFunctionReference,
-} from 'convex/server'
+import { canReadSegmentMessage } from '@cv/convex/model/session/segmentReader'
+import { type GenericDatabaseWriter, type GenericMutationCtx, internalMutationGeneric, makeFunctionReference, type MutationBuilder } from 'convex/server'
 import { type GenericId, v } from 'convex/values'
 
 import type { BatchModel } from './notificationBatchSchema'
 
 type BatchCtx = GenericMutationCtx<BatchModel>
 type BatchId = GenericId<'notificationBatches'>
-const batchMutation: MutationBuilder<BatchModel, 'internal'> =
-  internalMutationGeneric
+const batchMutation: MutationBuilder<BatchModel, 'internal'> = internalMutationGeneric
 
 type UserMessage = {
   sessionId: Id<'sessions'>
@@ -72,7 +66,11 @@ async function deliverBatch(ctx: BatchCtx, batchId: BatchId) {
     ctx.db.get(sessionId),
     ctx.db.get(sourceMessageId),
   ])
-  if (!session || message?.sessionId !== sessionId) return 0
+  if (
+    !session || !message || !(await canReadSegmentMessage(ctx as never, session, message))
+  ) {
+    return 0
+  }
 
   let delivered = 0
   for (const membershipId of memberships) {
@@ -102,11 +100,14 @@ export const _deliver = batchMutation({
 
 // The following mutations let the correctness probe control worker ordering.
 export const _stage = batchMutation({
-  args: { sourceMessageId: v.id('messages'), departed: v.id('users') },
-  handler: async ({ db }, { sourceMessageId, departed }) => {
+  args: {
+    sessionId: v.id('sessions'),
+    sourceMessageId: v.id('messages'),
+    departed: v.id('users'),
+  },
+  handler: async ({ db }, { sessionId, sourceMessageId, departed }) => {
     const message = await db.get(sourceMessageId)
     if (message?.sender.type !== 'user') throw new Error('Missing user message')
-    const { sessionId } = message
     const members = await db
       .query('userSessions')
       .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))

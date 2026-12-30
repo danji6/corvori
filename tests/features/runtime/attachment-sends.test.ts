@@ -35,10 +35,20 @@ function fixture() {
     },
   })
   Object.assign(ctx.scheduler, { cancel: async () => {} })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
   rows('sessions').push({
     _id: sessionId,
     ownerId: owner,
     activeAgentId: 'agent',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('agents').push({ _id: 'agent', ownerId: owner, name: 'Agent' })
   rows('sessionAgents').push({ _id: 'linked', sessionId, agentId: 'agent' })

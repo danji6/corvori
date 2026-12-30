@@ -83,6 +83,14 @@ export function chipPresentation(
         noun: 'note',
       }
     }
+    case 'sideChat': {
+      const promoted = messageExtra(record, 'sideChat')?.phase === 'promoted'
+      return {
+        icon: MessagesSquareIcon,
+        label: promoted ? 'Promoted to session' : 'Side chat',
+        noun: 'note',
+      }
+    }
     case 'command':
       return commandPresentation(messageExtra(record, 'command'))
     default:

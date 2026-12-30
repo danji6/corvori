@@ -48,15 +48,21 @@ export function fakeCtx({
         matches.set(key, value)
         return index
       },
+      gt: () => index,
+      gte: () => index,
+      lt: () => index,
+      lte: () => index,
     }
     const matchingDeliveries = () =>
       deliveryRows.filter((row) =>
-        [...matches].every(([key, value]) => row[key] === value),
+        [...matches].every(([key, value]) => row[key] === value)
       )
     const predicates: Array<(q: ReturnType<typeof filterFor>) => boolean> = []
     const chain = {
       withIndex: (_name: string, fn?: (query: typeof index) => unknown) => {
-        if (table === 'shellOutputDeliveries') fn?.(index)
+        if (table === 'shellOutputDeliveries' || table === 'sessionSegments') {
+          fn?.(index)
+        }
         return chain
       },
       order: () => chain,
@@ -65,12 +71,13 @@ export function fakeCtx({
         return chain
       },
       first: async () => {
-        if (table === 'mcpOperations' || table === 'attachmentSends')
+        if (table === 'mcpOperations' || table === 'attachmentSends') {
           return null
+        }
         if (table === 'messageContents') return rows[rows.length - 1] ?? null
         if (
-          firstMessage &&
-          !predicates.every((predicate) => predicate(filterFor(firstMessage)))
+          firstMessage
+          && !predicates.every((predicate) => predicate(filterFor(firstMessage)))
         ) {
           return null
         }
@@ -80,18 +87,38 @@ export function fakeCtx({
         table === 'shellOutputDeliveries'
           ? (matchingDeliveries()[0] ?? null)
           : table === 'settings'
-            ? settings
-            : table === 'sessionState'
-              ? ([...byId.values()].find(
-                  (row) => row.sessionId === 'session_1' && 'updatedAt' in row,
-                ) ?? null)
-              : null,
+          ? settings
+          : table === 'sessionState'
+          ? ([...byId.values()].find(
+            (row) => row.sessionId === 'session_1' && 'updatedAt' in row,
+          ) ?? null)
+          : null,
       collect: async () =>
         table === 'shellOutputDeliveries'
           ? matchingDeliveries()
+          : table === 'sessionSegments'
+          ? [...byId.values()].flatMap((doc) => {
+            if (
+              doc._id === matches.get('sessionId')
+              && Array.isArray(doc.segments)
+            ) {
+              return doc.segments.map((slice, order) => ({
+                _id: `ss_${doc._id}_${order}`,
+                sessionId: doc._id,
+                order,
+                ...(slice as Record<string, unknown>),
+              }))
+            }
+            return []
+          })
           : table === 'messageContents'
-            ? rows
-            : [],
+          ? rows
+          : table === 'messages'
+          ? (firstMessage
+              && predicates.every((predicate) => predicate(filterFor(firstMessage)))
+            ? [firstMessage]
+            : [])
+          : [],
     }
     return chain
   }

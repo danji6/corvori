@@ -451,7 +451,10 @@ async function createManifestTool(
     case ToolNames.SLEEP_TOOL_NAME:
       return createSleepTool()
     case ToolNames.SEND_MESSAGE_TOOL_NAME:
-      return createSendMessageTool()
+      return createSendMessageTool({
+        canMessageTasks: build.manifest.names.includes(ToolNames.TASK_TOOL_NAME),
+        canMessageMain: build.manifest.canMessageMain,
+      })
     case ToolNames.TASK_TOOL_NAME:
       return createTaskTool(build.manifest.taskRoster ?? '')
   }

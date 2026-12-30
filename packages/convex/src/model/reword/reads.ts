@@ -1,10 +1,12 @@
 import { orderContextNotes } from '@cv/core/context-notes'
 import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
+import { mergedStream, stream } from 'convex-helpers/server/stream'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { minRole } from '../../lib/roles'
+import schema from '../../schema'
 import type { RewordHistoryArgs, RewordReadArgs } from '../../validators/reword'
 import { effectiveAgentSelection } from '../agent/modelOverride'
 import { requireMessageMutation } from '../chat/messageMutationGuards'
@@ -19,10 +21,12 @@ import { resolveModelReasoning } from '../provider/known'
 import { _getProviderForModel } from '../provider/providers'
 import { getBySessionAgent as getSessionCache } from '../session/cache'
 import { requireEnabled } from '../session/memberships'
+import { applyPositionRange, findLatestByType } from '../session/segmentReader'
+import { clipSlices, getSessionSegments } from '../session/segments'
 import { getState } from '../session/state'
 import { getByOwnerId as getSettings } from '../settings'
 import { contextNoteMatchesVersion } from '../stream/contextNotes'
-import { readHistoryBoundary } from '../stream/historyBoundary'
+import { MAX_POSITION, readHistoryBoundary } from '../stream/historyBoundary'
 import { listDoneHistory } from '../stream/providerHistory'
 import type { ToolManifest } from '../tool/manifest'
 import { findUserBySubject } from '../users'
@@ -34,6 +38,7 @@ export async function readReword(ctx: QueryCtx, args: RewordReadArgs) {
   if (!user) error('Profile not initialized', 409)
   const { message, session } = await requireMessageMutation(
     { ...ctx, userId: user._id, role: user.role },
+    args.sessionId,
     args.messageId,
   )
   requireEnabled(session)
@@ -77,8 +82,8 @@ export async function readReword(ctx: QueryCtx, args: RewordReadArgs) {
   const needsLater = after !== 0
     && (!prefix || after !== 'full' || args.draftText !== undefined)
   const [earlier, later] = await Promise.all([
-    needsEarlier ? earlierContext(ctx, message) : undefined,
-    needsLater ? laterContext(ctx, message) : undefined,
+    needsEarlier ? earlierContext(ctx, session._id, message) : undefined,
+    needsLater ? laterContext(ctx, session._id, message) : undefined,
   ])
 
   return {
@@ -143,19 +148,26 @@ async function loadPrefixContext(
       })
       : [],
     authorizeManifestRefs(ctx, agent.ownerId, sessionCache.tools),
-    readHistoryBoundary(ctx, session._id, message._creationTime, true),
+    readHistoryBoundary(ctx, session._id, message.position, true),
     includeLaterInHistory
-      ? nextContextReset(ctx, session._id, message._creationTime)
+      ? nextContextReset(ctx, session._id, message.position)
       : null,
   ])
 
   const upper = includeLaterInHistory
-    ? (laterReset ? laterReset._creationTime - 1 : Date.now() + 1)
-    : hasDraft
-    ? message._creationTime - 1
-    : message._creationTime
+    ? (laterReset ? laterReset.position : MAX_POSITION)
+    : message.position
 
-  const rawRows = await listDoneHistory(ctx, session._id, boundary.floor, upper)
+  const rawRows = (await listDoneHistory(ctx, session._id, boundary.floor, upper))
+    .filter((row) => {
+      if (includeLaterInHistory && laterReset && row._id === laterReset._id) {
+        return false
+      }
+      if (hasDraft && !includeLaterInHistory && row._id === message._id) {
+        return false
+      }
+      return true
+    })
   const ordered = boundary.summary
     ? [
       boundary.summary,
@@ -239,8 +251,12 @@ async function resolveRewordAgent(
   return agent
 }
 
-async function earlierContext(ctx: QueryCtx, message: Doc<'messages'>) {
-  const { sessionId, _creationTime: upper } = message
+async function earlierContext(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+  message: Doc<'messages'>,
+) {
+  const upper = message.position
   const { floor, summary } = await readHistoryBoundary(ctx, sessionId, upper, true)
   return {
     bounds: { sessionId, upper, floor, order: 'desc' } satisfies HistoryBounds,
@@ -248,34 +264,35 @@ async function earlierContext(ctx: QueryCtx, message: Doc<'messages'>) {
   }
 }
 
-async function laterContext(ctx: QueryCtx, message: Doc<'messages'>) {
-  const { sessionId, _creationTime: floor } = message
+async function laterContext(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+  message: Doc<'messages'>,
+) {
+  const floor = message.position
   const reset = await nextContextReset(ctx, sessionId, floor)
   return {
     bounds: {
       sessionId,
       floor,
-      upper: reset?._creationTime ?? Date.now() + 1,
+      upper: reset?.position ?? MAX_POSITION,
       order: 'asc',
     } satisfies HistoryBounds,
   }
 }
 
-function nextContextReset(
+async function nextContextReset(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
-  floor: number,
+  floor: string,
 ) {
-  return ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_type_status', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('type', 'contextReset')
-        .eq('status', 'done')
-        .gt('_creationTime', floor))
-    .order('asc')
-    .first()
+  const slices = await getSessionSegments(ctx, sessionId)
+  return findLatestByType(ctx, slices, {
+    type: 'contextReset',
+    status: 'done',
+    order: 'asc',
+    bounds: { lower: floor, lowerInclusive: false },
+  })
 }
 
 async function requireSelection(
@@ -344,23 +361,45 @@ export async function readRewordHistory(
   ctx: QueryCtx,
   { sessionId, floor, upper, order, cursor }: RewordHistoryArgs,
 ) {
-  const result = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('status', 'done')
-        .eq('contextEligible', true)
-        .gt('_creationTime', floor)
-        .lt('_creationTime', upper))
-    .filter((q) =>
-      q.and(
-        q.neq(q.field('type'), 'summary'),
-        q.or(q.eq(q.field('role'), 'user'), q.eq(q.field('role'), 'assistant')),
+  const slices = await getSessionSegments(ctx, sessionId)
+  const clipped = clipSlices(slices, {
+    lower: floor,
+    lowerInclusive: false,
+    upper,
+    upperInclusive: false,
+  })
+  if (clipped.length === 0) {
+    return { page: [], isDone: true, cursor: '' }
+  }
+
+  const ordered = order === 'desc' ? [...clipped].reverse() : clipped
+  const streams = ordered.map((slice) =>
+    stream(ctx.db, schema)
+      .query('messages')
+      .withIndex('by_segmentId_status_contextEligible_position',
+        (q) =>
+          applyPositionRange(
+            q
+              .eq('segmentId', slice.segmentId)
+              .eq('status', 'done')
+              .eq('contextEligible', true),
+            slice,
+          ))
+      .order(order)
+      .filterWith(async (message) =>
+        message.type !== 'summary'
+        && (message.role === 'user' || message.role === 'assistant')
       )
-    )
-    .order(order)
-    .paginate({ cursor, numItems: 8, maximumRowsRead: 32 })
+  )
+
+  const combined = streams.length === 1
+    ? streams[0]
+    : mergedStream(streams, ['position'])
+  const result = await combined.paginate({
+    cursor,
+    numItems: 8,
+    maximumRowsRead: 32,
+  })
   return {
     page: await Promise.all(result.page.map((message) => historyText(ctx, message))),
     isDone: result.isDone,

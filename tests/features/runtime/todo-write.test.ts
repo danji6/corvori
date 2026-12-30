@@ -77,7 +77,12 @@ function todos(...statuses: TodoItem['status'][]): TodoItem[] {
   }))
 }
 
-const session = { _id: 'session_1', activeAgentId: 'agent_1' }
+const session = {
+  _id: 'session_1',
+  activeAgentId: 'agent_1',
+  tailSegmentId: 'seg_1',
+  segments: [{ segmentId: 'seg_1' }],
+}
 const agent = {
   _id: 'agent_1',
   name: 'Agent',
@@ -211,9 +216,8 @@ describe('_edit', () => {
   test('rejects ambiguous task matches', () => {
     const items = [...todos('pending'), ...todos('pending')]
 
-    expect(() =>
-      applyTodoEdits(items, [{ task: 'task 1', status: 'completed' }]),
-    ).toThrow('2 todos match')
+    expect(() => applyTodoEdits(items, [{ task: 'task 1', status: 'completed' }]))
+      .toThrow('2 todos match')
   })
 })
 
@@ -240,7 +244,7 @@ describe('injectDueReminders todo nudge', () => {
 
     const message = inserts.find((entry) => entry.table === 'messages')
     expect(message?.doc).toMatchObject({
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
       sender: { type: 'agent', id: 'agent_1' },
       role: 'system',
       status: 'done',

@@ -1,10 +1,10 @@
+import { CircleHelpIcon } from '@/components/ui/icons'
 import { useToolExpansion } from '@/hooks/chat/tool-expansion'
 import { useToolOutput } from '@/hooks/chat/tool-output'
 import { getToolStatus } from '@/lib/chat/parts'
 import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import { parseOutputValue, parseToolOutput } from '@/lib/chat/tool-output'
 import { attachmentReference } from '@cv/core/attachments'
-import { CircleHelpIcon } from '@/components/ui/icons'
 
 import { ToolBlock } from '../tool-block'
 import { FileToolLabel } from './file-tool-label'
@@ -28,10 +28,11 @@ export function SendMessageBlock(props: ToolRendererProps) {
   const task = nonblankText(input?.task)
   const message = nonblankText(input?.message)
   const action = completed(props) ? 'Sent message' : 'Send message'
+  const targetLabel = !task || task.toLowerCase() === 'main' ? 'main chat' : task
 
   return (
-    <ToolShell {...props} label={task ? `${action} to ${task}` : action}>
-      {message && <div className="text-xs whitespace-pre-wrap">{message}</div>}
+    <ToolShell {...props} label={`${action} to ${targetLabel}`}>
+      {message && <div className='text-xs whitespace-pre-wrap'>{message}</div>}
     </ToolShell>
   )
 }

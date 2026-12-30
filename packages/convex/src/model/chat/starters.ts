@@ -5,6 +5,8 @@ import { insertMessage } from '../messageContents'
 import { collectStarterPrompts, mergePrompts } from '../prompt/prompts'
 import { reserveMessageEvaluation } from '../promptEvaluation/reserve'
 import { resolveSets as resolvePromptSets } from '../prompts'
+import { findFirstMessage } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 
 export async function maybeInsertStarters(
   ctx: AuthMutationCtx,
@@ -15,16 +17,11 @@ export async function maybeInsertStarters(
 ) {
   if (!session.activeAgentId) return
 
-  const existing = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', session._id))
-    .filter((q) =>
-      q.and(
-        q.neq(q.field('type'), 'contextReset'),
-        q.neq(q.field('type'), 'presence'),
-      ),
-    )
-    .first()
+  const slices = await getSessionSegments(ctx, session._id)
+  const existing = await findFirstMessage(ctx, slices, {
+    predicate: (message) =>
+      message.type !== 'contextReset' && message.type !== 'presence',
+  })
   if (existing) return
 
   const agent = await ctx.db.get(session.activeAgentId)

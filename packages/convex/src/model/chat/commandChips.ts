@@ -4,12 +4,11 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { CommandStatus } from '../../validators/commands'
 import { insertMessage } from '../messageContents'
+import { ensureWritableMessage, isMessageMutableInPlace } from '../session/segmentCow'
+import { canReadSegmentMessage } from '../session/segmentReader'
 import type { MessageExtra } from './types'
 
-type CommandInvocation = Pick<
-  MessageExtra['command'],
-  'name' | 'argument' | 'source'
->
+type CommandInvocation = Pick<MessageExtra['command'], 'name' | 'argument' | 'source'>
 
 /** Inserts the hidden message representing a command. */
 export async function insertCommandChip(
@@ -46,18 +45,28 @@ export async function insertCommandChip(
   return messageId
 }
 
-/** Updates a command chip. */
+/** Updates a command chip, CoW-cloning it first if its segment is frozen. */
 export async function markCommandChip(
   ctx: MutationCtx,
   messageId: Id<'messages'>,
   status: CommandStatus,
   detail?: string,
+  sessionId?: Id<'sessions'>,
 ) {
   const message = await ctx.db.get(messageId)
   const extra = message?.extra as MessageExtra['command'] | undefined
-  if (!extra) return
+  if (!message || !extra) return
 
-  await ctx.db.patch(messageId, {
+  let target = message
+  if (message.segmentId && !(await isMessageMutableInPlace(ctx, message))) {
+    const ownerSessionId = sessionId
+      ?? (await ctx.db.get(message.segmentId))?.originSessionId
+    const session = ownerSessionId ? await ctx.db.get(ownerSessionId) : null
+    if (!session || !(await canReadSegmentMessage(ctx, session, message))) return
+    target = (await ensureWritableMessage(ctx, session, message)).message
+  }
+
+  await ctx.db.patch(target._id, {
     extra: {
       name: extra.name,
       ...(extra.argument !== undefined ? { argument: extra.argument } : {}),

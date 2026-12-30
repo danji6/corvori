@@ -1,6 +1,7 @@
 import { MarkdownVariants } from '@/components/markdown/variants'
 import { Skeleton } from '@/components/ui/skeleton'
 import { type MessageNavigationProps, useMessageDestinations } from '@/hooks/chat/message-list/destinations'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useClampedText } from '@/hooks/clamped-text'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
@@ -68,7 +69,13 @@ const previewComponents: Components = {
 }
 
 function MessagePreview({ messageId }: { messageId: Id<'messages'> }) {
-  const preview = useQuery(api.chat.messageDestinationPreview, { messageId })
+  const sessionId = useActiveSessionId()
+  const preview = useQuery(
+    api.chat.messageDestinationPreview,
+    sessionId
+      ? { sessionId: sessionId as Id<'sessions'>, messageId }
+      : 'skip',
+  )
   const { text, overflow } = useClampedText<HTMLDivElement>(preview ?? '')
   if (preview === undefined) return <Skeleton className='h-4 w-48 max-w-full' />
   if (!preview) return null

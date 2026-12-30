@@ -311,6 +311,7 @@ export const streamSchema = v.object({
   command: streamCommandValidator,
   state: streamStateValidator,
   contextBoundaryMessageId: v.optional(v.id('messages')),
+  contextBoundaryPosition: v.optional(v.string()),
   contextBoundaryCreationTime: v.optional(v.number()),
   attempt: v.number(),
   leaseExpiresAt: v.number(),

@@ -18,13 +18,13 @@ export function folderWorkspace(
   const primary = folder.sources[0]
   return primary
     ? {
-        workspaceId: folder._id,
-        folderId: folder._id,
-        revision: folder.accessRevision ?? folder.revision,
-        path: primary.path,
-        label: folder.name,
-        sources: folder.sources,
-      }
+      workspaceId: folder._id,
+      folderId: folder._id,
+      revision: folder.accessRevision ?? folder.revision,
+      path: primary.path,
+      label: folder.name,
+      sources: folder.sources,
+    }
     : undefined
 }
 
@@ -78,9 +78,8 @@ export async function folderChildren(
 ) {
   return ctx.db
     .query('sessionFolders')
-    .withIndex('by_ownerId_parentId_position', (q) =>
-      q.eq('ownerId', ownerId).eq('parentId', parentId),
-    )
+    .withIndex('by_ownerId_parentId_position',
+      (q) => q.eq('ownerId', ownerId).eq('parentId', parentId))
     .collect()
 }
 
@@ -93,10 +92,10 @@ export async function branchSessions(
       ctx.db
         .query('sessions')
         .withIndex('by_folderId', (q) => q.eq('folderId', folder._id))
-        .collect(),
+        .collect()
     ),
   )
-  return pages.flat().filter((session) => !session.parent)
+  return pages.flat().filter((session) => !session.parent && !session.sideChat)
 }
 
 /** Walks only the selected ancestry on hot session reads. */

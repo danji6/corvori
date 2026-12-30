@@ -11,7 +11,6 @@ import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { isTextUIPart } from '@/lib/chat/ui-parts'
 import { cn, isTouchDevice } from '@/lib/utils'
-import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
@@ -86,7 +85,7 @@ export const MessageRowView = memo(function MessageRowView({
         ? (
           <MessageReplyReferences
             messageId={message.id}
-            quotes={replyQuotesFor(messageMeta)}
+            quotes={messageMeta?.replyQuotes ?? []}
           />
         )
         : row.kind === 'plan'

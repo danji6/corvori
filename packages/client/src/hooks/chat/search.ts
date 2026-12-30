@@ -13,7 +13,10 @@ export type MessageSearchResult = FunctionReturnType<
 >['page'][number]
 
 /** Debounced full-text search over a session's messages. */
-export function useMessageSearch(sessionId: Id<'sessions'> | null) {
+export function useMessageSearch(
+  sessionId: Id<'sessions'> | null,
+  afterPosition?: string,
+) {
   const [query, setQuery] = useState('')
   const [term, setTerm] = useState('')
 
@@ -29,7 +32,13 @@ export function useMessageSearch(sessionId: Id<'sessions'> | null) {
   const trimmed = term.trim()
   const { results, status, loadMore, isLoading } = usePaginatedQuery(
     api.chat.searchMessages,
-    sessionId && trimmed ? { sessionId, term: trimmed } : 'skip',
+    sessionId && trimmed
+      ? {
+        sessionId,
+        term: trimmed,
+        ...(afterPosition !== undefined && { afterPosition }),
+      }
+      : 'skip',
     { initialNumItems: INITIAL_NUM_ITEMS },
   )
 

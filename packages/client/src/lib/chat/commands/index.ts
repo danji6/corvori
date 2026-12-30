@@ -4,6 +4,7 @@
 
 export * from './assistant'
 export * from './auto-compact'
+export * from './btw'
 export * from './compact'
 export * from './eval'
 export * from './impersonate'

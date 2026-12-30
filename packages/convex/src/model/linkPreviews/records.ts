@@ -3,17 +3,9 @@ import { linkPreviewUrls } from '@cv/core/utils/markdown-links'
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
-import type {
-  LinkPreviewJob,
-  LinkPreviewRecord,
-  PublishLinkPreviewArgs,
-  TranscriptLinkPreview,
-} from '../../validators/linkPreviews'
-import {
-  isEvaluationPlaceholder,
-  isTextPart,
-  isUnevaluatedTextPart,
-} from '../messages'
+import type { LinkPreviewJob, LinkPreviewRecord, PublishLinkPreviewArgs, TranscriptLinkPreview } from '../../validators/linkPreviews'
+import { isEvaluationPlaceholder, isTextPart, isUnevaluatedTextPart } from '../messages'
+import { releaseStorageBlob } from '../storageBlobRefs'
 
 type Content = Pick<
   Doc<'messageContents'>,
@@ -75,8 +67,8 @@ export async function reconcileLinkPreviews(
     )
   }
   if (
-    previous.length !== next.length ||
-    next.some((entry, i) => entry !== previous[i])
+    previous.length !== next.length
+    || next.some((entry, i) => entry !== previous[i])
   ) {
     await ctx.db.patch(row._id, {
       linkPreviews: next.length ? next : undefined,
@@ -98,8 +90,8 @@ function mergeSavedPreviews(
       if (entry.state === 'pending') continue
       const existing = byUrl.get(entry.url)
       if (
-        !existing ||
-        (entry.state === 'ready' && existing.state !== 'ready')
+        !existing
+        || (entry.state === 'ready' && existing.state !== 'ready')
       ) {
         byUrl.set(entry.url, entry)
       }
@@ -114,11 +106,15 @@ export async function deleteLinkPreviewImages(
   row: Content,
   retained: LinkPreviewRecord[] = [],
 ) {
+  const ids = new Set<Id<'_storage'>>()
   for (const entry of row.linkPreviews ?? []) {
     if (entry.state !== 'ready' || !entry.imageStorageId) continue
     if (!hasImage(retained, entry.imageStorageId)) {
-      await ctx.storage.delete(entry.imageStorageId)
+      ids.add(entry.imageStorageId)
     }
+  }
+  for (const id of ids) {
+    await releaseStorageBlob(ctx, id)
   }
 }
 
@@ -136,9 +132,7 @@ export async function readLinkPreviewWork(ctx: QueryCtx, job: LinkPreviewJob) {
   const row = await ctx.db.get(job.contentId)
   if (!row?.linkPreviews) return []
 
-  const pending = row.linkPreviews.filter((entry) =>
-    isPending(entry, job.generation),
-  )
+  const pending = row.linkPreviews.filter((entry) => isPending(entry, job.generation))
   if (!pending.length) return []
 
   const urls = new Set(segmentUrls(row.parts))
@@ -161,7 +155,7 @@ export async function publishLinkPreview(
 
   if (!row || index === -1 || !segmentUrls(row.parts).includes(url)) {
     const id = preview?.imageStorageId
-    if (id && !hasImage(entries, id)) await ctx.storage.delete(id)
+    if (id && !hasImage(entries, id)) await releaseStorageBlob(ctx, id)
     return
   }
 

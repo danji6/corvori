@@ -1,4 +1,4 @@
-import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
+import { resolveScrollViewport, type ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import type { useMessageStore } from '@/hooks/chat'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { workForMessage } from '@/lib/chat/adjacent-work'
@@ -12,7 +12,7 @@ import { scrollAnchorElement } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import type { ScrollOperation } from '@/lib/scroll-coordinator'
 import { trackUntilSettled } from '@/lib/scroll-settle'
-import { WindowScrollTarget } from '@/lib/scroll-target'
+import type { ScrollViewport } from '@/lib/scroll-viewport'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
@@ -27,6 +27,8 @@ export type SeekTargetOptions = {
   kind?: 'restore' | 'navigate'
   /** Resolve URL targets by ID even if the caller has no local metadata. */
   anchorById?: boolean
+  /** CoW-stable message position for following `_id` swaps mid-seek or after reload. */
+  position?: string
   signal?: AbortSignal
   onCancelled?: () => void
   /** Offset (px) of the anchor row's top from the nav-padding line. */
@@ -106,10 +108,11 @@ function resolveAlignTarget(
 }
 
 function findAlignElement(
+  viewport: ScrollViewport,
   target: AlignTarget,
   toolCallId: string | undefined,
 ): HTMLElement | null {
-  const row = document.querySelector<HTMLElement>(target.selector)
+  const row = viewport.query<HTMLElement>(target.selector)
   if (!toolCallId || !row) return row
   return (
     row.querySelector<HTMLElement>(
@@ -118,31 +121,30 @@ function findAlignElement(
   )
 }
 
-const windowTarget = new WindowScrollTarget()
-
-/** Scrolls toward a tool without exceeding the document's scroll range. */
-function scrollTowardTool(delta: number) {
-  const top = windowTarget.getScrollTop()
-  const bottom = windowTarget.getScrollHeight() - windowTarget.getClientHeight()
+/** Scrolls toward a tool without exceeding the viewport's scroll range. */
+function scrollTowardTool(viewport: ScrollViewport, delta: number) {
+  const top = viewport.getScrollTop()
+  const bottom = viewport.getScrollHeight() - viewport.getClientHeight()
   const destination = Math.max(0, Math.min(top + delta, bottom))
   const distance = destination - top
   if (Math.abs(distance) > 1) {
-    windowTarget.scrollTo({ top: destination, behavior: 'instant' })
+    viewport.scrollToGuarded({ top: destination, behavior: 'instant' })
   }
   return distance
 }
 
 function approachToolRow(
+  viewport: ScrollViewport,
   virtualizer: WindowVirtualizerHandle | null,
   index: number,
   topPadding: number,
 ) {
-  const transcript = document.querySelector('[data-slot="transcript-window"]')
+  const transcript = viewport.query('[data-slot="transcript-window"]')
   if (!transcript || !virtualizer) return
-  const top = transcript.getBoundingClientRect().top
+  const top = (transcript.getBoundingClientRect().top - viewport.getViewportTop())
     + virtualizer.getItemOffset(index) - topPadding
   // The seek loop will align the exact tool once it mounts.
-  scrollTowardTool(top)
+  scrollTowardTool(viewport, top)
 }
 
 /** How long to wait for an anchored window to surface the target before giving up. */
@@ -154,6 +156,7 @@ export function useSeek(
   { anchorAround, rows, unavailableSeek, messageStore }: SeekOptions,
 ) {
   const { scroller, virtuaRef, rowsRef, topPadding } = deps
+  const viewport = resolveScrollViewport(deps)
   const { beginPositioning, coordinator } = scroller
   const operationRef = useRef<ScrollOperation | null>(null)
   const seekSettleRef = useRef<(() => void) | null>(null)
@@ -221,16 +224,19 @@ export function useSeek(
       options?.onCancelled?.()
     })
     clearNotFoundTimer()
+    const knownPosition = options?.position
+      ?? messageStore.getMessageMetadata(id)?.position
     pendingTargetRef.current = {
       ...options,
       id,
+      position: knownPosition,
       creationTime,
       segmentIndex: segmentIndex ?? options?.part?.segmentIndex,
       offset: options?.offset ?? 0,
       anchored: false,
     }
     setSeekTick((tick) => tick + 1)
-  }, [beginPositioning, clearNotFoundTimer, coordinator])
+  }, [beginPositioning, clearNotFoundTimer, coordinator, messageStore])
 
   const revealCollapsedNote = useCallback((id: string) => {
     const collapsed = messageStore
@@ -254,49 +260,50 @@ export function useSeek(
     seekSettleRef.current?.()
     const topPaddingPx = getNavPaddingPx(topPadding)
 
-    seekSettleRef.current = trackUntilSettled(
-      () => {
-        if (!operationRef.current?.isCurrent()) return 0
-        const resolved = resolveAlignTarget(
-          rowsRef.current,
-          target.id,
-          target.rowKey,
-          target.rowAddress,
-        )
-        if (!resolved) return null
+    seekSettleRef.current = trackUntilSettled(() => {
+      if (!operationRef.current?.isCurrent()) return 0
+      const resolved = resolveAlignTarget(
+        rowsRef.current,
+        target.id,
+        target.rowKey,
+        target.rowAddress,
+      )
+      if (!resolved) return null
 
-        const el = findAlignElement(resolved, target.toolCallId)
-        // Bring it closer if it's not mounted yet
-        if (!el) {
-          const virtualizer = virtuaRef.current
-          if (target.toolCallId) {
-            approachToolRow(virtualizer, resolved.index, topPaddingPx)
-          } else {
-            virtualizer?.scrollToIndex(resolved.index, {
-              align: 'start',
-              offset: -topPaddingPx,
-            })
-          }
-          return null
+      const el = findAlignElement(viewport, resolved, target.toolCallId)
+      // Bring it closer if it's not mounted yet
+      if (!el) {
+        const virtualizer = virtuaRef.current
+        if (target.toolCallId) {
+          approachToolRow(viewport, virtualizer, resolved.index, topPaddingPx)
+        } else {
+          virtualizer?.scrollToIndex(resolved.index, {
+            align: 'start',
+            offset: -topPaddingPx,
+          })
         }
+        return null
+      }
 
-        const node = target.contentOffset ? scrollAnchorElement(el) : el
-        const delta = node.getBoundingClientRect().top - topPaddingPx
-          - target.offset
-        if (target.toolCallId) return scrollTowardTool(delta)
-        if (Math.abs(delta) > 1) window.scrollBy({ top: delta })
-        return delta
+      const node = target.contentOffset ? scrollAnchorElement(el) : el
+
+      const delta = (
+        node.getBoundingClientRect().top - viewport.getViewportTop()
+      ) - topPaddingPx - target.offset
+
+      if (target.toolCallId) return scrollTowardTool(viewport, delta)
+      if (Math.abs(delta) > 1) viewport.scrollBy({ top: delta })
+
+      return delta
+    }, {
+      pending: () => !!target.toolCallId && coordinator.layoutPending,
+      onDone: () => {
+        if (!operationRef.current?.isCurrent()) return
+        operationRef.current.finish()
+        target.onSettled?.()
       },
-      {
-        pending: () => !!target.toolCallId && coordinator.layoutPending,
-        onDone: () => {
-          if (!operationRef.current?.isCurrent()) return
-          operationRef.current.finish()
-          target.onSettled?.()
-        },
-      },
-    )
-  }, [topPadding, rowsRef, virtuaRef, coordinator])
+    })
+  }, [topPadding, rowsRef, virtuaRef, coordinator, viewport])
 
   useEffect(
     () => () => {
@@ -330,6 +337,15 @@ export function useSeek(
   useEffect(() => {
     const target = pendingTargetRef.current
     if (!target || !operationRef.current?.isCurrent()) return
+
+    // Follow CoW `_id` swaps seamlessly when we know the target's immutable position.
+    if (
+      target.position
+      && !messageStore.getMessage(target.id)
+    ) {
+      const relocatedId = messageStore.findMessageIdByPosition(target.position)
+      if (relocatedId) target.id = relocatedId
+    }
 
     const loaded = messageStore.getRows().some((row) => {
       if (rowHasReasoning(row, target.id, target.segmentIndex)) return true
@@ -410,8 +426,10 @@ export function useSeek(
     }
 
     const failed = target.anchored
-      && unavailableSeek?._id === target.id
-      && unavailableSeek.segmentIndex === target.segmentIndex
+      && (unavailableSeek?._id === target.id
+        || (target.position !== undefined
+          && unavailableSeek?.position === target.position))
+      && unavailableSeek?.segmentIndex === target.segmentIndex
     if (failed) {
       abandonTarget(unavailableSeek.missing)
       return
@@ -419,7 +437,8 @@ export function useSeek(
 
     if (
       !target.anchored
-      && (target.anchorById || target.creationTime !== undefined)
+      && (target.anchorById || target.creationTime !== undefined
+        || target.position !== undefined)
     ) {
       target.anchored = true
       // URL targets wait for the anchor response to distinguish missing data
@@ -432,6 +451,7 @@ export function useSeek(
       }
       anchorAround({
         _id: target.id,
+        ...(target.position !== undefined && { position: target.position }),
         segmentIndex: target.segmentIndex,
       })
       return

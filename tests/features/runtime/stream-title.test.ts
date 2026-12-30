@@ -29,8 +29,21 @@ type Setup = NonNullable<Awaited<ReturnType<typeof EngineSetup.prepare>>>
 
 function streamFixture() {
   const { db, rows, ctx } = skillsDatabase()
-  const session = { _id: sessionId, ownerId: 'owner' }
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  const session = {
+    _id: sessionId,
+    ownerId: 'owner',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  }
   rows('sessions').push(session)
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   const stream = {
     _id: execution.streamId,
     generation: execution.generation,
@@ -49,7 +62,8 @@ function streamFixture() {
   rows('messages').push({
     _id: 'reply',
     _creationTime: 1,
-    sessionId,
+    segmentId,
+    position: '000000000000001!reply!2',
     sender: { type: 'agent', id: 'agent' },
     role: 'assistant',
     status: 'processing',
@@ -57,6 +71,7 @@ function streamFixture() {
   })
   rows('messageContents').push({
     _id: 'reply-content',
+    segmentId,
     messageId: 'reply',
     version: 1,
     segmentIndex: 0,

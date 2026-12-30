@@ -1,28 +1,12 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { loadLinkPreview } from '@cv/convex/model/linkPreviews/preview'
-import {
-  isPublicAddress,
-  publicHttpUrl,
-} from '@cv/convex/model/linkPreviews/publicHttp'
-import {
-  publishLinkPreview,
-  readLinkPreviewWork,
-} from '@cv/convex/model/linkPreviews/records'
+import { isPublicAddress, publicHttpUrl } from '@cv/convex/model/linkPreviews/publicHttp'
+import { publishLinkPreview, readLinkPreviewWork } from '@cv/convex/model/linkPreviews/records'
 import { loadSavedLinkPreviews } from '@cv/convex/model/linkPreviews/worker'
-import {
-  appendSegment,
-  deleteVersions,
-  finalizeTurn,
-  insertMessage,
-  replaceSelectedContent,
-  setSegmentParts,
-  setSelectedVersion,
-} from '@cv/convex/model/messageContents'
-import type {
-  LinkPreviewJob,
-  PublishLinkPreviewArgs,
-} from '@cv/convex/validators/linkPreviews'
+import { appendSegment, deleteVersions, finalizeTurn, insertMessage, replaceSelectedContent, setSegmentParts, setSelectedVersion } from '@cv/convex/model/messageContents'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
+import type { LinkPreviewJob, PublishLinkPreviewArgs } from '@cv/convex/validators/linkPreviews'
 import { expect, test } from 'bun:test'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -44,6 +28,8 @@ async function fixture() {
     } as typeof base.storage,
   }
   const sessionId = await ctx.db.insert('sessions', { ownerId: base.userId })
+  const initial = await createInitialSegment(ctx, sessionId)
+  await ctx.db.patch(sessionId, initial)
   const fields = {
     sessionId,
     sender: { type: 'user', id: base.userId } as const,
@@ -52,10 +38,10 @@ async function fixture() {
   }
   const jobs = () =>
     scheduled.flatMap(({ reference, args }) =>
-      getFunctionName(reference as FunctionReference<'action'>) ===
-      'actions/messages:_loadLinkPreviews'
+      getFunctionName(reference as FunctionReference<'action'>)
+        === 'actions/messages:_loadLinkPreviews'
         ? [args as LinkPreviewJob]
-        : [],
+        : []
     )
   return { ctx, db, rows, fields, jobs, deleted }
 }
@@ -93,10 +79,11 @@ test('saves the message before lookup and keeps an unchanged URL reserved or rea
 
   for (const value of [`Read ${url}`, `[Read more](${url})`]) {
     const row = (await ctx.db.get(contentId))!
-    await setSegmentParts(ctx, message, row, [text(value)])
+    await setSegmentParts(ctx, fields.sessionId, message, row, [text(value)])
     expect(jobs()).toEqual([job])
-    if (value.startsWith('Read'))
+    if (value.startsWith('Read')) {
       await publishLinkPreview(ctx, { ...job, url, preview })
+    }
   }
 
   expect((await ctx.db.get(contentId))?.linkPreviews).toEqual([
@@ -124,6 +111,7 @@ test('the worker remembers an unavailable preview across edits to surrounding te
   await loadSavedLinkPreviews(action, job)
   await setSegmentParts(
     ctx,
+    fields.sessionId,
     (await ctx.db.get(messageId))!,
     (await ctx.db.get(contentId))!,
     [text(`Read ${blocked}`)],
@@ -145,9 +133,13 @@ test('rejects removed, re-added and deleted link results and releases their thum
   const [old] = jobs()
 
   for (const value of [nextUrl, url]) {
-    await setSegmentParts(ctx, message, (await ctx.db.get(contentId))!, [
-      text(value),
-    ])
+    await setSegmentParts(
+      ctx,
+      fields.sessionId,
+      message,
+      (await ctx.db.get(contentId))!,
+      [text(value)],
+    )
   }
   const [, removed, current] = jobs()
   expect(await readLinkPreviewWork(ctx, old)).toEqual([])
@@ -194,16 +186,25 @@ test('queues settled stream segments and evaluated text while skipping bulk inse
   const tail = (await ctx.db.get(tailId))!
   const message = (await ctx.db.get(messageId))!
   const placeholder = { ...text(nextUrl), evaluationPending: true }
-  await setSegmentParts(ctx, message, tail, [placeholder])
+  await setSegmentParts(ctx, fields.sessionId, message, tail, [placeholder])
   expect(jobs()).toEqual([])
 
-  await finalizeTurn(ctx, { message, row: tail, parts: [placeholder] })
+  await finalizeTurn(ctx, {
+    sessionId: fields.sessionId,
+    message,
+    row: tail,
+    parts: [placeholder],
+  })
   const [first] = jobs()
   expect(jobs()).toHaveLength(1)
   expect(await readLinkPreviewWork(ctx, first)).toEqual([url])
-  await setSegmentParts(ctx, (await ctx.db.get(messageId))!, tail, [
-    text(nextUrl),
-  ])
+  await setSegmentParts(
+    ctx,
+    fields.sessionId,
+    (await ctx.db.get(messageId))!,
+    tail,
+    [text(nextUrl)],
+  )
   expect(await readLinkPreviewWork(ctx, jobs()[1])).toEqual([nextUrl])
 })
 
@@ -216,6 +217,7 @@ test('moves retained previews during a full edit without affecting another versi
   )
   const tailId = await appendSegment(ctx, (await ctx.db.get(contentId))!)
   await finalizeTurn(ctx, {
+    sessionId: fields.sessionId,
     message: (await ctx.db.get(messageId))!,
     row: (await ctx.db.get(tailId))!,
     parts: [text(url)],
@@ -226,17 +228,18 @@ test('moves retained previews during a full edit without affecting another versi
     url,
     preview: { ...preview, imageStorageId: savedImage },
   })
+  const session = (await ctx.db.get(fields.sessionId))!
   await ctx.db.insert('messageContents', {
     messageId,
-    sessionId: fields.sessionId,
+    segmentId: session.tailSegmentId!,
     segmentIndex: 0,
     version: 2,
     parts: [text(nextUrl)],
   })
   const message = (await ctx.db.get(messageId))!
-  await setSelectedVersion(ctx, message, 2)
-  await setSelectedVersion(ctx, (await ctx.db.get(messageId))!, 1)
-  await replaceSelectedContent(ctx, (await ctx.db.get(messageId))!, [
+  await setSelectedVersion(ctx, fields.sessionId, message, 2)
+  await setSelectedVersion(ctx, fields.sessionId, (await ctx.db.get(messageId))!, 1)
+  await replaceSelectedContent(ctx, fields.sessionId, (await ctx.db.get(messageId))!, [
     text(`Keep ${url}`),
   ])
   expect(jobs()).toHaveLength(2)

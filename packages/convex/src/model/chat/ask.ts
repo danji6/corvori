@@ -1,5 +1,5 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { MAX_ASK_OPTION_DESCRIPTION_CHARS, MAX_ASK_OPTION_LABEL_CHARS, MAX_ASK_OPTIONS, MAX_ASK_QUESTION_CHARS, MAX_ASK_QUESTIONS, MAX_ASK_RESPONSE_CHARS } from '@cv/core/limits'
+import * as ToolNames from '@cv/core/tool-names'
 import type { AgentQuestion, AskToolInput, AskToolOutput, UserAnswerDraft } from '@cv/core/types'
 import { deriveAskToolOutput, isPendingAskPart } from '@cv/core/utils/ask'
 import { toDisplayName } from '@cv/core/utils/names'
@@ -66,11 +66,9 @@ export async function answerQuestions(
       state: 'output-error',
       errorText: 'Ask questions is no longer enabled.',
     }
-  const parts = row.parts.map((candidate) =>
-    candidate === part ? completed : candidate
-  )
+  const parts = row.parts.map((candidate) => candidate === part ? completed : candidate)
 
-  await patchSegmentParts(ctx, messageId, row, parts)
+  await patchSegmentParts(ctx, stream.sessionId, messageId, row, parts)
   if (stream.execInputPending && !parts.some(isPendingScriptQuestion)) {
     await ctx.db.patch(stream._id, { execInputPending: undefined })
   }

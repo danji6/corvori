@@ -14,6 +14,8 @@ import { getByOwnerId as getSettings } from '../settings'
 import { findUserBySubject } from '../users'
 import { syncTitle } from '../userSessions'
 import { getMembership } from './memberships'
+import { readSegmentPage } from './segmentReader'
+import { getSessionSegments } from './segments'
 
 export async function _getTitleContext(
   ctx: QueryCtx,
@@ -53,6 +55,7 @@ async function readTitleContext(
     session._id,
     Boolean(modelId),
     assistantText,
+    session.sideChat?.branchPosition,
   )
 
   return {
@@ -136,12 +139,16 @@ async function firstExchange(
   sessionId: Id<'sessions'>,
   includeAssistant: boolean,
   assistantText?: string,
+  afterPosition?: string,
 ) {
-  const messages = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .order('asc')
-    .take(20)
+  const slices = await getSessionSegments(ctx, sessionId)
+  const { page: messages } = await readSegmentPage(ctx, slices, {
+    order: 'asc',
+    bounds: afterPosition !== undefined
+      ? { lower: afterPosition, lowerInclusive: false }
+      : undefined,
+    maxRows: 20,
+  })
 
   const user = messages.find((m) => m.role === 'user')
   if (!user) return {}

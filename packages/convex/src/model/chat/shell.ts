@@ -106,6 +106,7 @@ export async function runShellCommand(
   })
 
   await ctx.scheduler.runAfter(0, internal.actions.userShell._run, {
+    sessionId: session._id,
     messageId,
     invokedBy: ctx.userId,
     silent,
@@ -113,7 +114,7 @@ export async function runShellCommand(
   await ctx.scheduler.runAfter(
     USER_SHELL_REAP_MS,
     internal.chat._reapUserShell,
-    { messageId },
+    { sessionId: session._id, messageId },
   )
 
   return messageId
@@ -126,12 +127,12 @@ export async function runShellCommand(
  */
 export async function _beginUserShellWindow(
   ctx: MutationCtx,
-  { messageId }: { messageId: Id<'messages'> },
+  { sessionId, messageId }: { sessionId: Id<'sessions'>; messageId: Id<'messages'> },
 ) {
   const message = await ctx.db.get(messageId)
   if (!message || message.status !== 'processing') return null
 
-  const session = await getSessionWithWorkspace(ctx, message.sessionId)
+  const session = await getSessionWithWorkspace(ctx, sessionId)
   if (!session) return null
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
@@ -140,6 +141,7 @@ export async function _beginUserShellWindow(
 
   await patchSegmentParts(
     ctx,
+    sessionId,
     messageId,
     row,
     mapShellPart(row.parts, part.toolCallId, (claimed) => ({
@@ -177,6 +179,7 @@ export async function _beginUserShellWindow(
 }
 
 type PatchArgs = {
+  sessionId: Id<'sessions'>
   messageId: Id<'messages'>
   toolCallId: string
   output: ShellToolOutput
@@ -185,7 +188,7 @@ type PatchArgs = {
 /** Streams the running job's output. False when the message is gone. */
 export async function _patchUserShell(
   ctx: MutationCtx,
-  { messageId, toolCallId, output }: PatchArgs,
+  { sessionId, messageId, toolCallId, output }: PatchArgs,
 ) {
   const message = await ctx.db.get(messageId)
   if (!message || message.status !== 'processing') return false
@@ -195,6 +198,7 @@ export async function _patchUserShell(
 
   await patchSegmentParts(
     ctx,
+    sessionId,
     messageId,
     row,
     mapShellPart(row.parts, toolCallId,
@@ -204,6 +208,7 @@ export async function _patchUserShell(
 }
 
 type FinishArgs = {
+  sessionId: Id<'sessions'>
   messageId: Id<'messages'>
   toolCallId: string
   invokedBy: Id<'users'>
@@ -217,6 +222,7 @@ type FinishArgs = {
 export async function _finishUserShell(
   ctx: MutationCtx,
   {
+    sessionId,
     messageId,
     toolCallId,
     invokedBy,
@@ -233,6 +239,7 @@ export async function _finishUserShell(
   if (row) {
     await setSegmentParts(
       ctx,
+      sessionId,
       message,
       row,
       mapShellPart(row.parts, toolCallId,
@@ -244,9 +251,9 @@ export async function _finishUserShell(
     status: 'done',
     metadata: { ...message.metadata, duration },
   })
-  await invalidateFinishedShell(ctx, messageId)
+  await invalidateFinishedShell(ctx, sessionId, messageId)
 
-  const session = await getSessionWithWorkspace(ctx, message.sessionId)
+  const session = await getSessionWithWorkspace(ctx, sessionId)
   if (!session) return
 
   await reserveOrDebounceTurn(ctx, {
@@ -261,7 +268,7 @@ export async function _finishUserShell(
 /** Releases a message whose runner never reported back. */
 export async function _reapUserShell(
   ctx: MutationCtx,
-  { messageId }: { messageId: Id<'messages'> },
+  { sessionId, messageId }: { sessionId: Id<'sessions'>; messageId: Id<'messages'> },
 ) {
   const message = await ctx.db.get(messageId)
   if (!message || message.status !== 'processing') return
@@ -276,7 +283,7 @@ export async function _reapUserShell(
     await ctx.scheduler.runAfter(
       USER_SHELL_REAP_MS - idleFor,
       internal.chat._reapUserShell,
-      { messageId },
+      { sessionId, messageId },
     )
     return
   }
@@ -284,6 +291,7 @@ export async function _reapUserShell(
   if (row) {
     await setSegmentParts(
       ctx,
+      sessionId,
       message,
       row,
       row.parts.map((part) =>
@@ -295,15 +303,16 @@ export async function _reapUserShell(
   }
 
   await ctx.db.patch(messageId, { status: 'done' })
-  await invalidateFinishedShell(ctx, messageId)
+  await invalidateFinishedShell(ctx, sessionId, messageId)
 }
 
 async function invalidateFinishedShell(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   messageId: Id<'messages'>,
 ) {
   const message = await ctx.db.get(messageId)
-  if (message) await invalidateCompletedHistory(ctx, message)
+  if (message) await invalidateCompletedHistory(ctx, sessionId, message)
 }
 
 function mapShellPart(

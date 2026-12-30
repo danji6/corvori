@@ -5,14 +5,23 @@ import { createOptionalContext } from '@/hooks/context'
 import { sessionPath } from '@/lib/chat/paths'
 import { setSelectedSessionFolder } from '@/lib/ui-settings'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useLocation } from 'wouter'
 
-const [ConfirmBranchContext, useConfirmBranch] = createOptionalContext<
-  (messageId: string) => void
->()
+import { useOptionalSideChats } from '../side-chats/side-chat-context'
 
-export { useConfirmBranch }
+export type BranchActions = {
+  branchAsSession: (messageId: string) => void
+  branchAsSideChat?: (messageId: string) => void
+}
+
+const [BranchActionsContext, useBranchActions] = createOptionalContext<BranchActions>()
+
+export { useBranchActions }
+
+export function useConfirmBranch() {
+  return useBranchActions()?.branchAsSession
+}
 
 export type BranchConfirmationProviderProps = {
   sessionId?: Id<'sessions'>
@@ -32,15 +41,27 @@ export function BranchConfirmationProvider({
 }: BranchConfirmationProviderProps) {
   const [targetMessageId, setTargetMessageId] = useState<string | null>(null)
   const { branch, isBranching } = useBranchSession()
+  const sideChats = useOptionalSideChats()
   const userId = useAccountId()
   const [, navigate] = useLocation()
 
-  const requestBranch = useCallback(
+  const branchAsSession = useCallback(
     (messageId: string) => {
       if (!sessionId || isBranching) return
       setTargetMessageId(messageId)
     },
     [sessionId, isBranching],
+  )
+
+  const branchAsSideChat = useCallback(
+    (messageId: string) => {
+      if (!sessionId || !sideChats) return
+      void sideChats.startSideChat({
+        sourceSessionId: sessionId,
+        upToMessageId: messageId as Id<'messages'>,
+      })
+    },
+    [sessionId, sideChats],
   )
 
   const handleConfirm = useCallback(() => {
@@ -57,12 +78,17 @@ export function BranchConfirmationProvider({
     })
   }, [sessionId, targetMessageId, isBusy, branch, onBranched, userId, folderId, navigate])
 
+  const actions = useMemo<BranchActions>(() => ({
+    branchAsSession,
+    branchAsSideChat: sideChats ? branchAsSideChat : undefined,
+  }), [branchAsSession, branchAsSideChat, sideChats])
+
   const description = isBusy
     ? 'Wait for the current turn to finish before branching this session.'
     : 'Creates a new session with messages up to this point. Later messages will not be included.'
 
   return (
-    <ConfirmBranchContext value={requestBranch}>
+    <BranchActionsContext value={actions}>
       {children}
       <ConfirmDialog
         open={targetMessageId !== null}
@@ -75,6 +101,6 @@ export function BranchConfirmationProvider({
         confirmDisabled={isBusy || isBranching}
         onConfirm={handleConfirm}
       />
-    </ConfirmBranchContext>
+    </BranchActionsContext>
   )
 }

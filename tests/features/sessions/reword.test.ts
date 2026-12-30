@@ -6,6 +6,7 @@ import { create, list, remove } from '@cv/convex/model/prompts'
 import { reword } from '@cv/convex/model/reword/generate'
 import { readReword, readRewordHistory } from '@cv/convex/model/reword/reads'
 import type { RewordArgs } from '@cv/convex/validators/reword'
+import { messagePosition } from '@cv/core/message-position'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { COLD_REWORD_CONTEXT, DEFAULT_REWORD_CONTEXT } from '@cv/core/reword'
 import { expect, test } from 'bun:test'
@@ -13,10 +14,13 @@ import { getFunctionName } from 'convex/server'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 import { startTitleProvider } from '~/tests/helpers/title-provider'
 
+const sessionId = 'session' as Id<'sessions'>
+const segmentId = 'seg_1' as Id<'messageSegments'>
 const messageId = 'rewrite-target' as Id<'messages'>
 const selection = 'Keep the gate closed.'
 const targetText = `The wind was rising. ${selection} The key was missing.`
 const args: RewordArgs = {
+  sessionId,
   messageId,
   version: 1,
   part: { segmentIndex: 0, partIndex: 0 },
@@ -40,10 +44,19 @@ function fixture(baseURL?: string) {
     by_definitionRef: ['definitionRef'],
   })
   rows('sessions').push({
-    _id: 'session',
+    _id: sessionId,
     ownerId: 'owner',
     activeAgentId: 'agent',
     model: { id: args.modelId },
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('agents').push(
     { _id: 'agent', ownerId: 'owner', name: 'Assistant' },
@@ -85,7 +98,8 @@ function fixture(baseURL?: string) {
     rows('messages').push({
       _id: id,
       _creationTime: time,
-      sessionId: 'session',
+      segmentId,
+      position: messagePosition({ _id: id, _creationTime: time }),
       role: 'assistant',
       sender: { type: 'agent', id: 'agent' },
       status: 'done',
@@ -95,6 +109,7 @@ function fixture(baseURL?: string) {
     })
     rows('messageContents').push({
       _id: `part-${id}`,
+      segmentId,
       messageId: id,
       version: 1,
       segmentIndex: 0,
@@ -107,6 +122,10 @@ function fixture(baseURL?: string) {
   message('summary', 4, 'Summary text', {
     type: 'summary',
     summaryBoundaryCreationTime: 3,
+    summaryBoundaryPosition: messagePosition({
+      _id: 'summarized',
+      _creationTime: 3,
+    }),
   })
   message(
     'recent',
@@ -481,6 +500,7 @@ test('reword denies nonmembers and replacement rejects stale source text', async
   const owner = { ...ctx, userId: 'owner' as Id<'users'> }
   await expect(
     editMessagePart(owner, {
+      sessionId,
       messageId,
       ...args.part,
       text: 'Open the gate.',
@@ -489,6 +509,7 @@ test('reword denies nonmembers and replacement rejects stale source text', async
   ).rejects.toMatchObject({ data: { code: 409 } })
   await expect(
     editMessagePart(owner, {
+      sessionId,
       messageId,
       ...args.part,
       text: '#eval\nreturn 1\n#end',

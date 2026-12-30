@@ -10,6 +10,7 @@ import { syncActivity } from '../messages'
 import { createPlanLinkPart, getBySession as getPlan } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { grantMembership } from '../session/memberships'
+import { createInitialSegment } from '../session/segments'
 import { reserveTaskDirectory } from '../session/sessionFiles'
 import type { Session } from '../session/types'
 import { assertAgentAvailable } from '../skills/access'
@@ -40,7 +41,13 @@ export async function startScriptTask(
   if (!part || !stream.state.processingMessageId) return null
 
   const parts = await dispatchTasks(ctx, stream, session, row.parts, [part])
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    row,
+    parts,
+  )
 
   return parts.find(item => (item as { toolCallId?: string })?.toolCallId === toolCallId)
 }
@@ -49,6 +56,7 @@ export type TaskContext = {
   stream: Doc<'streams'>
   session: Session
   parent: Doc<'agents'>
+  canDelegate: boolean
   spawnable: Awaited<ReturnType<typeof resolveSpawnableAgents>>
   children: Map<string, Id<'sessions'>>
 }
@@ -82,14 +90,17 @@ async function taskContext(
   const parent = await ctx.db.get(stream.agentId)
   if (!parent) return null
   const tools = await sessionToolNames(ctx, session._id, parent, stream.invokedBy)
-  if (!tools.includes(ToolNames.TASK_TOOL_NAME)) return null
+  const canDelegate = tools.includes(ToolNames.TASK_TOOL_NAME)
+  if (!canDelegate && !session.sideChat) return null
 
-  const spawnable = await resolveSpawnableAgents(ctx, parent)
+  const spawnable = canDelegate ? await resolveSpawnableAgents(ctx, parent) : []
   const children = new Map<string, Id<'sessions'>>()
-  for (const child of await childSessions(ctx, session._id)) {
-    if (child.title) children.set(child.title.trim(), child._id)
+  if (canDelegate) {
+    for (const child of await childSessions(ctx, session._id)) {
+      if (child.title) children.set(child.title.trim(), child._id)
+    }
   }
-  return { stream, session, parent, spawnable, children }
+  return { stream, session, parent, canDelegate, spawnable, children }
 }
 
 async function dispatchTask(
@@ -99,6 +110,9 @@ async function dispatchTask(
 ) {
   if (part.type === ToolNames.SEND_MESSAGE_TOOL_PART_TYPE) {
     return sendTaskMessage(ctx, context, part.input)
+  }
+  if (!context.canDelegate) {
+    return { errorText: 'Delegation is no longer enabled.' }
   }
 
   const { stream, session, spawnable, children, parent } = context
@@ -120,7 +134,7 @@ async function dispatchTask(
   const resolved = await resolveSubagentModel(ctx, { parent, session, agent })
   if (resolved.error !== undefined) return { errorText: resolved.error }
 
-  const title = availableTitle(children, input.title)
+  const title = availableTitle(children, input.title, Boolean(session.sideChat))
   const subagentSessionId = await spawnChild(ctx, {
     settings: resolved.settings,
     stream,
@@ -140,9 +154,15 @@ async function dispatchTask(
   }
 }
 
-function availableTitle(children: TaskContext['children'], requested: string) {
+function availableTitle(
+  children: TaskContext['children'],
+  requested: string,
+  reserveMain = false,
+) {
   let title = requested
-  for (let number = 2; children.has(title); number++) {
+  const isReserved = (value: string) =>
+    children.has(value) || (reserveMain && value.toLowerCase() === 'main')
+  for (let number = 2; isReserved(title); number++) {
     title = `${requested} (${number})`
   }
   return title
@@ -188,7 +208,8 @@ async function spawnChild(
   })
 
   const taskDirectory = await reserveTaskDirectory(ctx, session._id)
-  await ctx.db.patch(childSessionId, { taskDirectory })
+  const { tailSegmentId, segments } = await createInitialSegment(ctx, childSessionId)
+  await ctx.db.patch(childSessionId, { taskDirectory, tailSegmentId, segments })
 
   await grantMembership(ctx, {
     sessionId: childSessionId,
@@ -234,6 +255,7 @@ async function spawnChild(
     // The parent's invoker gates workspace tools in the child too
     invokedBy: stream.invokedBy,
     contextBoundaryMessageId: messageId,
+    contextBoundaryPosition: prompt?.position,
     contextBoundaryCreationTime: prompt?._creationTime,
     command: { kind: 'invoke', mode },
     state: { phase: 'reserved' },

@@ -3,39 +3,22 @@ import { v } from 'convex/values'
 
 import { internalMutation, internalQuery } from './_generated/server'
 import { authMutation, authQuery } from './functions'
-import {
-  continueFinalization,
-  reconcileFinishedChanges,
-} from './model/changes/finalization'
+import { continueFinalization, reconcileFinishedChanges } from './model/changes/finalization'
 import * as ChangeLocations from './model/changes/locations'
 import * as Changes from './model/changes/sets'
 import * as Chat from './model/chat'
 import * as AttachmentSends from './model/chat/attachmentSends'
 import * as Navigation from './model/chat/navigation'
-import { readReword, readRewordHistory } from './model/reword/reads'
 import { getReplyAttachment } from './model/chat/replies'
-import {
-  publishLinkPreview,
-  readLinkPreviewWork,
-} from './model/linkPreviews/records'
+import { publishLinkPreview, readLinkPreviewWork } from './model/linkPreviews/records'
+import { readReword, readRewordHistory } from './model/reword/reads'
 import { beginAttachmentSendArgs } from './validators/attachmentSends'
 import * as ChangesV from './validators/changes'
-import {
-  linkPreviewJobArgs,
-  publishLinkPreviewArgs,
-} from './validators/linkPreviews'
+import { linkPreviewJobArgs, publishLinkPreviewArgs } from './validators/linkPreviews'
 import * as V from './validators/messages'
 import { rewordHistoryArgs, rewordReadArgs } from './validators/reword'
-import {
-  userShellFinishArgsValidator,
-  userShellPatchArgsValidator,
-} from './validators/shell'
-import {
-  activeStreamValidator,
-  resolveYieldArgsValidator,
-  stopStreamArgsValidator,
-  yieldRequestArgsValidator,
-} from './validators/streams'
+import { userShellFinishArgsValidator, userShellPatchArgsValidator } from './validators/shell'
+import { activeStreamValidator, resolveYieldArgsValidator, stopStreamArgsValidator, yieldRequestArgsValidator } from './validators/streams'
 
 export const messagesWindow = authQuery({
   args: V.messagesWindowArgsValidator.fields,
@@ -43,17 +26,21 @@ export const messagesWindow = authQuery({
 })
 
 export const messageDestinations = authQuery({
-  args: { sessionId: v.id('sessions'), paginationOpts: paginationOptsValidator },
+  args: {
+    sessionId: v.id('sessions'),
+    afterPosition: v.optional(v.string()),
+    paginationOpts: paginationOptsValidator,
+  },
   handler: Navigation.messageDestinations,
 })
 
 export const messageDestinationPreview = authQuery({
-  args: { messageId: v.id('messages') },
+  args: { sessionId: v.id('sessions'), messageId: v.id('messages') },
   handler: Navigation.messageDestinationPreview,
 })
 
 export const replyAttachment = authQuery({
-  args: { messageId: v.id('messages') },
+  args: { sessionId: v.id('sessions'), messageId: v.id('messages') },
   handler: getReplyAttachment,
 })
 
@@ -73,7 +60,10 @@ export const processingMessageSegments = authQuery({
 })
 
 export const listFirstHumanMessage = authQuery({
-  args: { sessionId: v.id('sessions') },
+  args: {
+    sessionId: v.id('sessions'),
+    afterPosition: v.optional(v.string()),
+  },
   handler: Chat.listFirstHumanMessage,
 })
 
@@ -81,6 +71,7 @@ export const searchMessages = authQuery({
   args: {
     sessionId: v.id('sessions'),
     term: v.string(),
+    afterPosition: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
   },
   handler: Chat.searchMessages,
@@ -128,7 +119,11 @@ export const getActiveStream = authQuery({
 })
 
 export const getToolOutputUrl = authQuery({
-  args: { messageId: v.id('messages'), toolCallId: v.string() },
+  args: {
+    sessionId: v.id('sessions'),
+    messageId: v.id('messages'),
+    toolCallId: v.string(),
+  },
   handler: Chat.getToolOutputUrl,
 })
 
@@ -241,6 +236,7 @@ export const deleteMessageAttachment = authMutation({
 
 export const deleteMessage = authMutation({
   args: {
+    sessionId: v.id('sessions'),
     messageId: v.id('messages'),
     groupMembers: v.optional(v.array(v.id('messages'))),
   },
@@ -253,17 +249,21 @@ export const deleteMessagesFrom = authMutation({
 })
 
 export const retryMessage = authMutation({
-  args: { messageId: v.id('messages') },
+  args: { sessionId: v.id('sessions'), messageId: v.id('messages') },
   handler: Chat.retryMessage,
 })
 
 export const selectMessageVersion = authMutation({
-  args: { messageId: v.id('messages'), version: v.number() },
+  args: {
+    sessionId: v.id('sessions'),
+    messageId: v.id('messages'),
+    version: v.number(),
+  },
   handler: Chat.selectMessageVersion,
 })
 
 export const listMessageVersions = authQuery({
-  args: { messageId: v.id('messages') },
+  args: { sessionId: v.id('sessions'), messageId: v.id('messages') },
   handler: Chat.listMessageVersions,
 })
 
@@ -283,7 +283,7 @@ export const _runScheduledEvent = internalMutation({
 })
 
 export const _beginUserShellWindow = internalMutation({
-  args: { messageId: v.id('messages') },
+  args: { sessionId: v.id('sessions'), messageId: v.id('messages') },
   handler: Chat._beginUserShellWindow,
 })
 
@@ -298,17 +298,25 @@ export const _finishUserShell = internalMutation({
 })
 
 export const _reapUserShell = internalMutation({
-  args: { messageId: v.id('messages') },
+  args: { sessionId: v.id('sessions'), messageId: v.id('messages') },
   handler: Chat._reapUserShell,
 })
 
 export const changeSummary = authQuery({
-  args: { messageId: v.id('messages'), version: v.number() },
+  args: {
+    sessionId: v.id('sessions'),
+    messageId: v.id('messages'),
+    version: v.number(),
+  },
   handler: Changes.changeSummary,
 })
 
 export const changeDiff = authQuery({
-  args: { changeSetId: v.id('changeSets'), fileKey: v.string() },
+  args: {
+    changeSetId: v.id('changeSets'),
+    fileKey: v.string(),
+    sessionId: v.optional(v.id('sessions')),
+  },
   handler: Changes.changeDiff,
 })
 
@@ -364,6 +372,7 @@ export const _markChangesStale = internalMutation({
 export const changeFiles = authQuery({
   args: {
     changeSetId: v.id('changeSets'),
+    sessionId: v.optional(v.id('sessions')),
     paginationOpts: paginationOptsValidator,
   },
   handler: Changes.changeFiles,
@@ -395,7 +404,10 @@ export const _changeSetForStream = internalQuery({
 })
 
 export const _cleanupChanges = internalMutation({
-  args: { sessionId: v.id('sessions') },
+  args: {
+    sessionId: v.id('sessions'),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
   handler: Changes.cleanupChanges,
 })
 

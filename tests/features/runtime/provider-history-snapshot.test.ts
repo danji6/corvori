@@ -1,33 +1,16 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { deleteMessage } from '@cv/convex/model/chat/mutations'
-import {
-  addVersion,
-  insertMessage,
-  patchSegmentParts,
-  setSegmentParts,
-  setSelectedVersion,
-} from '@cv/convex/model/messageContents'
-import {
-  reserveLiveEvaluation,
-  reserveSegmentEvaluation,
-} from '@cv/convex/model/promptEvaluation/reserve'
-import {
-  finishEvaluation,
-  pendingHistory,
-} from '@cv/convex/model/promptEvaluation/state'
+import { addVersion, insertMessage, patchSegmentParts, setSegmentParts, setSelectedVersion } from '@cv/convex/model/messageContents'
+import { reserveLiveEvaluation, reserveSegmentEvaluation } from '@cv/convex/model/promptEvaluation/reserve'
+import { finishEvaluation, pendingHistory } from '@cv/convex/model/promptEvaluation/state'
 import { prepareContextNote } from '@cv/convex/model/stream/contextNotes'
 import { buildProviderHistory } from '@cv/convex/model/stream/history'
-import {
-  type ProviderHistorySnapshot,
-  readHistorySnapshot,
-} from '@cv/convex/model/stream/historySnapshot'
-import {
-  _getProviderHistory,
-  _getProviderHistorySnapshot,
-} from '@cv/convex/model/stream/providerHistory'
+import { type ProviderHistorySnapshot, readHistorySnapshot } from '@cv/convex/model/stream/historySnapshot'
+import { _getProviderHistory, _getProviderHistorySnapshot } from '@cv/convex/model/stream/providerHistory'
 import type { StreamContext } from '@cv/convex/model/stream/types'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
+import { messagePosition } from '@cv/core/message-position'
 import { expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { providerData } from '~/tests/helpers/provider-history'
@@ -35,13 +18,25 @@ import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 function fixture(sessionId = 'session') {
   const f = skillsDatabase({ by_messageId_version_segment: ['segmentIndex'] })
-  f.rows('sessions').push({ _id: sessionId, ownerId: 'owner' })
+  const segmentId = `seg-${sessionId}` as Id<'messageSegments'>
+  f.rows('sessions').push({
+    _id: sessionId,
+    ownerId: 'owner',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  f.rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  f.rows('sessionSegments').push({
+    _id: `ss-${sessionId}`,
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   f.rows('users').push({ _id: 'owner' })
   f.rows('agents').push({ _id: 'agent', name: 'Agent' })
   let clock = 20
   const insert = f.db.insert
-  f.db.insert = (table, fields) =>
-    insert(table, { _creationTime: ++clock, ...fields })
+  f.db.insert = (table, fields) => insert(table, { _creationTime: ++clock, ...fields })
   f.rows('userSessions').push({
     _id: 'member',
     userId: 'owner',
@@ -50,6 +45,8 @@ function fixture(sessionId = 'session') {
   })
   const execution = { streamId: 'stream', generation: 1 } as StreamExecutionArgs
   const data = providerData('prompt') as StreamContext
+  const promptPosition = messagePosition({ _id: 'prompt', _creationTime: 10 })
+  const outputPosition = messagePosition({ _id: 'output', _creationTime: 11 })
   const stream = {
     ...data.stream,
     sessionId,
@@ -60,12 +57,13 @@ function fixture(sessionId = 'session') {
     _id: execution.streamId,
     generation: execution.generation,
     contextBoundaryCreationTime: 10,
+    contextBoundaryPosition: promptPosition,
     state: { phase: 'streaming', processingMessageId: 'output' },
   } as StreamContext['stream']
   data.stream = stream
   f.rows('streams').push(stream)
   const fields = {
-    sessionId,
+    segmentId,
     selectedVersion: 1,
     versionCount: 1,
     contextEligible: true,
@@ -75,6 +73,7 @@ function fixture(sessionId = 'session') {
       ...fields,
       _id: 'prompt',
       _creationTime: 10,
+      position: promptPosition,
       sender: { type: 'user', id: 'owner' },
       status: 'done',
       role: 'user',
@@ -83,6 +82,7 @@ function fixture(sessionId = 'session') {
       ...fields,
       _id: 'output',
       _creationTime: 11,
+      position: outputPosition,
       sender: { type: 'agent', id: 'agent' },
       status: 'processing',
       role: 'assistant',
@@ -91,7 +91,7 @@ function fixture(sessionId = 'session') {
   for (const messageId of ['prompt', 'output']) {
     f.rows('messageContents').push({
       _id: messageId + '-part',
-      sessionId,
+      segmentId,
       messageId,
       version: 1,
       segmentIndex: 0,
@@ -150,6 +150,7 @@ test('waits for evaluated history and the current reply before a provider contin
   const messageId = 'prompt' as Id<'messages'>
   await f.db.patch('prompt-part', { parts: source })
   await reserveSegmentEvaluation(f.ctx, {
+    sessionId: 'session' as Id<'sessions'>,
     messageId,
     invokerId: 'owner' as Id<'users'>,
     version: 1,
@@ -200,7 +201,13 @@ test('reuses completed rows while joining fresh output from split segments', asy
     input: { todos: [] },
     output: 'Saved todos',
   }
-  await patchSegmentParts(f.ctx, row.messageId, row, [toolResult])
+  await patchSegmentParts(
+    f.ctx,
+    'session' as Id<'sessions'>,
+    row.messageId,
+    row,
+    [toolResult],
+  )
   const second = [text('later output')]
   await f.db.insert('messageContents', {
     ...row,
@@ -215,23 +222,24 @@ test('reuses completed rows while joining fresh output from split segments', asy
 test('refreshes after a completed message edit, version switch and deletion', async () => {
   const f = fixture()
   await f.verify()
+  const sessionId = 'session' as Id<'sessions'>
   const message = (await f.ctx.db.get('prompt' as Id<'messages'>))!
   const row = (await f.ctx.db.get('prompt-part' as Id<'messageContents'>))!
-  await setSegmentParts(f.ctx, message, row, [text('edited')])
+  await setSegmentParts(f.ctx, sessionId, message, row, [text('edited')])
   expect((await f.verify())[0].parts).toEqual([text('edited')])
 
-  await addVersion(f.ctx, { message, parts: [text('another version')] })
+  await addVersion(f.ctx, { sessionId, message, parts: [text('another version')] })
   expect((await f.verify())[0].parts).toEqual([text('another version')])
   const withVersion = (await f.ctx.db.get(message._id))!
-  await setSelectedVersion(f.ctx, withVersion, 1)
+  await setSelectedVersion(f.ctx, sessionId, withVersion, 1)
   expect((await f.verify())[0].parts).toEqual([text('edited')])
 
-  await setSegmentParts(f.ctx, { ...message }, row, [])
+  await setSegmentParts(f.ctx, sessionId, { ...message }, row, [])
   expect((await f.verify())[0]?._id).not.toBe(message._id)
-  await setSegmentParts(f.ctx, { ...message }, row, [text('restored')])
+  await setSegmentParts(f.ctx, sessionId, { ...message }, row, [text('restored')])
   expect((await f.verify())[0].parts).toEqual([text('restored')])
 
-  await deleteMessage(f.ctx, { messageId: message._id })
+  await deleteMessage(f.ctx, { sessionId, messageId: message._id })
   expect((await f.verify()).map(({ _id }) => String(_id))).toEqual(['output'])
   expect(f.reads.every((reloaded) => reloaded)).toBe(true)
 })
@@ -251,12 +259,13 @@ test('keeps anchored notes fresh and replaces the snapshot across boundaries', a
   )
   expect((await f.verify()).some(({ type }) => type === 'workspace')).toBe(true)
 
+  const sessionId = 'session' as Id<'sessions'>
   const prompt = (await f.ctx.db.get('prompt' as Id<'messages'>))!
   const sender = prompt.sender
   const { messageId: reset } = await insertMessage(
     f.ctx,
     {
-      sessionId: prompt.sessionId,
+      sessionId,
       sender,
       role: 'system',
       status: 'done',
@@ -264,22 +273,33 @@ test('keeps anchored notes fresh and replaces the snapshot across boundaries', a
     },
     [],
   )
-  await f.db.patch(reset, { _creationTime: 10 })
+  const resetPos = messagePosition({ _id: 'z-reset', _creationTime: 10 })
+  await f.db.patch(reset, {
+    _creationTime: 10,
+    position: resetPos,
+  })
+  await f.db.patch(f.execution.streamId, {
+    contextBoundaryPosition: resetPos,
+  })
   expect((await f.verify()).some(({ _id }) => _id === prompt._id)).toBe(false)
 
   const { messageId: summary } = await insertMessage(
     f.ctx,
     {
-      sessionId: prompt.sessionId,
+      sessionId,
       sender,
       role: 'assistant',
       status: 'done',
       type: 'summary',
       summaryBoundaryCreationTime: 10,
+      summaryBoundaryPosition: resetPos,
     },
     [text('summary')],
   )
-  await f.db.patch(summary, { _creationTime: 12 })
+  await f.db.patch(summary, {
+    _creationTime: 12,
+    position: messagePosition({ _id: summary, _creationTime: 12 }),
+  })
   expect((await f.verify())[0]?._id).toBe(summary)
 
   await f.db.patch(f.execution.streamId, { generation: 2 })

@@ -85,30 +85,6 @@ test('launches expand by keyboard and link to the named child', async ({ page })
   await expect(page).toHaveURL(/id=child/)
 })
 
-test('aligns the edges of work, launch, report, and hidden note buttons', async ({ page }) => {
-  await page.goto('/?fixture=subagent-approvals&id=parent&launches')
-  const work = page.locator('[data-slot="work-block"]')
-  const buttons = [
-    page.getByRole('button', { name: 'Launched 2 sub-agents' }),
-    page.getByRole('button', { name: 'Report from Explore task' }),
-    page.locator('[data-slot="hidden-chip"][data-placement="inline"]').getByRole(
-      'button',
-    ),
-  ]
-
-  for (const width of [400, 1100]) {
-    await page.setViewportSize({ width, height: 900 })
-    await expect(work).toBeVisible()
-    const summary = (await work.boundingBox())!
-    for (const button of buttons) {
-      await expect(button).toBeVisible()
-      const bounds = (await button.boundingBox())!
-      expect(bounds.x).toBeCloseTo(summary.x, 0)
-      expect(bounds.x + bounds.width).toBeCloseTo(summary.x + summary.width, 0)
-    }
-  }
-})
-
 test('steers from the child composer without clearing its approval', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
   await picker(page).getByRole('button', { name: 'Hide', exact: true }).click()

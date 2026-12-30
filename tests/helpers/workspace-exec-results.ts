@@ -15,8 +15,21 @@ type Setup = Parameters<typeof resumeExecScript>[2]
 export function execResultFixture() {
   const db = lifecycleDatabase({
     sessions: [
-      { _id: 'main' },
-      { _id: 'child', parent: { sessionId: 'main' } },
+      { _id: 'main', tailSegmentId: 'seg_main', segments: [{ segmentId: 'seg_main' }] },
+      {
+        _id: 'child',
+        parent: { sessionId: 'main' },
+        tailSegmentId: 'seg_child',
+        segments: [{ segmentId: 'seg_child' }],
+      },
+    ],
+    messageSegments: [
+      { _id: 'seg_main', originSessionId: 'main' },
+      { _id: 'seg_child', originSessionId: 'child' },
+    ],
+    sessionSegments: [
+      { _id: 'ss_main', sessionId: 'main', segmentId: 'seg_main', order: 0 },
+      { _id: 'ss_child', sessionId: 'child', segmentId: 'seg_child', order: 0 },
     ],
   })
   const blobs = new Map<string, Blob>()
@@ -50,16 +63,19 @@ export function execResultFixture() {
       state: 'input-available',
       input: { code },
     }
+    const segmentId = `seg_${sessionId}`
     const content = {
       _id: contentId,
       messageId,
       sessionId,
+      segmentId,
       version: 1,
       parts: [parent],
     }
     db.rows('messages').push({
       _id: messageId,
-      sessionId,
+      segmentId,
+      position: `00000000000000${nextCall}!${messageId}!2`,
       status: 'processing',
     })
     db.rows('messageContents').push(content)
@@ -88,7 +104,9 @@ export function execResultFixture() {
     return { result, execution, content, parent: () => content.parts[0]! }
   }
 
-  function context(content: { messageId: string; parts: ScriptPart[] }) {
+  function context(
+    content: { sessionId: string; messageId: string; parts: ScriptPart[] },
+  ) {
     return {
       runMutation: (
         ref: Parameters<typeof getFunctionName>[0],
@@ -97,8 +115,13 @@ export function execResultFixture() {
         const mutation = mutationTail.then(async () => {
           switch (getFunctionName(ref)) {
             case 'streams:_patchMessage':
-              await patchSegmentParts(db.ctx, content.messageId as never, content as never,
-                (args as { parts: ScriptPart[] }).parts)
+              await patchSegmentParts(
+                db.ctx,
+                content.sessionId as never,
+                content.messageId as never,
+                content as never,
+                (args as { parts: ScriptPart[] }).parts,
+              )
               return true
             case 'streams:_trackOffloadedOutput':
               return _trackOffloadedOutput(db.ctx, args)

@@ -1,4 +1,4 @@
-import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
+import { resolveScrollViewport, type ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import type { MessageRow } from '@/lib/chat/rows'
 import { isOngoingStream } from '@/lib/chat/stream'
 import type { ScrollOperation } from '@/lib/scroll-coordinator'
@@ -28,7 +28,11 @@ export function useFollowEdges(
     setFollowOverride,
   }: FollowEdgesOptions,
 ) {
-  const { scroller, metaRef, docScrollRef } = deps
+  const { scroller, metaRef } = deps
+  const viewport = resolveScrollViewport(deps)
+  const operationRef = useRef<ScrollOperation | null>(null)
+  const pendingBottomRef = useRef(false)
+
   const {
     scrollToBottom,
     scrollToTop,
@@ -36,8 +40,6 @@ export function useFollowEdges(
     coordinator,
     unlockScroll,
   } = scroller
-  const operationRef = useRef<ScrollOperation | null>(null)
-  const pendingBottomRef = useRef(false)
 
   const bottomSettleRef = useRef<(() => void) | null>(null)
   // Scroll until sitting at the very bottom
@@ -49,17 +51,21 @@ export function useFollowEdges(
     const cancel = trackUntilSettled(
       () => {
         if (!operation.isCurrent()) return 0
-        const doc = docScrollRef.current
-        if (!doc) return null
-        const distance = doc.scrollHeight - window.scrollY - window.innerHeight
+        const container = viewport.getContainer()
+        if (!container) return null
+        const distance = Math.max(
+          0,
+          viewport.getScrollHeight() - viewport.getScrollTop()
+            - viewport.getClientHeight(),
+        )
         if (distance > 1) scrollToBottom(true)
         return distance
       },
       {
         pending: () =>
-          pendingBottomRef.current ||
-          metaRef.current.isLoadingNewer ||
-          coordinator.layoutPending,
+          pendingBottomRef.current
+          || metaRef.current.isLoadingNewer
+          || coordinator.layoutPending,
         onDone: () => {
           if (cancelled) return
           if (operation.isCurrent() && metaRef.current.isAtLiveTail) {
@@ -73,46 +79,42 @@ export function useFollowEdges(
       cancelled = true
       cancel()
     }
-  }, [scrollToBottom, docScrollRef, metaRef, unlockScroll, coordinator])
+  }, [scrollToBottom, viewport, metaRef, unlockScroll, coordinator])
   useEffect(() => () => bottomSettleRef.current?.(), [])
 
   const topSettleRef = useRef<(() => void) | null>(null)
   const settleToTop = useCallback(() => {
     const operation = operationRef.current
     if (!operation?.isCurrent()) return
-    topSettleRef.current = trackUntilSettled(
-      () => {
-        if (!operation.isCurrent()) return 0
-        if (window.scrollY > 0) scrollToTop()
-        return window.scrollY
+
+    topSettleRef.current = trackUntilSettled(() => {
+      if (!operation.isCurrent()) return 0
+      const top = viewport.getScrollTop()
+      if (top > 0) scrollToTop()
+      return top
+    }, {
+      pending: () =>
+        metaRef.current.canLoadOlder
+        || metaRef.current.isLoadingOlder
+        || coordinator.layoutPending,
+      onDone: () => {
+        if (!operation.isCurrent()) return
+        operation.finish()
+        holdPosition()
       },
-      {
-        pending: () =>
-          metaRef.current.canLoadOlder
-          || metaRef.current.isLoadingOlder
-          || coordinator.layoutPending,
-        onDone: () => {
-          if (!operation.isCurrent()) return
-          operation.finish()
-          holdPosition()
-        },
-      },
-    )
-  }, [scrollToTop, coordinator, holdPosition, metaRef])
+    })
+  }, [scrollToTop, coordinator, holdPosition, metaRef, viewport])
   useEffect(() => () => topSettleRef.current?.(), [])
 
-  const beginNavigation = useCallback(
-    (edge: ScrollLayoutAnchor) => {
-      const operation = coordinator.begin('navigate', { edge })
-      operationRef.current = operation
-      operation?.onCancel(() => {
-        bottomSettleRef.current?.()
-        topSettleRef.current?.()
-        pendingBottomRef.current = false
-      })
-    },
-    [coordinator],
-  )
+  const beginNavigation = useCallback((edge: ScrollLayoutAnchor) => {
+    const operation = coordinator.begin('navigate', { edge })
+    operationRef.current = operation
+    operation?.onCancel(() => {
+      bottomSettleRef.current?.()
+      topSettleRef.current?.()
+      pendingBottomRef.current = false
+    })
+  }, [coordinator])
 
   const followToBottom = useCallback(() => {
     beginNavigation('bottom')

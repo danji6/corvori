@@ -5,12 +5,14 @@ import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
 import { _saveMeta } from '@cv/convex/model/stream/lifecycleMeta'
 import { _complete, _fail } from '@cv/convex/model/stream/lifecycleTerminal'
 import { runDestination } from '@cv/convex/model/tasks/definitions'
+import { messagePosition } from '@cv/core/message-position'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 const taskId = 'task' as Id<'scheduledTasks'>
 const promptId = 'prompt' as Id<'messages'>
 const sessionId = 'session' as Id<'sessions'>
+const segmentId = 'seg_1' as Id<'messageSegments'>
 const streamId = 'stream' as Id<'streams'>
 const execution = { streamId, generation: 1 }
 
@@ -41,6 +43,15 @@ function pendingRun() {
     taskRunId: 'run',
     activeAgentId: 'agent',
     ownerId: 'owner',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('userSessions').push({
     _id: 'member',
@@ -64,6 +75,7 @@ function pendingRun() {
     state: { phase: 'pending' },
     contextBoundaryMessageId: promptId,
     contextBoundaryCreationTime: 10,
+    contextBoundaryPosition: messagePosition({ _id: promptId, _creationTime: 10 }),
   })
   return fixture
 }
@@ -72,7 +84,8 @@ function userMessage(id: string, time: number) {
   return {
     _id: id,
     _creationTime: time,
-    sessionId,
+    segmentId,
+    position: messagePosition({ _id: id, _creationTime: time }),
     sender: { type: 'user', id: 'owner' },
     role: 'user',
     status: 'done',

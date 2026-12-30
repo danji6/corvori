@@ -1,9 +1,10 @@
 import { BouncyButton, FadingGradient, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
 import { CalendarClockIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
-import { SessionStoreProvider, useActiveSession, useLinkedAgents } from '@/hooks/chat'
+import { SessionStoreProvider, useActiveSession, useLinkedAgents, useUserProfile } from '@/hooks/chat'
 import { useNewSession } from '@/hooks/chat/new-session'
-import { useActiveSessionId } from '@/hooks/chat/session'
+import { useRouteSessionId } from '@/hooks/chat/session'
+import { canBranchSession } from '@/lib/chat/messages'
 import { isTasksPath } from '@/lib/chat/paths'
 import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
@@ -208,8 +209,8 @@ function LeftSidebarSessions() {
 }
 
 const RightSidebar = memo(function RightSidebar() {
-  const sessionId = useActiveSessionId()
-  if (sessionId) return <SessionSidebar />
+  const sessionId = useRouteSessionId()
+  if (sessionId) return <SessionSidebar sessionId={sessionId} />
 
   return (
     <Sidebar side='right' collapsedWidth={0}>
@@ -218,27 +219,30 @@ const RightSidebar = memo(function RightSidebar() {
   )
 })
 
-function SessionSidebar() {
+function SessionSidebar({ sessionId }: { sessionId: string }) {
   const account = useAccountId()
   const session = useActiveSession()
+  const profile = useUserProfile()
   const defaultWidth = window.corvori?.browserView
     ? Math.round(window.innerWidth / 2)
-    : undefined
+    : Math.min(560, Math.round(window.innerWidth * 0.42))
   const grant = useQuery(
     api.sessions.browserAccess,
     session ? { sessionId: session._id } : 'skip',
   )
+  const canStartSideChat = canBranchSession(session, profile)
 
   return (
     <ChatSidebar side='right' collapsedWidth={0}>
       <FloatingAgentsStrip />
       <RightSidebarPanel
+        key={sessionId}
         resize={{
           initial: getSidebarState(account, 'right').width ?? defaultWidth,
           save: width => setSidebarState(account, 'right', { width }),
         }}
         session={<SessionPanel />}
-        key={grant ? grant.sessionId + grant.userId + grant.access : 'session'}
+        canStartSideChat={canStartSideChat}
         grant={grant ?? undefined}
       />
     </ChatSidebar>

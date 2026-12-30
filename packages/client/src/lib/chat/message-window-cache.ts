@@ -19,8 +19,11 @@ function getClientMap(convex: ConvexReactClient): Map<string, WindowRange[]> {
 function sessionKey(
   accountId: string | null | undefined,
   sessionId: Id<'sessions'>,
+  afterPosition?: string,
 ): string {
-  return `${accountId ?? ''}:${sessionId}`
+  return afterPosition === undefined
+    ? `${accountId ?? ''}:${sessionId}`
+    : `${accountId ?? ''}:${sessionId}:${afterPosition}`
 }
 
 /** Records a live window's settled page ranges so returning to the session skips bootstrap. */
@@ -29,12 +32,13 @@ export function rememberLiveWindowRanges(
   accountId: string | null | undefined,
   sessionId: Id<'sessions'>,
   pages: WindowPage[],
+  afterPosition?: string,
 ): void {
   if (pages.length === 0 || pages.some((page) => page.split || !page.data)) {
     return
   }
   const map = getClientMap(convex)
-  const key = sessionKey(accountId, sessionId)
+  const key = sessionKey(accountId, sessionId, afterPosition)
   map.delete(key)
   map.set(
     key,
@@ -52,16 +56,17 @@ export function restoreCachedLiveWindowPages(
   convex: ConvexReactClient,
   accountId: string | null | undefined,
   sessionId: Id<'sessions'>,
+  afterPosition?: string,
 ): WindowPage[] | null {
   const map = rememberedByClient.get(convex)
   if (!map) return null
-  const key = sessionKey(accountId, sessionId)
+  const key = sessionKey(accountId, sessionId, afterPosition)
   const ranges = map.get(key)
   if (!ranges?.length) return null
 
   const pages: WindowPage[] = []
   for (const range of ranges) {
-    const request = rangeRequest(sessionId, range, 'newer')
+    const request = rangeRequest(sessionId, range, 'newer', false, afterPosition)
     const data = convex
       .watchQuery(request.query, request.args)
       .localQueryResult() as WindowResult | Error | undefined
@@ -83,6 +88,12 @@ export function hasCachedLiveWindow(
   convex: ConvexReactClient,
   accountId: string | null | undefined,
   sessionId: Id<'sessions'>,
+  afterPosition?: string,
 ): boolean {
-  return restoreCachedLiveWindowPages(convex, accountId, sessionId) !== null
+  return restoreCachedLiveWindowPages(
+    convex,
+    accountId,
+    sessionId,
+    afterPosition,
+  ) !== null
 }

@@ -7,6 +7,7 @@ import { sharedSessionId } from '../../lib/subagent'
 import type { ShellDeliveryPositionArgs } from '../../validators/shell'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getActiveStream } from '../session/memberships'
+import { canReadSegmentMessage } from '../session/segmentReader'
 import { ownsExecution } from '../stream/execution'
 import type { ShellReadPosition } from '../tool/shellContracts'
 import { release } from './jobs'
@@ -18,7 +19,7 @@ type Reader = {
 }
 
 type HistoryView = {
-  boundary?: number
+  boundary?: string
   processingMessageId?: Id<'messages'>
 }
 
@@ -45,18 +46,17 @@ function isFinalShellRead(part: unknown): part is FinalShellReadPart {
   if (!part || typeof part !== 'object') return false
 
   const result = part as ShellReadPart
-  const completed =
-    (result.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE ||
-      result.type === ToolNames.SHELL_TOOL_PART_TYPE) &&
-    result.state === 'output-available' &&
-    result.output?.status !== 'running'
+  const completed = (result.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
+    || result.type === ToolNames.SHELL_TOOL_PART_TYPE)
+    && result.state === 'output-available'
+    && result.output?.status !== 'running'
 
   return (
-    completed &&
-    !result.preliminary &&
-    typeof result.toolCallId === 'string' &&
-    typeof result.output === 'object' &&
-    result.output !== null
+    completed
+    && !result.preliminary
+    && typeof result.toolCallId === 'string'
+    && typeof result.output === 'object'
+    && result.output !== null
   )
 }
 
@@ -106,36 +106,44 @@ export async function readPosition(
   view: HistoryView = {},
   offset?: number,
 ): Promise<ShellReadPosition> {
-  const rows = await ctx.db
-    .query('shellOutputDeliveries')
-    .withIndex('by_reader_job', (q) =>
-      q
-        .eq('sessionId', reader.sessionId)
-        .eq('agentId', reader.agentId)
-        .eq('workspaceId', reader.workspaceId)
-        .eq('jobId', jobId),
-    )
-    .collect()
+  const [session, rows] = await Promise.all([
+    ctx.db.get(reader.sessionId),
+    ctx.db
+      .query('shellOutputDeliveries')
+      .withIndex('by_reader_job', (q) =>
+        q
+          .eq('sessionId', reader.sessionId)
+          .eq('agentId', reader.agentId)
+          .eq('workspaceId', reader.workspaceId)
+          .eq('jobId', jobId))
+      .collect(),
+  ])
 
   const sources = new Map<Id<'messages'>, Doc<'messages'> | null>()
   const ranges: ShellOutputRange[] = []
   for (const row of rows) {
-    if (!sources.has(row.messageId))
-      sources.set(row.messageId, await ctx.db.get(row.messageId))
+    if (!sources.has(row.messageId)) {
+      const doc = await ctx.db.get(row.messageId)
+      const visible = doc
+        && (!session || (await canReadSegmentMessage(ctx, session, doc)))
+      sources.set(row.messageId, visible ? doc : null)
+    }
 
     const source = sources.get(row.messageId)
     if (!source || source.selectedVersion !== row.version) continue
 
-    const userKilled =
-      source.extra && 'userKilled' in source.extra && source.extra.userKilled
+    const userKilled = source.extra && 'userKilled' in source.extra
+      && source.extra.userKilled
 
-    if (source.hidden || source.contextEligible === false || userKilled)
+    if (source.hidden || source.contextEligible === false || userKilled) {
       continue
+    }
 
     const processing = source._id === view.processingMessageId
     if (!processing && source.status !== 'done') continue
-    if (!processing && source._creationTime > (view.boundary ?? Infinity))
+    if (!processing && view.boundary !== undefined && source.position > view.boundary) {
       continue
+    }
 
     ranges.push(row.range)
   }
@@ -163,7 +171,7 @@ export async function executionPosition(
     },
     args.jobId,
     {
-      boundary: stream.contextBoundaryCreationTime,
+      boundary: stream.contextBoundaryPosition,
       processingMessageId: stream.state.processingMessageId,
     },
     args.offset,
@@ -211,8 +219,7 @@ export async function recordDelivery(
       q
         .eq('messageId', source.messageId)
         .eq('version', source.version)
-        .eq('partId', source.partId),
-    )
+        .eq('partId', source.partId))
     .unique()
   if (previous) return
 
@@ -244,8 +251,7 @@ export async function recordToolDeliveries(
         {
           sessionId: stream.sessionId,
           agentId: stream.agentId,
-          workspaceId:
-            session.workspace?.workspaceId ?? sharedSessionId(session),
+          workspaceId: session.workspace?.workspaceId ?? sharedSessionId(session),
           messageId: row.messageId,
           version: row.version,
           partId: result.toolCallId,
@@ -302,8 +308,7 @@ export async function removeDeliveriesForParts(
         q
           .eq('messageId', args.messageId)
           .eq('version', args.version)
-          .eq('partId', partId),
-      )
+          .eq('partId', partId))
       .unique()
     if (delivery) await ctx.db.delete(delivery._id)
   }

@@ -1,14 +1,7 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  duplicateAuthorProfiles,
-  removeAuthorProfiles,
-} from '@cv/convex/model/session/authorProfileLifecycle'
-import {
-  confirmProfileAvatar,
-  getEditableProfile,
-  getProfile,
-  updateProfile,
-} from '@cv/convex/model/session/authorProfiles'
+import { duplicateSessionProfiles, removeSessionProfiles } from '@cv/convex/model/session/authorProfileLifecycle'
+import { confirmProfileAvatar, getEditableProfile, getProfile, updateProfile } from '@cv/convex/model/session/authorProfiles'
+import { gcSegmentBatch, releaseSegments } from '@cv/convex/model/session/segmentGc'
 import type { MessageSender } from '@cv/convex/validators/messages'
 import { describe, expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -32,8 +25,26 @@ function fixture() {
   }
   rows('users').push({ _id: 'owner', subject: 'owner' })
   rows('sessions').push(
-    { _id: sessionId, ownerId: owner.id },
-    { _id: otherSession, ownerId: owner.id },
+    {
+      _id: sessionId,
+      ownerId: owner.id,
+      tailSegmentId: 'seg_1',
+      segments: [{ segmentId: 'seg_1' }],
+    },
+    {
+      _id: otherSession,
+      ownerId: owner.id,
+      tailSegmentId: 'seg_2',
+      segments: [{ segmentId: 'seg_2' }],
+    },
+  )
+  rows('messageSegments').push(
+    { _id: 'seg_1', originSessionId: sessionId },
+    { _id: 'seg_2', originSessionId: otherSession },
+  )
+  rows('sessionSegments').push(
+    { _id: 'ss_1', sessionId, segmentId: 'seg_1', order: 0 },
+    { _id: 'ss_2', sessionId: otherSession, segmentId: 'seg_2', order: 0 },
   )
   rows('userSessions').push(
     { _id: '1', sessionId, userId: owner.id },
@@ -54,7 +65,7 @@ function fixture() {
   rows('sessionAgents').push({ _id: 'link', sessionId, agentId: agent.id })
   rows('sessionAuthors').push({
     _id: archived.id,
-    sessionId,
+    segmentId: 'seg_1',
     name: 'From archive',
     kind: 'agent',
   })
@@ -87,7 +98,7 @@ describe('session author profiles', () => {
     await updateProfile(ctx, { ...target, avatar: 'clear' })
     expect(rows('sessionProfiles')[0]?.avatarId).toBeNull()
     await db.patch('settings', { avatarId: updatedGlobalAvatar })
-    await duplicateAuthorProfiles(ctx, sessionId, otherSession)
+    await duplicateSessionProfiles(ctx, sessionId, otherSession)
 
     expect((await getProfile(ctx, target))?.avatarId).toBeUndefined()
     expect(
@@ -165,12 +176,18 @@ describe('session author profiles', () => {
     ).toBeNull()
     await updateProfile(memberCtx, { ...target, name: 'Agent in this chat' })
 
-    rows('messages').push({ _id: 'historical', sessionId, sender: agent })
+    rows('messages').push({ _id: 'historical', segmentId: 'seg_1', sender: agent })
     rows('messages').push({
       _id: 'reply',
-      sessionId,
+      segmentId: 'seg_1',
       sender: owner,
-      replyTo: { sender: member },
+      replyQuotes: [{ sender: member }],
+    })
+    rows('messageQuoteLinks').push({
+      _id: 'quote_link_1',
+      messageId: 'reply',
+      segmentId: 'seg_1',
+      sender: member,
     })
     await db.delete('link')
     await db.delete('2')
@@ -204,8 +221,8 @@ describe('session author profiles', () => {
     ).toBeNull()
   })
 
-  test('copies profiles independently and releases shared avatars after the last reference', async () => {
-    const { ctx, rows, deleted } = fixture()
+  test('copies session overrides independently and releases shared avatars after the last reference', async () => {
+    const { ctx, db, rows, deleted } = fixture()
     rows('avatars').push({
       _id: 'shared',
       storageId: 'png',
@@ -214,24 +231,32 @@ describe('session author profiles', () => {
     rows('sessionAuthors')[0].avatarId = 'shared'
     await updateProfile(ctx, { sessionId, sender: owner, name: 'Session name' })
 
-    const remap = await duplicateAuthorProfiles(ctx, sessionId, otherSession)
-    const copy = remap(archived)
-    expect(copy).not.toEqual(archived)
-    await updateProfile(ctx, {
+    // Share seg_1 with otherSession (zero-copy branch) and duplicate overrides.
+    rows('sessionSegments').push({
+      _id: 'ss_shared',
       sessionId: otherSession,
-      sender: copy,
-      name: 'Copy name',
+      segmentId: 'seg_1',
+      order: 1,
     })
+    await duplicateSessionProfiles(ctx, sessionId, otherSession)
     expect(
-      await getProfile(ctx, { sessionId, sender: archived }),
-    ).toMatchObject({ name: 'From archive' })
+      await getProfile(ctx, { sessionId: otherSession, sender: archived }),
+    ).toMatchObject({ name: 'From archive', avatarId: 'shared' })
     expect(
       await getProfile(ctx, { sessionId: otherSession, sender: owner }),
     ).toMatchObject({ name: 'Session name' })
 
-    await removeAuthorProfiles(ctx, sessionId)
+    // Deleting sessionId leaves seg_1 referenced by otherSession, keeping avatar alive.
+    await db.delete('ss_1')
+    await removeSessionProfiles(ctx, sessionId)
+    await releaseSegments(ctx, ['seg_1' as Id<'messageSegments'>])
     expect(deleted).toEqual([])
-    await removeAuthorProfiles(ctx, otherSession)
+
+    // Deleting otherSession drops the last reference to seg_1, scheduling GC to release the avatar.
+    await db.delete('ss_shared')
+    await removeSessionProfiles(ctx, otherSession)
+    await releaseSegments(ctx, ['seg_1' as Id<'messageSegments'>])
+    await gcSegmentBatch(ctx, 'seg_1' as Id<'messageSegments'>)
     expect(deleted).toEqual(['png'])
     expect(rows('avatars')).toEqual([])
   })

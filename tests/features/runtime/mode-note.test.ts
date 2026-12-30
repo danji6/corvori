@@ -66,11 +66,21 @@ function transcript() {
   let time = 0
   const insert = db.insert
   db.insert = (table, fields) => insert(table, { _creationTime: ++time, ...fields })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
   rows('sessions').push({
     _id: sessionId,
     ownerId: ctx.userId,
     activeAgentId: 'agent',
     title: 'Planning chat',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('agents').push({ _id: 'agent', ownerId: ctx.userId, name: 'Agent' })
   rows('sessionAgents').push({ _id: 'link', sessionId, agentId: 'agent' })
@@ -293,7 +303,7 @@ async function retry(
   f: Awaited<ReturnType<typeof planningChat>>,
   messageId: Id<'messages'>,
 ) {
-  const streamId = (await retryMessage(f.ctx, { messageId }))!
+  const streamId = (await retryMessage(f.ctx, { sessionId, messageId }))!
   const row = (await f.db.get(streamId))!
   Object.assign(f.execution, { streamId, generation: row.generation })
   expect(await _claim(f.ctx, f.execution)).toBeTruthy()

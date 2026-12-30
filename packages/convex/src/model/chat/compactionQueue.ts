@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error, sanitizeChatError } from '../../errors'
 import type { QueuedCommand } from '../../validators/commands'
+import { canReadSegmentMessage } from '../session/segmentReader'
 import { getState, patchState } from '../session/state'
 import { latestHistoryAnchor } from '../stream/historyBoundary'
 import { earliestUnconsumedMessage } from '../stream/lifecycleReservations'
@@ -10,11 +11,16 @@ import { executeCompact } from './send'
 
 export async function findQueuedCompaction(
   ctx: QueryCtx,
+  session: Doc<'sessions'> | null,
   queue: QueuedCommand[],
 ) {
   for (const entry of queue) {
     if (entry.name !== 'compact') continue
-    if (!entry.messageId || await ctx.db.get(entry.messageId)) return entry
+    if (!entry.messageId) return entry
+    const chip = await ctx.db.get(entry.messageId)
+    if (chip && (!session || (await canReadSegmentMessage(ctx, session, chip)))) {
+      return entry
+    }
   }
 }
 
@@ -22,8 +28,12 @@ export async function readQueuedCompaction(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
 ) {
-  const queue = (await getState(ctx, sessionId))?.commandQueue ?? []
-  return { queue, entry: await findQueuedCompaction(ctx, queue) }
+  const [session, state] = await Promise.all([
+    ctx.db.get(sessionId),
+    getState(ctx, sessionId),
+  ])
+  const queue = state?.commandQueue ?? []
+  return { queue, entry: await findQueuedCompaction(ctx, session, queue) }
 }
 
 /** Removes a selected request along with any duplicates left by older versions. */
@@ -45,6 +55,7 @@ export async function removeQueuedCompactions(
       entry.messageId,
       'cancelled',
       'Another compaction was selected',
+      sessionId,
     )
   }
 }
@@ -77,7 +88,9 @@ export async function startQueuedCompaction(
       options,
     )
     if (!streamId) error('Session is busy', 409)
-    if (entry.messageId) await markCommandChip(ctx, entry.messageId, 'ran')
+    if (entry.messageId) {
+      await markCommandChip(ctx, entry.messageId, 'ran', undefined, session._id)
+    }
     return true
   } catch (err) {
     if (entry.messageId) {
@@ -86,6 +99,7 @@ export async function startQueuedCompaction(
         entry.messageId,
         'failed',
         sanitizeChatError(err),
+        session._id,
       )
     }
     return false
@@ -103,7 +117,7 @@ export async function followUpAfterCompaction(
   const boundary = await latestHistoryAnchor(
     ctx,
     source.sessionId,
-    unread._creationTime,
+    unread.position,
   )
   return {
     boundaryId: boundary?._id ?? source.contextBoundaryMessageId,

@@ -1,11 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  deleteMessageAttachment,
-  deleteMessageParts,
-  deleteWorkGroup,
-  editMessage,
-  editMessagePart,
-} from '@cv/convex/model/chat'
+import { deleteMessageAttachment, deleteMessageParts, deleteWorkGroup, editMessage, editMessagePart } from '@cv/convex/model/chat'
 import { messageFileKey } from '@cv/core/attachments'
 import { transcriptPartKey } from '@cv/core/transcript-parts'
 import { describe, expect, test } from 'bun:test'
@@ -13,18 +7,38 @@ import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 
 type Row = Record<string, unknown> & { _id: string }
 
+const SESSION_ID = 'session_1' as never
+const SEGMENT_ID = 'seg_1'
+
 /** Fakes enough of the db for `requireMessageMutation` + segment writes. */
 function mutationCtx(
   { message, segments }: { message: Row; segments: Row[] },
   userId = 'user_1',
 ) {
-  const session = { _id: message.sessionId, ownerId: 'user_1', settings: {} }
+  const sessionId = (message.sessionId as string | undefined) ?? 'session_1'
+  const segmentId = (message.segmentId as string | undefined) ?? SEGMENT_ID
+  const session = {
+    _id: sessionId,
+    ownerId: 'user_1',
+    settings: {},
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  }
+  const messageSegment: Row = { _id: segmentId, originSessionId: sessionId }
+  const sessionSegment: Row = {
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  }
   const patches: Array<{ id: string; patch: Record<string, unknown> }> = []
   const deletes: string[] = []
   const rows = [...segments]
   const byId = new Map<string, Row>([
     [message._id, message],
-    [session._id as string, session as never],
+    [session._id, session as never],
+    [segmentId, messageSegment],
+    [sessionSegment._id, sessionSegment],
     ['state_1', { _id: 'state_1', sessionId: session._id, stepCount: 0 }],
     ...rows.map((row) => [row._id, row] as const),
   ])
@@ -52,6 +66,10 @@ function mutationCtx(
             captured[field] = value
             return q
           },
+          gt: () => q,
+          gte: () => q,
+          lt: () => q,
+          lte: () => q,
         }
         const chain = {
           withIndex: (_index: string, fn?: (query: typeof q) => typeof q) => {
@@ -69,25 +87,31 @@ function mutationCtx(
               return (
                 rows.find(
                   (row) =>
-                    row.messageId === captured.messageId &&
-                    row.version === captured.version &&
-                    row.segmentIndex === captured.segmentIndex,
+                    row.messageId === captured.messageId
+                    && row.version === captured.version
+                    && row.segmentIndex === captured.segmentIndex,
                 ) ?? null
               )
             }
             return null
           },
           collect: async () => {
+            if (table === 'sessionSegments') {
+              return captured.sessionId === session._id
+                ? [sessionSegment]
+                : []
+            }
             if (table === 'messageContents') {
               return rows.filter(
                 (row) =>
-                  row.messageId === captured.messageId &&
-                  (captured.version === undefined ||
-                    row.version === captured.version),
+                  row.messageId === captured.messageId
+                  && (captured.version === undefined
+                    || row.version === captured.version),
               )
             }
             return []
           },
+          [Symbol.asyncIterator]: async function*() {},
         }
         return chain
       },
@@ -104,7 +128,8 @@ const text = (value: string) => ({ type: 'text', text: value })
 function fixture() {
   const message: Row = {
     _id: 'm_1',
-    sessionId: 'session_1',
+    segmentId: SEGMENT_ID,
+    position: '000000000000001!m_1!2',
     status: 'done',
     role: 'assistant',
     sender: { type: 'agent', id: 'agent_1' },
@@ -114,6 +139,7 @@ function fixture() {
   const segments: Row[] = [
     {
       _id: 'c_0',
+      segmentId: SEGMENT_ID,
       messageId: 'm_1',
       version: 1,
       segmentIndex: 0,
@@ -121,6 +147,7 @@ function fixture() {
     },
     {
       _id: 'c_1',
+      segmentId: SEGMENT_ID,
       messageId: 'm_1',
       version: 1,
       segmentIndex: 1,
@@ -135,6 +162,7 @@ describe('deleteMessageParts', () => {
     const { ctx, rows } = mutationCtx(fixture())
 
     const deleted = await deleteMessageParts(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       addresses: [
         { segmentIndex: 0, partIndex: 1 },
@@ -161,6 +189,7 @@ describe('deleteMessageParts', () => {
     }))
     const { ctx, rows } = mutationCtx(data)
     await deleteMessageParts(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       addresses: [{ segmentIndex: 0, partIndex: 0 }],
     })
@@ -171,6 +200,7 @@ describe('deleteMessageParts', () => {
     const { ctx, rows, deletes } = mutationCtx(fixture())
 
     const deleted = await deleteMessageParts(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       addresses: [],
       from: { segmentIndex: 0, partIndex: 1 },
@@ -188,6 +218,7 @@ describe('deleteMessageParts', () => {
     data.segments = [{ ...data.segments[0], parts: [{ type: 'step-start' }] }]
     const { ctx, deletes } = mutationCtx(data)
     const deleted = await deleteMessageParts(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       addresses: [{ segmentIndex: 0, partIndex: 1 }],
     })
@@ -199,6 +230,7 @@ describe('deleteMessageParts', () => {
     const { ctx, deletes } = mutationCtx(fixture())
 
     const deleted = await deleteMessageParts(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       addresses: [],
       from: { segmentIndex: 0, partIndex: 0 },
@@ -211,7 +243,7 @@ describe('deleteMessageParts', () => {
 
 test('work group deletion rejects a changed report before changing the source', async () => {
   const { message, segments } = fixture()
-  const report = { ...message, _id: 'm_2' }
+  const report = { ...message, _id: 'm_2', position: '000000000000002!m_2!2' }
   const reportSegment = {
     ...segments[0],
     _id: 'c_2',
@@ -221,7 +253,18 @@ test('work group deletion rejects a changed report before changing the source', 
   const { ctx, rows } = lifecycleDatabase({
     messages: [message, report],
     messageContents: [...segments, reportSegment],
-    sessions: [{ _id: 'session_1', ownerId: 'user_1' }],
+    messageSegments: [{ _id: SEGMENT_ID, originSessionId: 'session_1' }],
+    sessionSegments: [
+      { _id: 'ss_1', sessionId: 'session_1', segmentId: SEGMENT_ID, order: 0 },
+    ],
+    sessions: [
+      {
+        _id: 'session_1',
+        ownerId: 'user_1',
+        tailSegmentId: SEGMENT_ID,
+        segments: [{ segmentId: SEGMENT_ID }],
+      },
+    ],
     userSessions: [
       {
         _id: 'member_1',
@@ -238,6 +281,7 @@ test('work group deletion rejects a changed report before changing the source', 
   })
   await expect(
     deleteWorkGroup(ownerCtx, {
+      sessionId: SESSION_ID,
       selections: [
         { messageId: message._id as never, segments: [select(1, 2, 'a1')] },
         {
@@ -264,6 +308,7 @@ describe('deleteMessageAttachment', () => {
   const second = { ...first, url: 'attachment:b', attachmentId: 'b' }
   const caption = text('Keep this caption')
   const selection = {
+    sessionId: SESSION_ID,
     messageId: 'm_1' as never,
     address: { segmentIndex: 1, partIndex: 1 },
     expectedVersion: 1,
@@ -283,7 +328,18 @@ describe('deleteMessageAttachment', () => {
     const { ctx, rows, deletedStorage } = lifecycleDatabase({
       messages: [message],
       messageContents: segments,
-      sessions: [{ _id: 'session_1', ownerId: 'user_1' }],
+      messageSegments: [{ _id: SEGMENT_ID, originSessionId: 'session_1' }],
+      sessionSegments: [
+        { _id: 'ss_1', sessionId: 'session_1', segmentId: SEGMENT_ID, order: 0 },
+      ],
+      sessions: [
+        {
+          _id: 'session_1',
+          ownerId: 'user_1',
+          tailSegmentId: SEGMENT_ID,
+          segments: [{ segmentId: SEGMENT_ID }],
+        },
+      ],
       userSessions: [
         {
           _id: 'member_1',
@@ -293,8 +349,18 @@ describe('deleteMessageAttachment', () => {
         },
       ],
       attachments: [
-        { _id: 'a', messageId: message._id, fileId: 'file_a' },
-        { _id: 'b', messageId: message._id, fileId: 'file_b' },
+        {
+          _id: 'a',
+          segmentId: SEGMENT_ID,
+          messageId: message._id,
+          fileId: 'file_a',
+        },
+        {
+          _id: 'b',
+          segmentId: SEGMENT_ID,
+          messageId: message._id,
+          fileId: 'file_b',
+        },
       ],
       attachmentFiles: [
         { _id: 'file_a', storageId: 'blob_a' },
@@ -358,6 +424,7 @@ describe('editMessagePart', () => {
     const { ctx, rows } = mutationCtx(fixture())
 
     await editMessagePart(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       segmentIndex: 1,
       partIndex: 1,
@@ -373,6 +440,7 @@ describe('editMessagePart', () => {
 
     expect(
       editMessagePart(ctx, {
+        sessionId: SESSION_ID,
         messageId: 'm_1' as never,
         segmentIndex: 5,
         partIndex: 0,
@@ -387,14 +455,15 @@ describe('editMessagePart', () => {
     data.segments[1].parts = [text('Caption')]
     const { ctx, rows, deletes } = mutationCtx(data)
 
-    const deleted = await editMessagePart(ctx, {
+    const result = await editMessagePart(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       segmentIndex: 1,
       partIndex: 0,
       text: '\n ',
     })
 
-    expect(deleted).toBe(false)
+    expect(result.deleted).toBe(false)
     expect(deletes).toEqual(['c_1'])
     expect(rows).toEqual([data.segments[0]])
   })
@@ -405,14 +474,15 @@ describe('editMessagePart', () => {
     data.segments[1].parts = [text('Final block')]
     const { ctx, rows, deletes } = mutationCtx(data)
 
-    const deleted = await editMessagePart(ctx, {
+    const result = await editMessagePart(ctx, {
+      sessionId: SESSION_ID,
       messageId: 'm_1' as never,
       segmentIndex: 1,
       partIndex: 0,
       text: '',
     })
 
-    expect(deleted).toBe(true)
+    expect(result.deleted).toBe(true)
     expect(rows).toBeEmpty()
     expect(deletes).toContain('m_1')
   })
@@ -425,6 +495,7 @@ test('saving a blank message deletes it and all its versions', async () => {
   const { ctx, rows, deletes } = mutationCtx(data)
 
   const deleted = await editMessage(ctx, {
+    sessionId: SESSION_ID,
     messageId: 'm_1' as never,
     content: ' \n\t ',
   })
@@ -440,7 +511,7 @@ test('a blank edit still requires permission to change the message', async () =>
   const { ctx, deletes } = mutationCtx(data, 'another_user')
 
   await expect(
-    editMessage(ctx, { messageId: 'm_1' as never, content: '' }),
+    editMessage(ctx, { sessionId: SESSION_ID, messageId: 'm_1' as never, content: '' }),
   ).rejects.toThrow('Forbidden')
   expect(deletes).toBeEmpty()
 })
@@ -452,12 +523,12 @@ describe('removing a reply quote while editing', () => {
     const { message, segments } = fixture()
     message.sender = { type: 'user', id: 'user_1' }
     message.contextEligible = true
-    message.replyTo = {
+    message.replyQuotes = [{
       target: { id: 'original', creationTime: 1 },
       sender: { type: 'agent', id: 'agent_1' },
       senderName: 'Agent',
       text: 'Original message',
-    }
+    }]
     segments[1].parts = [
       { type: 'file', url: 'attachment:a', attachmentId: 'a' },
       text('Keep  **this** formatting'),
@@ -470,13 +541,13 @@ describe('removing a reply quote while editing', () => {
     const originalSegments = structuredClone(segments)
     const { ctx, patches, rows } = mutationCtx({ message, segments })
 
-    await editMessage(ctx, { messageId, removeReplyQuote: true })
-    await editMessage(ctx, { messageId, removeReplyQuote: true })
+    await editMessage(ctx, { sessionId: SESSION_ID, messageId, removeReplyQuote: true })
+    await editMessage(ctx, { sessionId: SESSION_ID, messageId, removeReplyQuote: true })
 
-    expect(message.replyTo).toBeUndefined()
+    expect(message.replyQuotes).toBeUndefined()
     expect(rows).toEqual(originalSegments)
     expect(patches).toEqual([
-      { id: messageId, patch: { replyTo: undefined } },
+      { id: messageId, patch: { replyQuotes: undefined } },
       { id: 'state_1', patch: { completedHistoryRevision: 1 } },
     ])
   })
@@ -486,6 +557,7 @@ describe('removing a reply quote while editing', () => {
     const { ctx, patches, rows } = mutationCtx(data)
 
     await editMessagePart(ctx, {
+      sessionId: SESSION_ID,
       messageId,
       segmentIndex: 1,
       partIndex: 1,
@@ -493,7 +565,7 @@ describe('removing a reply quote while editing', () => {
       removeReplyQuote: true,
     })
 
-    expect(data.message.replyTo).toBeUndefined()
+    expect(data.message.replyQuotes).toBeUndefined()
     expect(rows[0].parts).toEqual([text('a0'), text('a1')])
     expect(rows[1].parts).toEqual([
       { type: 'file', url: 'attachment:a', attachmentId: 'a' },
@@ -509,9 +581,9 @@ describe('removing a reply quote while editing', () => {
     const { ctx, patches } = mutationCtx(data, 'another_user')
 
     await expect(
-      editMessage(ctx, { messageId, removeReplyQuote: true }),
+      editMessage(ctx, { sessionId: SESSION_ID, messageId, removeReplyQuote: true }),
     ).rejects.toThrow('Forbidden')
-    expect(data.message.replyTo).toBeDefined()
+    expect(data.message.replyQuotes).toBeDefined()
     expect(patches).toHaveLength(0)
   })
 })

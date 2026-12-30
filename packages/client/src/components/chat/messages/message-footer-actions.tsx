@@ -1,6 +1,6 @@
-import { TooltipButton } from '@/components/ui'
+import { DropdownMenu, TooltipButton } from '@/components/ui'
 import { CopyButton } from '@/components/ui/copy-button'
-import { ArrowReloadHorizontalIcon, GitBranchIcon } from '@/components/ui/icons'
+import { ArrowReloadHorizontalIcon, GitBranchIcon, MessagesSquareIcon } from '@/components/ui/icons'
 import { useMessageStore, useRetryMessage } from '@/hooks/chat'
 import { extractTextFromMessage } from '@/lib/chat'
 import type { MessageRow } from '@/lib/chat/rows'
@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import type { UIMessage } from 'ai'
 import { useSyncExternalStore } from 'react'
 
-import { useConfirmBranch } from './branch-confirmation'
+import { useBranchActions } from './branch-confirmation'
 import { useMessage } from './message-context'
 
 const ACTION_BUTTON_CLASS =
@@ -81,7 +81,7 @@ export function MessageFooterActions({
   const store = useMessageStore()
   const rows = useSyncExternalStore(store.subscribe, store.getRows)
   const retryMessage = useRetryMessage()
-  const confirmBranch = useConfirmBranch()
+  const branchActions = useBranchActions()
 
   const copyText = copyableFooterText(
     message,
@@ -118,15 +118,47 @@ export function MessageFooterActions({
           <ArrowReloadHorizontalIcon />
         </TooltipButton>
       )}
-      {canBranch && (
-        <TooltipButton
-          variant='stealth'
-          tooltip='Branch session'
-          className={ACTION_BUTTON_CLASS}
-          onClick={() => confirmBranch?.(branchMessageId)}
-        >
-          <GitBranchIcon />
-        </TooltipButton>
+      {canBranch && branchActions && (
+        branchActions.branchAsSideChat
+          ? (
+            <DropdownMenu>
+              <DropdownMenu.Trigger
+                render={
+                  <TooltipButton
+                    variant='stealth'
+                    tooltip='Branch'
+                    className={ACTION_BUTTON_CLASS}
+                  >
+                    <GitBranchIcon />
+                  </TooltipButton>
+                }
+              />
+              <DropdownMenu.Content align='end' side='top' className='min-w-44'>
+                <DropdownMenu.Item
+                  onClick={() => branchActions.branchAsSideChat?.(branchMessageId)}
+                >
+                  <MessagesSquareIcon />
+                  As side chat
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  onClick={() => branchActions.branchAsSession(branchMessageId)}
+                >
+                  <GitBranchIcon />
+                  As new session
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          )
+          : (
+            <TooltipButton
+              variant='stealth'
+              tooltip='Branch session'
+              className={ACTION_BUTTON_CLASS}
+              onClick={() => branchActions.branchAsSession(branchMessageId)}
+            >
+              <GitBranchIcon />
+            </TooltipButton>
+          )
       )}
     </div>
   )

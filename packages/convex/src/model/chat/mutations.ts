@@ -8,85 +8,120 @@ import type { AuthMutationCtx } from '../../functions'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs, EditMessageArgs, EditMessagePartArgs } from '../../validators/messages'
 import * as Attachments from '../attachments/files'
 import { deleteLinkPreviewImages } from '../linkPreviews/records'
-import { allVersionParts, deleteVersions, getSegmentRow, invalidateCompletedHistory, listSelectedSegments, replaceSelectedContent, setSegmentParts } from '../messageContents'
+import { allVersionParts, getSegmentRow, invalidateCompletedHistory, listSelectedSegments, replaceSelectedContent, setSegmentParts } from '../messageContents'
 import { hasMessageScript } from '../messages'
 import { removePresentationParts } from '../planPresentationParts'
 import { getBySession as getPlan } from '../plans'
 import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
-import { cancelByMessage } from '../scheduledEvents'
 import * as Memberships from '../session/memberships'
 import { refreshMessagePreviews } from '../session/messagePreviews'
+import { detachFrozenMessages, ensureWritableMessage, isMessageMutableInPlace, truncateFrozenSlicesFrom } from '../session/segmentCow'
+import { deleteMessageRecords } from '../session/segmentGc'
+import { canReadSegmentMessage, listMessagesInRange } from '../session/segmentReader'
+import { findMessageSlice, positionInSlice, requireTailSegmentId, sessionSlices } from '../session/segments'
 import { removeDeliveriesForParts } from '../shell/outputDeliveries'
+import { releaseStorageBlob } from '../storageBlobRefs'
 import { releaseAnchoredContextNotes } from '../stream/contextNotes'
 import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
 import { refreshSegmentMentions } from './mentions'
-import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
-import { removeQuoteLinks, replaceReplyQuotes } from './quoteLinks'
+import { assertRangeDeletable, canModerate, requireEditable, requireMessageMutation } from './messageMutationGuards'
+import { replaceReplyQuotes } from './quoteLinks'
 import { forgetQuotedMessage } from './replies'
 
 export { assertRangeDeletable } from './messageMutationGuards'
 
 /** @returns true when the edit deleted the message. */
 export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
-  const { message } = await requireMessageMutation(ctx, args.messageId)
-  requireEditable(message)
+  const { message: original, session } = await requireMessageMutation(
+    ctx,
+    args.sessionId,
+    args.messageId,
+  )
+  requireEditable(original)
+
   if (args.content === undefined) {
     if (!args.removeReplyQuote) error('Message content is required', 400)
+    if (!original.replyQuotes?.length) return false
+    const { message } = await ensureWritableMessage(ctx, session, original)
     if (await clearReplyQuote(ctx, message)) {
-      await invalidateCompletedHistory(ctx, message)
+      await invalidateCompletedHistory(ctx, session._id, message)
     }
     return false
   }
   if (!args.content.trim()) {
-    await deleteMessagesAndRefresh(ctx, message.sessionId, [message])
+    await deleteSessionMessages(ctx, session, [original])
     return true
   }
 
+  const { message } = await ensureWritableMessage(ctx, session, original)
   const parts = [{ type: 'text', text: args.content }]
 
   const segments = await listSelectedSegments(ctx, message)
   const removed = segments.flatMap((segment) => segment.parts)
   await removePresentationParts(ctx, message, removed)
-  await deleteToolOutput(ctx, removed)
-  await replaceSelectedContent(ctx, message, parts)
+  await deleteToolOutput(ctx, message._id, removed)
+  await replaceSelectedContent(ctx, session._id, message, parts)
   if (segments[0]) {
-    await refreshSegmentMentions(ctx, message.sessionId, segments[0], parts)
+    await refreshSegmentMentions(ctx, session._id, segments[0], parts)
   }
   if (args.removeReplyQuote) await clearReplyQuote(ctx, message)
   await removeUnreferencedAttachmentsForParts(ctx, message._id, removed)
 
   await reserveSegmentEvaluation(ctx, {
+    sessionId: session._id,
     messageId: message._id,
     invokerId: ctx.userId,
     parts,
     version: message.selectedVersion,
     segmentIndex: 0,
   })
+
   return false
 }
 
-/** @returns true when the edit deleted the message. */
+/** @returns deletion status and the effective messageId (which may change on CoW). */
 export async function editMessagePart(
   ctx: AuthMutationCtx,
   args: EditMessagePartArgs,
-) {
-  const { message } = await requireMessageMutation(ctx, args.messageId)
-  requireEditable(message)
-  const row = await getSegmentRow(
+): Promise<{ deleted: boolean; messageId: Id<'messages'> }> {
+  const { message: original, session } = await requireMessageMutation(
     ctx,
-    message._id,
-    message.selectedVersion,
+    args.sessionId,
+    args.messageId,
+  )
+  requireEditable(original)
+
+  const originalRow = await getSegmentRow(
+    ctx,
+    original._id,
+    original.selectedVersion,
     args.segmentIndex,
   )
-  if (!row) error('Not found', 404)
+  if (!originalRow) error('Not found', 404)
 
-  const part = row.parts[args.partIndex]
+  const part = originalRow.parts[args.partIndex]
   if (!isEditablePart(part)) error('Part is not editable', 400)
+
   const { rewriteSource } = args
-  if (rewriteSource) verifyRewriteSource(rewriteSource, message, part.text, args.text)
-  if (!args.text.trim()) return removeEditedPart(ctx, message, args)
+  if (rewriteSource) {
+    verifyRewriteSource(rewriteSource, original, part.text, args.text)
+  }
+  if (!args.text.trim()) {
+    return removeEditedPart(ctx, session, original, args)
+  }
+
+  const { message, cloned } = await ensureWritableMessage(ctx, session, original)
+  const row = cloned
+    ? await getSegmentRow(
+      ctx,
+      message._id,
+      message.selectedVersion,
+      args.segmentIndex,
+    )
+    : originalRow
+  if (!row) error('Not found', 404)
 
   const parts = [...row.parts]
   const {
@@ -96,18 +131,20 @@ export async function editMessagePart(
   } = part
   parts[args.partIndex] = { ...edited, text: args.text }
 
-  await setSegmentParts(ctx, message, row, parts)
-  await refreshSegmentMentions(ctx, message.sessionId, row, parts)
+  await setSegmentParts(ctx, session._id, message, row, parts)
+  await refreshSegmentMentions(ctx, session._id, row, parts)
   if (args.removeReplyQuote) await clearReplyQuote(ctx, message)
 
   await reserveSegmentEvaluation(ctx, {
+    sessionId: session._id,
     messageId: message._id,
     invokerId: ctx.userId,
     parts,
     version: message.selectedVersion,
     segmentIndex: args.segmentIndex,
   })
-  return false
+
+  return { deleted: false, messageId: message._id }
 }
 
 function verifyRewriteSource(
@@ -120,30 +157,36 @@ function verifyRewriteSource(
     error('This message changed. Select the text again.', 409)
   }
   if (hasMessageScript(rewrite)) {
-    error('A rewrite cannot run message scripts. Copy the preview to edit it manually.',
-      400)
+    error(
+      'Cannot run scripts on a rewrite. Copy the preview to edit it manually.',
+      400,
+    )
   }
 }
 
 async function removeEditedPart(
   ctx: AuthMutationCtx,
+  session: Doc<'sessions'>,
   message: Doc<'messages'>,
   args: EditMessagePartArgs,
 ) {
   const segments = await listSelectedSegments(ctx, message)
-  const deleted = await deleteSelectedParts(
+  const outcome = await deleteSelectedParts(
     ctx,
+    session,
     message,
     segments,
     partRemovalFilter([args]),
   )
-  if (!deleted && args.removeReplyQuote) await clearReplyQuote(ctx, message)
-  return deleted
+  if (!outcome.deleted && args.removeReplyQuote) {
+    await clearReplyQuote(ctx, outcome.message)
+  }
+  return { deleted: outcome.deleted, messageId: outcome.message._id }
 }
 
 /** Clears the quote metadata. Content writes already invalidate history. */
 async function clearReplyQuote(ctx: AuthMutationCtx, message: Doc<'messages'>) {
-  if (!message.replyTo && !message.replyQuotes?.length) return false
+  if (!message.replyQuotes?.length) return false
   await replaceReplyQuotes(ctx, message, [])
   return true
 }
@@ -153,23 +196,31 @@ export async function deleteMessageParts(
   ctx: AuthMutationCtx,
   args: DeleteMessagePartsArgs,
 ): Promise<boolean> {
-  const { message } = await requireMessageMutation(ctx, args.messageId)
+  const { message, session } = await requireMessageMutation(
+    ctx,
+    args.sessionId,
+    args.messageId,
+  )
   const segments = await listSelectedSegments(ctx, message)
   if (args.expected) {
     assertPartSelection(message, segments, args.addresses, args.expected)
   }
-  if (!args.from) await assertHistoricalPlanBlocks(ctx, message, segments, args.addresses)
-  return deleteSelectedParts(
+  if (!args.from) {
+    await assertHistoricalPlanBlocks(ctx, session._id, segments, args.addresses)
+  }
+  const { deleted } = await deleteSelectedParts(
     ctx,
+    session,
     message,
     segments,
     partRemovalFilter(args.addresses, args.from),
   )
+  return deleted
 }
 
 async function assertHistoricalPlanBlocks(
   ctx: AuthMutationCtx,
-  message: Doc<'messages'>,
+  sessionId: Id<'sessions'>,
   segments: Doc<'messageContents'>[],
   addresses: DeleteMessagePartsArgs['addresses'],
 ) {
@@ -180,7 +231,7 @@ async function assertHistoricalPlanBlocks(
     )
   )
   if (!selected.length) return
-  const plan = await getPlan(ctx, message.sessionId)
+  const plan = await getPlan(ctx, sessionId)
   if (selected.some(part => part.presentationId === plan?.currentPresentationId)) {
     error('This plan is still awaiting review', 409)
   }
@@ -189,12 +240,12 @@ async function assertHistoricalPlanBlocks(
 /** Removes a work summary's selected steps in a single transaction. */
 export async function deleteWorkGroup(
   ctx: AuthMutationCtx,
-  { selections }: DeleteWorkGroupArgs,
+  { sessionId, selections }: DeleteWorkGroupArgs,
 ) {
   const first = selections[0]
   if (!first) error('The work group is empty.', 400)
 
-  const anchor = await requireMessageMutation(ctx, first.messageId)
+  const anchor = await requireMessageMutation(ctx, sessionId, first.messageId)
   const seen = new Set<Id<'messages'>>()
   const plans = []
 
@@ -206,7 +257,7 @@ export async function deleteWorkGroup(
     const message = messageId === first.messageId
       ? anchor.message
       : await ctx.db.get(messageId)
-    if (!message || message.sessionId !== anchor.session._id) {
+    if (!message || !(await canReadSegmentMessage(ctx, anchor.session, message))) {
       error('This group has changed. Reopen the menu and try again.', 409)
     }
     assertRangeDeletable(ctx, [message], anchor.session)
@@ -220,14 +271,21 @@ export async function deleteWorkGroup(
     plans.push({ message, rows, remove })
   }
 
-  const deleted = []
+  const deleted: Doc<'messages'>[] = []
   for (const { message, rows, remove } of plans) {
-    if (await deleteSelectedParts(ctx, message, rows, remove, false)) {
-      deleted.push(message)
-    }
+    const freshSession = (await ctx.db.get(sessionId)) ?? anchor.session
+    const { deleted: wasDeleted } = await deleteSelectedParts(
+      ctx,
+      freshSession,
+      message,
+      rows,
+      remove,
+      false,
+    )
+    if (wasDeleted) deleted.push(message)
   }
   if (deleted.length) {
-    await refreshMessagePreviews(ctx, anchor.session._id)
+    await refreshMessagePreviews(ctx, sessionId)
   }
 
   return deleted.map(({ _id }) => _id)
@@ -238,7 +296,11 @@ export async function deleteMessageAttachment(
   ctx: AuthMutationCtx,
   args: DeleteMessageAttachmentArgs,
 ): Promise<boolean> {
-  const { message } = await requireMessageMutation(ctx, args.messageId)
+  const { message, session } = await requireMessageMutation(
+    ctx,
+    args.sessionId,
+    args.messageId,
+  )
   const { segmentIndex, partIndex } = args.address
   const segments = await listSelectedSegments(ctx, message)
   const segment = segments.find((row) => row.segmentIndex === segmentIndex)
@@ -252,9 +314,16 @@ export async function deleteMessageAttachment(
     error('This attachment has changed. Reopen the menu and try again.', 409)
   }
 
-  const selected: PartRemovalFilter = (segment, part) =>
-    segment === segmentIndex && part === partIndex
-  return deleteSelectedParts(ctx, message, segments, selected)
+  const selected: PartRemovalFilter = (seg, part) =>
+    seg === segmentIndex && part === partIndex
+  const { deleted } = await deleteSelectedParts(
+    ctx,
+    session,
+    message,
+    segments,
+    selected,
+  )
+  return deleted
 }
 
 type PartRemovalFilter = (segmentIndex: number, partIndex: number) => boolean
@@ -279,33 +348,28 @@ function assertPartSelection(
 
 async function deleteSelectedParts(
   ctx: AuthMutationCtx,
-  message: Doc<'messages'>,
-  segments: Doc<'messageContents'>[],
+  session: Doc<'sessions'>,
+  original: Doc<'messages'>,
+  originalSegments: Doc<'messageContents'>[],
   shouldRemove: PartRemovalFilter,
   refreshPreview = true,
-): Promise<boolean> {
-  const removed: unknown[] = []
-  const plans = segments.map((row) => {
-    const kept = row.parts.filter(
-      (_, index) => !shouldRemove(row.segmentIndex, index),
-    )
-    removed.push(
-      ...row.parts.filter((_, index) => shouldRemove(row.segmentIndex, index)),
-    )
-    return { row, kept }
-  })
+): Promise<{ deleted: boolean; message: Doc<'messages'> }> {
+  const previewPlans = planPartRemovals(originalSegments, shouldRemove)
+  const empty = previewPlans.plans.every(({ kept }) => kept.length === 0)
+  const onlyMarkersRemain = previewPlans.removed.length > 0
+    && previewPlans.plans.every(({ kept }) => !kept.some(isMessageContent))
 
-  const empty = plans.every(({ kept }) => kept.length === 0)
-  const onlyMarkersRemain = removed.length > 0
-    && plans.every(({ kept }) => !kept.some(isMessageContent))
   if (empty || onlyMarkersRemain) {
-    await deleteMessageDoc(ctx, message)
-    if (refreshPreview) await refreshMessagePreviews(ctx, message.sessionId)
-    return true
+    await deleteSessionMessages(ctx, session, [original], refreshPreview)
+    return { deleted: true, message: original }
   }
 
+  const { message, cloned } = await ensureWritableMessage(ctx, session, original)
+  const segments = cloned ? await listSelectedSegments(ctx, message) : originalSegments
+  const { plans, removed } = planPartRemovals(segments, shouldRemove)
+
   await removePresentationParts(ctx, message, removed)
-  await deleteToolOutput(ctx, removed)
+  await deleteToolOutput(ctx, message._id, removed)
 
   await removeDeliveriesForParts(ctx, {
     messageId: message._id,
@@ -321,23 +385,45 @@ async function deleteSelectedParts(
       await releaseEvaluation(ctx, row.promptEvaluationId)
       await deleteLinkPreviewImages(ctx, row)
       await ctx.db.delete(row._id)
-      await invalidateCompletedHistory(ctx, message)
+      await invalidateCompletedHistory(ctx, session._id, message)
     } else {
-      await setSegmentParts(ctx, message, row, kept)
+      await setSegmentParts(ctx, session._id, message, row, kept)
     }
   }
 
   await removeUnreferencedAttachmentsForParts(ctx, message._id, removed)
 
-  return false
+  return { deleted: false, message }
+}
+
+function planPartRemovals(
+  segments: Doc<'messageContents'>[],
+  shouldRemove: PartRemovalFilter,
+) {
+  const removed: unknown[] = []
+  const plans = segments.map((row) => {
+    const kept = row.parts.filter(
+      (_, index) => !shouldRemove(row.segmentIndex, index),
+    )
+    removed.push(
+      ...row.parts.filter((_, index) => shouldRemove(row.segmentIndex, index)),
+    )
+    return { row, kept }
+  })
+  return { plans, removed }
 }
 
 export async function deleteMessage(
   ctx: AuthMutationCtx,
-  args: { messageId: Id<'messages'>; groupMembers?: Id<'messages'>[] },
+  args: {
+    sessionId: Id<'sessions'>
+    messageId: Id<'messages'>
+    groupMembers?: Id<'messages'>[]
+  },
 ) {
   const { message, session } = await requireMessageMutation(
     ctx,
+    args.sessionId,
     args.messageId,
     {
       allowResetCancellation: !args.groupMembers?.length,
@@ -349,92 +435,177 @@ export async function deleteMessage(
     ids.delete(message._id)
     for (const id of ids) {
       const member = await ctx.db.get(id)
-      if (!member || member.sessionId !== message.sessionId) {
+      if (!member || !(await canReadSegmentMessage(ctx, session, member))) {
         error('This group has changed. Reopen the menu and try again.', 409)
       }
       selected.push(member)
     }
     assertRangeDeletable(ctx, selected, session)
   }
-  await deleteMessagesAndRefresh(ctx, message.sessionId, selected)
+  await deleteSessionMessages(ctx, session, selected)
 }
 
-async function deleteMessagesAndRefresh(
+async function deleteSessionMessages(
   ctx: AuthMutationCtx,
-  sessionId: Id<'sessions'>,
+  session: Doc<'sessions'>,
   messages: Doc<'messages'>[],
+  refreshPreview = true,
 ) {
-  for (const message of messages) await deleteMessageDoc(ctx, message)
-  await refreshMessagePreviews(ctx, sessionId)
+  const { mutable, detached } = await detachFrozenMessages(ctx, session, messages)
+  const freshSession = detached.length > 0
+    ? ((await ctx.db.get(session._id)) ?? session)
+    : session
+
+  for (const message of mutable) {
+    await deleteMutableMessageDoc(ctx, freshSession, message)
+  }
+  for (const message of detached) {
+    await forgetQuotedMessage(ctx, freshSession, message)
+  }
+  if (refreshPreview) {
+    await refreshMessagePreviews(ctx, session._id)
+  }
 }
 
 export async function deleteMessagesFrom(
   ctx: AuthMutationCtx,
   args: DeleteMessagesFromArgs,
 ) {
-  const { message, session } = await requireMessageMutation(ctx, args.messageId)
+  const { message, session } = await requireMessageMutation(
+    ctx,
+    args.sessionId,
+    args.messageId,
+  )
 
-  if (await Memberships.getActiveStream(ctx, message.sessionId)) {
+  if (await Memberships.getActiveStream(ctx, session._id)) {
     error('Session is busy', 409)
   }
 
-  const range = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_position',
-      (q) => q.eq('sessionId', message.sessionId).gte('position', message.position))
-    .collect()
+  const slices = await sessionSlices(ctx, session)
+  const match = findMessageSlice(slices, message)
+  if (!match) error('Message not found in session', 404)
 
-  assertRangeDeletable(ctx, range, session)
+  const tailSegmentId = await requireTailSegmentId(ctx, session._id)
+  const mutableTail = match.index === slices.length - 1
+    && message.segmentId === tailSegmentId
+    && (await isMessageMutableInPlace(ctx, message))
 
-  for (const doc of range) {
-    if (doc._id === message._id && args.from) {
-      await truncateAnchor(ctx, message, args.from)
-    } else {
-      await deleteMessageDoc(ctx, doc)
+  if (mutableTail) {
+    const range = await ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_position',
+        (q) => q.eq('segmentId', tailSegmentId).gte('position', message.position))
+      .collect()
+
+    assertRangeDeletable(ctx, range, session)
+
+    for (const doc of range) {
+      if (doc._id === message._id && args.from) {
+        await truncateAnchor(ctx, session, message, args.from)
+      } else {
+        await deleteMutableMessageDoc(ctx, session, doc)
+      }
     }
+    await refreshMessagePreviews(ctx, session._id)
+    return
   }
-  await refreshMessagePreviews(ctx, message.sessionId)
+
+  // O(1) slice truncation path for frozen / shared prefixes or pre-tail slices.
+  if (await hasProcessingFrom(ctx, slices.slice(match.index), message.position)) {
+    error('Message is being processed', 409)
+  }
+
+  if (!canModerate(ctx, session)) {
+    const range = await listMessagesInRange(ctx, slices, {
+      bounds: { lower: message.position, lowerInclusive: true },
+    })
+    assertRangeDeletable(ctx, range, session)
+  }
+
+  if (args.from) {
+    const segments = await listSelectedSegments(ctx, message)
+    assertPartSelection(message, segments, args.from.addresses, args.from.expected)
+    const shouldRemove = partRemovalFilter([], args.from.addresses[0])
+    const preview = planPartRemovals(segments, shouldRemove)
+    const empty = preview.plans.every(({ kept }) => kept.length === 0)
+    const onlyMarkersRemain = preview.removed.length > 0
+      && preview.plans.every(({ kept }) => !kept.some(isMessageContent))
+
+    if (empty || onlyMarkersRemain) {
+      await truncateFrozenSlicesFrom(ctx, session, message, false)
+    } else {
+      const { message: target } = await deleteSelectedParts(
+        ctx,
+        session,
+        message,
+        segments,
+        shouldRemove,
+        false,
+      )
+      const freshSession = (await ctx.db.get(session._id)) ?? session
+      await truncateFrozenSlicesFrom(ctx, freshSession, target, true)
+    }
+  } else {
+    await truncateFrozenSlicesFrom(ctx, session, message, false)
+  }
+
+  await refreshMessagePreviews(ctx, session._id)
 }
 
 /** Trims the selected version from the requested address. */
 async function truncateAnchor(
   ctx: AuthMutationCtx,
+  session: Doc<'sessions'>,
   message: Doc<'messages'>,
   from: NonNullable<DeleteMessagesFromArgs['from']>,
 ) {
   const segments = await listSelectedSegments(ctx, message)
   assertPartSelection(message, segments, from.addresses, from.expected)
   const remove = partRemovalFilter([], from.addresses[0])
-  return deleteSelectedParts(ctx, message, segments, remove, false)
+  return deleteSelectedParts(ctx, session, message, segments, remove, false)
 }
 
-async function deleteMessageDoc(
+async function deleteMutableMessageDoc(
   ctx: AuthMutationCtx,
+  session: Doc<'sessions'>,
   message: Doc<'messages'>,
 ) {
-  await cancelByMessage(ctx, message._id)
-
-  const attachments = await ctx.db
-    .query('attachments')
-    .withIndex('by_messageId', (q) => q.eq('messageId', message._id))
-    .collect()
-
-  for (const attachment of attachments) {
-    await Attachments.removeAttachment(ctx, attachment)
-  }
-
-  await invalidateCompletedHistory(ctx, message)
+  await invalidateCompletedHistory(ctx, session._id, message)
   await releaseAnchoredContextNotes(ctx, message)
-  await deleteVersions(ctx, message._id)
-  await forgetQuotedMessage(ctx, message._id)
-  if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)
-  await ctx.db.delete(message._id)
+  await forgetQuotedMessage(ctx, session, message)
+  await deleteMessageRecords(ctx, message)
 }
 
-async function deleteToolOutput(ctx: AuthMutationCtx, parts: unknown[]) {
-  for (const storageId of collectToolOutputStorageIds(parts)) {
-    await removeExecResultForBlob(ctx, storageId)
-    await ctx.storage.delete(storageId).catch(() => {})
+async function hasProcessingFrom(
+  ctx: AuthMutationCtx,
+  slices: Awaited<ReturnType<typeof sessionSlices>>,
+  fromPosition: string,
+) {
+  for (const slice of slices) {
+    const docs = await ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_status',
+        (q) => q.eq('segmentId', slice.segmentId).eq('status', 'processing'))
+      .collect()
+    if (
+      docs.some((doc) =>
+        doc.position >= fromPosition && positionInSlice(doc.position, slice)
+      )
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+async function deleteToolOutput(
+  ctx: AuthMutationCtx,
+  messageId: Id<'messages'>,
+  parts: unknown[],
+) {
+  for (const storageId of new Set(collectToolOutputStorageIds(parts))) {
+    await removeExecResultForBlob(ctx, storageId, messageId)
+    await releaseStorageBlob(ctx, storageId)
   }
 }
 

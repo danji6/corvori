@@ -1,18 +1,15 @@
 import { internal } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '@cv/convex/_generated/server'
-import type {
-  McpObserveArgs,
-  McpOperationArgs,
-  McpOperationExecutionArgs,
-} from '@cv/convex/validators/mcpOperations'
+import type { McpObserveArgs, McpOperationArgs, McpOperationExecutionArgs } from '@cv/convex/validators/mcpOperations'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 
 import { patchSegmentParts } from '../../messageContents'
+import { isStorageBlobShared } from '../../storageBlobRefs'
 import { allowed, get, requireExecution } from './access'
 import { operationPart } from './parts'
 
-export { allowed, get, find, outputDefinition } from './access'
+export { allowed, find, get, outputDefinition } from './access'
 export { reserve } from './reservations'
 
 type Operation = Doc<'mcpOperations'>
@@ -21,9 +18,8 @@ export async function pending(ctx: QueryCtx, args: StreamExecutionArgs) {
   await requireExecution(ctx, args)
   return ctx.db
     .query('mcpOperations')
-    .withIndex('by_streamId_delivered', (q) =>
-      q.eq('streamId', args.streamId).eq('delivered', false),
-    )
+    .withIndex('by_streamId_delivered',
+      (q) => q.eq('streamId', args.streamId).eq('delivered', false))
     .take(64)
 }
 
@@ -89,7 +85,7 @@ async function project(ctx: MutationCtx, operation: Operation) {
     return operationPart(operation, part)
   })
 
-  await patchSegmentParts(ctx, row.messageId, row, parts)
+  await patchSegmentParts(ctx, operation.sessionId, row.messageId, row, parts)
 }
 
 export async function cancelForStream(
@@ -99,12 +95,12 @@ export async function cancelForStream(
 ) {
   const rows = await ctx.db
     .query('mcpOperations')
-    .withIndex('by_streamId_delivered', (q) =>
-      q.eq('streamId', streamId).eq('delivered', false),
-    )
+    .withIndex('by_streamId_delivered',
+      (q) => q.eq('streamId', streamId).eq('delivered', false))
     .collect()
-  for (const row of rows)
+  for (const row of rows) {
     if (row.state === 'running') await cancelOne(ctx, row, reason)
+  }
 }
 
 export async function interruptForRuntime(
@@ -115,9 +111,8 @@ export async function interruptForRuntime(
 ) {
   const rows = await ctx.db
     .query('mcpOperations')
-    .withIndex('by_runtimeId_state', (q) =>
-      q.eq('runtimeId', runtimeId).eq('state', 'running'),
-    )
+    .withIndex('by_runtimeId_state',
+      (q) => q.eq('runtimeId', runtimeId).eq('state', 'running'))
     .collect()
   for (const row of rows) await interruptOne(ctx, row, reason, state)
 }
@@ -177,10 +172,9 @@ export async function unsettled(ctx: QueryCtx) {
     states.map((state) =>
       ctx.db
         .query('mcpOperations')
-        .withIndex('by_state_acknowledged', (q) =>
-          q.eq('state', state).eq('acknowledged', false),
-        )
-        .take(64),
+        .withIndex('by_state_acknowledged',
+          (q) => q.eq('state', state).eq('acknowledged', false))
+        .take(64)
     ),
   )
 
@@ -199,7 +193,9 @@ export async function removeForMessage(
 
   for (const row of rows) {
     await cancelOne(ctx, row, 'Owning message deleted.')
-    if (row.outputRef) await ctx.storage.delete(row.outputRef).catch(() => {})
+    if (row.outputRef && !(await isStorageBlobShared(ctx, row.outputRef))) {
+      await ctx.storage.delete(row.outputRef).catch(() => {})
+    }
     await ctx.db.patch(row._id, {
       deleted: true,
       acknowledged: false,
@@ -208,6 +204,30 @@ export async function removeForMessage(
     })
     await ctx.scheduler.runAfter(0, internal.actions.mcpOperations._settle, {
       operationId: row._id,
+    })
+  }
+}
+
+/** Re-points this session's MCP operations onto a CoW-cloned message. */
+export async function repointForCoW(
+  ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
+  sourceMessageId: Id<'messages'>,
+  targetMessageId: Id<'messages'>,
+  contentIdMap: Map<Id<'messageContents'>, Id<'messageContents'>>,
+) {
+  const rows = await ctx.db
+    .query('mcpOperations')
+    .withIndex('by_messageId', (q) => q.eq('messageId', sourceMessageId))
+    .collect()
+
+  for (const row of rows) {
+    if (row.deleted || row.sessionId !== sessionId) continue
+    const nextContentId = contentIdMap.get(row.contentId)
+    if (!nextContentId) continue
+    await ctx.db.patch(row._id, {
+      messageId: targetMessageId,
+      contentId: nextContentId,
     })
   }
 }

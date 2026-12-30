@@ -2,7 +2,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { branch, copySession, duplicate } from '@cv/convex/model/session/sessions'
 import { messagePosition } from '@cv/core/message-position'
 import { describe, expect, test } from 'bun:test'
-import { makeCtx, MEMBER, OWNER, seedMembership, seedMessage, seedSession } from '~/tests/helpers/session-duplicate'
+import { makeCtx, MEMBER, OWNER, seedMembership, seedMessage, seedSession, visibleMessages } from '~/tests/helpers/session-duplicate'
 
 describe('sessions.duplicate', () => {
   test('copies transcript, links, plan and environment into a fresh owned session', async () => {
@@ -68,6 +68,7 @@ describe('sessions.duplicate', () => {
     })
     tables.messageContents.find((row) => row._id === `${textId}_c0`)!.version = 2
 
+    const totalMessagesBefore = tables.messages.length
     const { sessionId } = await duplicate(ctx as never, {
       sessionId: 'session_1' as Id<'sessions'>,
     })
@@ -109,27 +110,18 @@ describe('sessions.duplicate', () => {
     )!
     expect(state.environment).toEqual({ varKey: 'value' })
 
-    const copies = tables.messages.filter((row) => row.sessionId === sessionId)
-    expect(copies).toHaveLength(1)
-    const [copied] = copies
-    expect(copied.status).toBe('done')
-    expect(copied.sender).toEqual(tables.messages[0].sender)
-    expect(copied.senderName).toBe('At send time')
-    expect(copied).not.toHaveProperty('appearanceId')
-    expect(copied.metadata).toEqual({ duration: 12 })
-    // The selected generation becomes the copy's version 1
-    expect(copied.versionCount).toBe(1)
-    expect(copied.selectedVersion).toBe(1)
-    const content = tables.messageContents.find(
-      (row) => row.messageId === copied._id,
-    )!
-    expect(content.parts).toEqual([{ type: 'text', text: 'hello' }])
-    expect(content.version).toBe(1)
-    expect(content.segmentIndex).toBe(0)
+    // Zero-copy: no messages duplicated, shared segment visible in copy with fresh tail
+    expect(tables.messages).toHaveLength(totalMessagesBefore)
+    const visible = visibleMessages(tables, sessionId)
+    expect(visible).toHaveLength(1)
+    expect(visible[0]._id).toBe(textId)
+    expect(copy.tailSegmentId).not.toBe(
+      tables.sessions.find((row) => row._id === 'session_1')!.tailSegmentId,
+    )
     expect(tables.messages.find((row) => row._id === textId)).toBeTruthy()
   })
 
-  test('copies context resets while skipping command chips and processing leftovers', async () => {
+  test('shares settled prefix including context resets while excluding processing tail', async () => {
     const { ctx, tables } = makeCtx()
     seedSession(tables)
     seedMessage(tables, { sessionId: 'session_1' }, [
@@ -140,7 +132,7 @@ describe('sessions.duplicate', () => {
       { sessionId: 'session_1', type: 'command', extra: { status: 'ran' } },
       [],
     )
-    seedMessage(
+    const resetId = seedMessage(
       tables,
       {
         sessionId: 'session_1',
@@ -150,30 +142,22 @@ describe('sessions.duplicate', () => {
       },
       [],
     )
-    seedMessage(tables, { sessionId: 'session_1', status: 'processing' }, [
-      { type: 'text', text: 'half-written' },
-    ])
+    const processingId = seedMessage(
+      tables,
+      { sessionId: 'session_1', status: 'processing' },
+      [{ type: 'text', text: 'half-written' }],
+    )
 
     const { sessionId } = await duplicate(ctx as never, {
       sessionId: 'session_1' as Id<'sessions'>,
     })
 
-    const contents = tables.messageContents.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    expect(contents).toHaveLength(2)
-    expect(contents[0].parts).toEqual([{ type: 'text', text: 'a' }])
-    expect(contents[1].parts).toEqual([])
-    expect(
-      tables.messages.find((row) => row._id === contents[1].messageId),
-    ).toMatchObject({
-      type: 'contextReset',
-      hidden: true,
-      contextEligible: false,
-    })
+    const visible = visibleMessages(tables, sessionId)
+    expect(visible.some((row) => row._id === resetId)).toBe(true)
+    expect(visible.some((row) => row._id === processingId)).toBe(false)
   })
 
-  test('copies referenced media, remaps part ids and re-parents the copy', async () => {
+  test('shares referenced media via segment bounds without copying attachment records', async () => {
     const { ctx, tables } = makeCtx()
     seedSession(tables)
     const messageId = seedMessage(tables, { sessionId: 'session_1' }, [
@@ -186,6 +170,7 @@ describe('sessions.duplicate', () => {
       storageId: 'blob_1',
       uploaderId: OWNER,
       sessionId: 'session_1',
+      segmentId: 'messageSegments_seed_1',
       messageId,
       filename: 'image.png',
       mediaType: 'image/png',
@@ -204,24 +189,11 @@ describe('sessions.duplicate', () => {
       sessionId: 'session_1' as Id<'sessions'>,
     })
 
-    // Only the referenced attachment is copied; staged uploads are left alone
-    const copies = tables.attachments.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    expect(copies).toHaveLength(1)
-    const [attachmentCopy] = copies
-    expect(attachmentCopy.storageId).toBe('blob_1')
-
-    const [content] = tables.messageContents.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    const [filePart] = content.parts as Array<Record<string, unknown>>
-    expect(filePart.attachmentId).toBe(attachmentCopy._id)
-
-    const copiedMessage = tables.messages.find(
-      (row) => row.sessionId === sessionId,
-    )!
-    expect(attachmentCopy.messageId).toBe(copiedMessage._id)
+    // Zero-copy: no duplicate attachment rows created, shared message still references att_used
+    expect(tables.attachments).toHaveLength(2)
+    const visible = visibleMessages(tables, sessionId)
+    expect(visible).toHaveLength(1)
+    expect(visible[0]._id).toBe(messageId)
   })
 
   test('refuses non-owners', async () => {
@@ -282,17 +254,10 @@ describe('sessions.duplicate', () => {
       sessionId: 'session_1' as Id<'sessions'>,
     })
 
-    const copiedMessage = tables.messages.find(
-      (row) => row.sessionId === sessionId,
-    )!
-    const copies = tables.attachments.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    expect(copies).toHaveLength(2)
-    expect(copies.map((row) => row.messageId)).toEqual([
-      copiedMessage._id,
-      copiedMessage._id,
-    ])
+    const visible = visibleMessages(tables, sessionId)
+    expect(visible).toHaveLength(1)
+    expect(visible[0]._id).toBe(messageId)
+    expect(tables.attachments).toHaveLength(2)
   })
 })
 
@@ -438,21 +403,14 @@ describe('sessions.branch', () => {
       tables.sessionState.find((row) => row.sessionId === sessionId)?.environment,
     ).toEqual({ envKey: 'kept' })
 
-    const copiedContents = tables.messageContents.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    const texts = copiedContents.flatMap((row) =>
-      (row.parts as Array<{ type: string; text?: string }>)
-        .filter((part) => part.type === 'text')
-        .map((part) => part.text)
-    )
-    expect(texts).toEqual(['first', 'mode v2', 'second (v2)'])
-
-    const copiedAttachments = tables.attachments.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    expect(copiedAttachments).toHaveLength(1)
-    expect(copiedAttachments[0].filename).toBe('early.png')
+    const visible = visibleMessages(tables, sessionId)
+    expect(visible.map((row) => row._id)).toContain(m1)
+    expect(visible.map((row) => row._id)).toContain(m2)
+    expect(visible.map((row) => row._id)).not.toContain(m3)
+    expect(
+      visible.some((row) => row.type === 'workspace'),
+    ).toBe(false)
+    expect(branched.branchRootId).toBe('session_1')
   })
 
   test('copySession allows hidden mid-turn branching when allowBusy is set without file locking', async () => {
@@ -500,10 +458,9 @@ describe('sessions.branch', () => {
       (row) => row.sessionId === sessionId && row.userId === OWNER,
     )!
     expect(membership.hidden).toBe(true)
-    const copiedMessages = tables.messages.filter(
-      (row) => row.sessionId === sessionId,
-    )
-    expect(copiedMessages).toHaveLength(1)
+    const visible = visibleMessages(tables, sessionId)
+    expect(visible).toHaveLength(1)
+    expect(visible[0]._id).toBe(settledId)
   })
 
   test('rejects invalid, hidden, command, foreign, or processing cutoff messages', async () => {

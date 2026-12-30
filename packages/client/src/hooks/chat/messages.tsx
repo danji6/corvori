@@ -36,11 +36,24 @@ function createSeededMessageStore(input: MessageStoreInput): MessageStore {
   return store
 }
 
-export function ChatMessagesProvider({ children }: { children: ReactNode }) {
+type ChatMessagesProviderProps = {
+  afterPosition?: string
+  ready?: boolean
+  children: ReactNode
+}
+
+export function ChatMessagesProvider({
+  afterPosition,
+  ready = true,
+  children,
+}: ChatMessagesProviderProps) {
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const settings = useSettings()
 
-  const { messages, meta, controls } = useMessageWindow(activeSessionId)
+  const { messages, meta, controls } = useMessageWindow(
+    ready ? activeSessionId : null,
+    afterPosition,
+  )
 
   const converted = useMemo(() => {
     const conversion = convertMessages(messages)
@@ -53,27 +66,26 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
   const groupBySender = settings?.groupBySender
     ?? DEFAULT_SETTINGS.groupBySender
 
-  const storeInput = useMemo<MessageStoreInput>(
-    () => ({
-      results: converted.messages,
-      controls,
-      meta,
-      messageMetaByMessage: converted.byId,
-      partMetaByMessage: converted.partMetaById,
-      groupBySender,
-    }),
-    [converted, controls, meta, groupBySender],
-  )
+  const storeInput = useMemo<MessageStoreInput>(() => ({
+    results: converted.messages,
+    controls,
+    meta,
+    messageMetaByMessage: converted.byId,
+    partMetaByMessage: converted.partMetaById,
+    groupBySender,
+  }), [converted, controls, meta, groupBySender])
 
   const [storeState, setStoreState] = useState(() => ({
     sessionId: activeSessionId,
+    afterPosition,
     store: createSeededMessageStore(storeInput),
   }))
   const store = storeState.sessionId === activeSessionId
+      && storeState.afterPosition === afterPosition
     ? storeState.store
     : createSeededMessageStore(storeInput)
   if (store !== storeState.store) {
-    setStoreState({ sessionId: activeSessionId, store })
+    setStoreState({ sessionId: activeSessionId, afterPosition, store })
   }
 
   useLayoutEffect(() => {
@@ -94,7 +106,11 @@ export function useMessageIds(): string[] {
 
 export function useMessageRows(): MessageRow[] {
   const store = useMessageStore()
-  const rows = useSyncExternalStore(store.subscribe, store.getRows)
+
+  const rows = useSyncExternalStore(
+    store.subscribe,
+    store.getRows,
+  )
   const openNotes = useSyncExternalStore(
     noteExpansion.subscribe,
     noteExpansion.getSnapshot,
@@ -111,6 +127,7 @@ export function useMessageRows(): MessageRow[] {
     workExpansion.subscribe,
     workExpansion.getProjection,
   )
+
   const waiting = useWaitingShells(rows, store)
   const index = useMemo(() => indexWorkRows(rows), [rows])
   const sessionId = useActiveSessionId() ?? undefined
@@ -150,30 +167,35 @@ function useWaitingShells(rows: MessageRow[], store: MessageStore) {
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const isAdmin = useIsWorkspaceAdmin()
   const chatStatus = useChatStatus()
+
   const runningShell = useSyncExternalStore(
     store.subscribe,
     () => runningShellSender(store) !== null,
   )
+
   const pollActive = isOngoingStream(chatStatus) || runningShell
   const { jobs } = useSessionJobs(activeSessionId, isAdmin, pollActive)
 
-  const source = useMemo(
-    () => ({
-      jobs,
-      getMessage: store.getMessage,
-      getMetadata: store.getMessageMetadata,
-    }),
-    [jobs, store],
-  )
+  const source = useMemo(() => ({
+    jobs,
+    getMessage: store.getMessage,
+    getMetadata: store.getMessageMetadata,
+  }), [jobs, store])
+
   // A part can acquire its job ID or settle without changing the row keys.
   const hasPrompt = jobs.some(isWaitingForegroundShell)
-  const messages = useSyncExternalStore(store.subscribe,
-    () => hasPrompt ? store.getResults() : undefined)
+
+  const messages = useSyncExternalStore(
+    store.subscribe,
+    () => hasPrompt ? store.getResults() : undefined,
+  )
   const waiting = useMemo(
     () => waitingShellsByRow(messages ? rows : [], source),
     [messages, rows, source],
   )
+
   useRevealShellPrompts(activeSessionId ?? undefined, source.jobs, waiting)
+
   return waiting
 }
 
@@ -267,13 +289,27 @@ export function useAllMessages(): UIMessage[] {
 /** Granular single message hook. */
 export function useChatMessage(messageId: string) {
   const store = useMessageStore()
-  const message = useSyncExternalStore(store.subscribe, () => store.getMessage(messageId))
-  const isLast = useSyncExternalStore(store.subscribe, () => store.getIsLast(messageId))
-  const agentId = useSyncExternalStore(store.subscribe, () => store.getagentId(messageId))
-  const messageMeta = useSyncExternalStore(store.subscribe,
-    () => store.getMessageMetadata(messageId))
-  const partMeta = useSyncExternalStore(store.subscribe,
-    () => store.getPartMetadata(messageId))
+
+  const message = useSyncExternalStore(
+    store.subscribe,
+    () => store.getMessage(messageId),
+  )
+  const isLast = useSyncExternalStore(
+    store.subscribe,
+    () => store.getIsLast(messageId),
+  )
+  const agentId = useSyncExternalStore(
+    store.subscribe,
+    () => store.getagentId(messageId),
+  )
+  const messageMeta = useSyncExternalStore(
+    store.subscribe,
+    () => store.getMessageMetadata(messageId),
+  )
+  const partMeta = useSyncExternalStore(
+    store.subscribe,
+    () => store.getPartMetadata(messageId),
+  )
 
   return { message, isLast, agentId, messageMeta, partMeta }
 }
@@ -318,6 +354,8 @@ export function useChatError(
   dismissedKeys?: ReadonlySet<string>,
 ): Error | null {
   const streamStore = useStreamStore()
+  const store = useMessageStore()
+
   const rawStatus = useSyncExternalStore(
     streamStore.subscribe,
     streamStore.getRawStatus,
@@ -338,22 +376,21 @@ export function useChatError(
     streamStore.subscribe,
     streamStore.getStreamId,
   )
-  const store = useMessageStore()
-  const issues = useSyncExternalStore(store.subscribe, store.getMessageIssues)
-
-  return useMemo(
-    () =>
-      resolveChatError(
-        rawStatus,
-        retryAt,
-        retryError,
-        attempt,
-        streamId,
-        issues,
-        dismissedKeys,
-      ),
-    [rawStatus, retryAt, retryError, attempt, streamId, issues, dismissedKeys],
+  const issues = useSyncExternalStore(
+    store.subscribe,
+    store.getMessageIssues,
   )
+
+  return useMemo(() =>
+    resolveChatError(
+      rawStatus,
+      retryAt,
+      retryError,
+      attempt,
+      streamId,
+      issues,
+      dismissedKeys,
+    ), [rawStatus, retryAt, retryError, attempt, streamId, issues, dismissedKeys])
 }
 
 function resolveChatError(

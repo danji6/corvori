@@ -5,6 +5,7 @@ import { block, closeBlock, openBlock } from '@cv/core/utils/blocks'
 import { blockPath, fileBlock } from '@cv/core/workspace/blocks'
 
 import { SHELL_REPORT_PREFIX } from './shellReport'
+import { SIDE_CHAT_MESSAGE_PREFIX } from './sideChatMessage'
 import { SUBAGENT_REPORT_PREFIX } from './subagent'
 import { USER_SHELL_BLOCK_PREFIX } from './userShell'
 
@@ -19,6 +20,7 @@ export const INJECTED_BLOCK_PREFIXES = [
   SKILL_BLOCK_PREFIX,
   PLAN_BLOCK_PREFIX,
   SUBAGENT_REPORT_PREFIX,
+  SIDE_CHAT_MESSAGE_PREFIX,
   USER_SHELL_BLOCK_PREFIX,
   SHELL_REPORT_PREFIX,
 ]

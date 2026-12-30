@@ -1,5 +1,5 @@
-import { deliverChildReport } from '@cv/convex/model/stream/subagents'
 import type { ChildOutcome } from '@cv/convex/model/stream/subagents'
+import { deliverChildReport } from '@cv/convex/model/stream/subagents'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/setup/subagents'
 
@@ -26,6 +26,8 @@ function setup(activeParent = false) {
     ownerId: 'user_1',
     activeAgentId: 'coder',
     folderId: 'folder',
+    tailSegmentId: 'seg_parent',
+    segments: [{ segmentId: 'seg_parent' }],
   }
   const fixture = fakeCtx({
     docs: [
@@ -39,10 +41,10 @@ function setup(activeParent = false) {
     sessionAgents: [{ _id: 'link', sessionId: 'parent', agentId: 'coder' }],
     streamsBySession: activeParent
       ? {
-          parent: [
-            { _id: 'parent_stream', leaseExpiresAt: Date.now() + 60_000 },
-          ],
-        }
+        parent: [
+          { _id: 'parent_stream', leaseExpiresAt: Date.now() + 60_000 },
+        ],
+      }
       : {},
   })
   return { ...fixture, parent, folder }

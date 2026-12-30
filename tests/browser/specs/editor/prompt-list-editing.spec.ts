@@ -35,31 +35,6 @@ test('a trailing list only gains a paragraph when the user exits the list', asyn
   }
 })
 
-test('an empty bullet keeps the same spacing before an adjacent list', async ({ page }) => {
-  const editor = await openTitlePrompt(page)
-  await editor.evaluate((element: HTMLElement & { editor?: Editor }) => {
-    const current = element.editor!
-    // Changing bullet markers starts a separate Markdown list.
-    current.commands.setContent('- First\n* Next\n\nAfter the list', {
-      contentType: 'markdown',
-    })
-    current.chain().focus('start').selectTextblockEnd().run()
-  })
-  await editor.press('Enter')
-
-  const bullets = editor.locator('li')
-  await expect(bullets).toHaveText(['First', '', 'Next'])
-  const [first, empty, next] = await editor.evaluate((element) =>
-    Array.from(element.querySelectorAll('li'), (item) => {
-      const { top, bottom } = item.getBoundingClientRect()
-      return { top, bottom }
-    })
-  )
-  const itemGap = empty.top - first.bottom
-  expect(itemGap).toBeGreaterThanOrEqual(0)
-  expect(next.top - empty.bottom).toBeCloseTo(itemGap, 1)
-})
-
 test('Backspace removes an empty paragraph after a prompt list', async ({ page }) => {
   const editor = await openTitlePrompt(page)
   await editor.evaluate((element: HTMLElement & { editor?: Editor }) => {

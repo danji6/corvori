@@ -5,6 +5,7 @@ import { reserveMessageEvaluation, reserveStreamEvaluation } from '@cv/convex/mo
 import { finishEvaluation, pendingHistory, pinInstance, readResult, readState, stageItem } from '@cv/convex/model/promptEvaluation/state'
 import { removeForSession } from '@cv/convex/model/session/cache'
 import { patchState } from '@cv/convex/model/session/state'
+import { messagePosition } from '@cv/core/message-position'
 import type { Prompt, PromptItem } from '@cv/core/types/prompts'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -22,13 +23,27 @@ const marker: PromptItem = { type: 'message-history' }
 function fixture() {
   const f = skillsDatabase({ by_evaluationId_position: ['position'] })
   const sessionId = 'session' as Id<'sessions'>
+  const segmentId = 'seg_1' as Id<'messageSegments'>
   const agentId = 'agent' as Id<'agents'>
   const userId = 'invoker' as Id<'users'>
   const ownerId = 'owner' as Id<'users'>
   const execution = { streamId: 'stream' as Id<'streams'>, generation: 1 }
-  const session = { _id: sessionId, ownerId: userId, activeAgentId: agentId }
+  const session = {
+    _id: sessionId,
+    ownerId: userId,
+    activeAgentId: agentId,
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  }
   const agent = { _id: agentId, name: 'Agent', ownerId }
   f.rows('sessions').push(session)
+  f.rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  f.rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   f.rows('agents').push(agent)
   f.rows('users').push(
     { _id: userId, role: 'admin' },
@@ -50,6 +65,7 @@ function fixture() {
     state: { phase: 'streaming' },
     command: { kind: 'retry' },
     contextBoundaryCreationTime: 100,
+    contextBoundaryPosition: messagePosition({ _id: 'boundary', _creationTime: 100 }),
   })
   const snapshot = () =>
     reserveStreamEvaluation(f.ctx, {
@@ -69,7 +85,10 @@ function fixture() {
       },
       parts,
     )
-    await f.db.patch(target.messageId, { _creationTime: time })
+    await f.db.patch(target.messageId, {
+      _creationTime: time,
+      position: messagePosition({ _id: target.messageId, _creationTime: time }),
+    })
     await reserveMessageEvaluation(f.ctx, {
       ...target,
       agent,
@@ -148,7 +167,7 @@ test('waits for the starter and due reminder in range and preserves edits', asyn
   const message = (await f.ctx.db.get(first.messageId))!
   const row = (await f.ctx.db.get(first.contentId))!
   const parts = [{ type: 'text', text: 'Edited reminder' }]
-  await setSegmentParts(f.ctx, message, row, parts)
+  await setSegmentParts(f.ctx, f.sessionId, message, row, parts)
   expect(await finishEvaluation(f.ctx, { id: first.id, parts: [] })).toBe(false)
   expect(await f.ctx.db.get(first.contentId)).toMatchObject({ parts })
   expect(await pendingHistory(f.ctx, f.execution)).toMatchObject({

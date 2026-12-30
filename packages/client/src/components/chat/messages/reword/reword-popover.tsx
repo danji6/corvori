@@ -145,6 +145,7 @@ function RewordFlow({
     setPending('generate')
     try {
       const rewritten = await generate({
+        sessionId,
         messageId: target.messageId,
         version: target.version,
         part: target.part,
@@ -193,18 +194,21 @@ function RewordFlow({
       }
       const feedback = startRewordFeedback(target, rewritten, list)
       operation.cancel = feedback.cancel
-      await edit({
+      const result = await edit({
+        sessionId,
         messageId: target.messageId,
         ...target.part,
         text,
         rewriteSource: { version: target.version, text: target.original },
       })
+      const effectiveMessageId = result.messageId
+      feedback.setMessageId(effectiveMessageId)
       if (operationRef.current !== operation) return
       const range = await feedback.finish()
       if (operationRef.current !== operation) return
       setApplied({
         mode: 'message',
-        previousTarget: target,
+        previousTarget: { ...target, messageId: effectiveMessageId },
         rewrittenMarkdown: text,
         rewrittenFragment: rewritten,
         range,
@@ -268,17 +272,21 @@ function RewordFlow({
       }
       const feedback = startRewordFeedback(feedbackTarget, previousTarget.selection, list)
       operation.cancel = feedback.cancel
-      await edit({
+      const result = await edit({
+        sessionId,
         messageId: previousTarget.messageId,
         ...previousTarget.part,
         text: previousTarget.original,
         rewriteSource: { version: previousTarget.version, text: rewrittenMarkdown },
       })
+      const effectiveMessageId = result.messageId
+      feedback.setMessageId(effectiveMessageId)
       if (operationRef.current !== operation) return
       const restoredRange = await feedback.finish()
       if (operationRef.current !== operation) return
       setTarget({
         ...previousTarget,
+        messageId: effectiveMessageId,
         body: bodyForRange(restoredRange, previousTarget.body),
         range: restoredRange ?? previousTarget.range,
         rect: restoredRange?.getBoundingClientRect() ?? previousTarget.rect,

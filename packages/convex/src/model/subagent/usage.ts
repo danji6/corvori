@@ -1,5 +1,7 @@
 import type { Id } from '../../_generated/dataModel'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
+import { readSegmentPage } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 
 type UsageShape = { inputTokens?: number } | undefined
 
@@ -8,11 +10,11 @@ export async function lastRequestInputTokens(
   ctx: AuthQueryCtx | AuthMutationCtx,
   sessionId: Id<'sessions'>,
 ): Promise<number | null> {
-  const recent = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .order('desc')
-    .take(10)
+  const slices = await getSessionSegments(ctx, sessionId)
+  const { page: recent } = await readSegmentPage(ctx, slices, {
+    order: 'desc',
+    maxRows: 10,
+  })
 
   for (const message of recent) {
     const usage = message.metadata?.usage as UsageShape

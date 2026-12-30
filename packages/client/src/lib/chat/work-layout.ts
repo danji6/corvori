@@ -94,7 +94,12 @@ export function buildWorkLayout(
 
   const layout: WorkLayout = { groups: [], work: [] }
   const claimed = new Set<string>()
-  const scope = JSON.stringify([message.id, record?.selectedVersion ?? 1])
+  const stableId = record?.clientSendId !== undefined
+    ? `send:${record.clientSendId}`
+    : record?.position
+    ? `pos:${record.position}`
+    : message.id
+  const scope = JSON.stringify([stableId, record?.selectedVersion ?? 1])
 
   for (const { entries, start, end } of activityStretches(all)) {
     if (!isWorkContent(entries[0].group)) {

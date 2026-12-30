@@ -8,7 +8,7 @@ import type { MutationCtx } from '../_generated/server'
 import { error } from '../errors'
 import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../functions'
 import { minRole } from '../lib/roles'
-import type { EditPlanReview, PlanExecution, PlanRevision } from '../validators/plans'
+import type { EditPlanReview, PlanExecution, PlanReviewRevision } from '../validators/plans'
 import { assertPlanContentCap } from './caps'
 import { reserveStream } from './chat/reserve'
 import { getProcessingSegmentRow, insertMessage, invalidateCompletedHistory } from './messageContents'
@@ -16,6 +16,9 @@ import { getStreamPresentation } from './planPresentationParts'
 import { getBySession, type PlanEdit, upsert } from './plans'
 import { getSessionWithWorkspace } from './session/folderContext'
 import { getActiveStream, getMember, requireEnabled, requireMember } from './session/memberships'
+import { ensureWritableMessage } from './session/segmentCow'
+import { canReadSegmentMessage } from './session/segmentReader'
+import { requireTailSegmentId } from './session/segments'
 import { ownsExecution } from './stream/execution'
 
 type PlanUpdate = { content: string } | { edits: PlanEdit[] }
@@ -75,7 +78,14 @@ export async function applyToolChange(ctx: MutationCtx, change: PlanChange) {
 
   const content = updatedContent(plan, change)
   requireContent(content)
-  const snapshot = await saveToolSnapshot(ctx, row, content, change, previous)
+  const snapshot = await saveToolSnapshot(
+    ctx,
+    stream.sessionId,
+    row,
+    content,
+    change,
+    previous,
+  )
   await upsert(ctx, stream.sessionId, content, {
     status: 'draft',
     dirty: 'content' in change ? false : plan?.dirty,
@@ -100,6 +110,7 @@ export async function applyToolChange(ctx: MutationCtx, change: PlanChange) {
 
 async function saveToolSnapshot(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   row: Doc<'messageContents'>,
   content: string,
   { toolCallId, streamId }: PlanExecution,
@@ -114,7 +125,8 @@ async function saveToolSnapshot(
     return previous._id
   }
   return ctx.db.insert('planPresentations', {
-    sessionId: row.sessionId,
+    sessionId,
+    segmentId: row.segmentId,
     messageId: row.messageId,
     version: row.version,
     content,
@@ -127,25 +139,34 @@ async function saveToolSnapshot(
 
 export async function getReview(
   ctx: AuthQueryCtx,
-  { presentationId }: { presentationId: Id<'planPresentations'> },
+  {
+    sessionId,
+    presentationId,
+  }: { sessionId: Id<'sessions'>; presentationId: Id<'planPresentations'> },
 ) {
+  const member = await getMember(ctx, sessionId, ctx.userId)
+  if (!member) return null
   const snapshot = await ctx.db.get(presentationId)
   if (!snapshot) return null
-  const member = await getMember(ctx, snapshot.sessionId, ctx.userId)
-  if (!member) return null
+
   const { session } = member
   const [plan, stream, message] = await Promise.all([
-    getBySession(ctx, snapshot.sessionId),
-    getActiveStream(ctx, snapshot.sessionId),
+    getBySession(ctx, sessionId),
+    getActiveStream(ctx, sessionId),
     ctx.db.get(snapshot.messageId),
   ])
+  if (!message || !(await canReadSegmentMessage(ctx, session, message))) {
+    return null
+  }
+
   const current = session.mode === 'plan' && snapshot.status === 'draft'
     && plan?.currentPresentationId === snapshot._id
-    && message?.selectedVersion === snapshot.version
-  const ready = current && !stream && message?.status === 'done'
+    && message.selectedVersion === snapshot.version
+  const ready = current && !stream && message.status === 'done'
     && !session.settings?.disabled && !session.contextLock && !session.sessionFilesPending
-  const agentActive = message?.sender.type === 'agent'
+  const agentActive = message.sender.type === 'agent'
     && session.activeAgentId === message.sender.id
+
   return {
     content: snapshot.content,
     revision: snapshot.revision,
@@ -155,60 +176,98 @@ export async function getReview(
   }
 }
 
-async function requireCurrentReview(ctx: AuthMutationCtx, revision: PlanRevision) {
+async function requireCurrentReview(
+  ctx: AuthMutationCtx,
+  revision: PlanReviewRevision,
+) {
   const snapshot = await ctx.db.get(revision.presentationId)
   if (!snapshot) error('This plan is no longer available', 404)
-  const { session } = await requireMember(ctx, snapshot.sessionId, ctx.userId)
+  const { session } = await requireMember(ctx, revision.sessionId, ctx.userId)
   requireEnabled(session)
   const [plan, message, stream] = await Promise.all([
     getBySession(ctx, session._id),
     ctx.db.get(snapshot.messageId),
     getActiveStream(ctx, session._id),
   ])
+
+  if (!message || !(await canReadSegmentMessage(ctx, session, message))) {
+    error('This plan is no longer available', 404)
+  }
   if (snapshot.revision !== revision.revision) {
     error('This plan has changed. Reopen it and try again.', 409)
   }
   if (
     session.mode !== 'plan' || snapshot.status !== 'draft'
     || plan?.currentPresentationId !== snapshot._id
-    || message?.selectedVersion !== snapshot.version
+    || message.selectedVersion !== snapshot.version
   ) {
     error('This plan is no longer awaiting review', 409)
   }
   if (stream || message.status !== 'done') {
     error('Wait for the current turn to finish', 409)
   }
+
   return { snapshot, plan, message, session }
 }
 
+async function ensureWritableReview(
+  ctx: AuthMutationCtx,
+  session: Doc<'sessions'>,
+  plan: Doc<'plans'>,
+  message: Doc<'messages'>,
+  snapshot: Doc<'planPresentations'>,
+) {
+  const { message: target, cloned } = await ensureWritableMessage(ctx, session, message)
+  if (!cloned) return { message: target, snapshot }
+
+  const freshPlan = await ctx.db.get(plan._id)
+  const clonedSnapshot = freshPlan?.currentPresentationId
+    ? await ctx.db.get(freshPlan.currentPresentationId)
+    : null
+  if (!clonedSnapshot) error('This plan is no longer available', 404)
+
+  return { message: target, snapshot: clonedSnapshot }
+}
+
 export async function editReview(ctx: AuthMutationCtx, args: EditPlanReview) {
-  const { snapshot, plan, message } = await requireCurrentReview(ctx, args)
+  const { snapshot, plan, message, session } = await requireCurrentReview(ctx, args)
   requireContent(args.content)
+  const writable = await ensureWritableReview(ctx, session, plan, message, snapshot)
   await ctx.db.patch(plan._id, {
     content: args.content,
     dirty: true,
     updatedAt: Date.now(),
   })
-  await ctx.db.patch(snapshot._id, {
+  await ctx.db.patch(writable.snapshot._id, {
     content: args.content,
-    revision: snapshot.revision + 1,
+    revision: writable.snapshot.revision + 1,
   })
-  await invalidateCompletedHistory(ctx, message)
+  await invalidateCompletedHistory(ctx, session._id, writable.message)
 }
 
-export async function approveReview(ctx: AuthMutationCtx, args: PlanRevision) {
+export async function approveReview(
+  ctx: AuthMutationCtx,
+  args: PlanReviewRevision,
+) {
   requireRole(ctx.role, 'admin')
   const previous = await ctx.db.get(args.presentationId)
-  if (previous?.status === 'approved' && previous.revision === args.revision) {
-    await requireMember(ctx, previous.sessionId, ctx.userId)
+  if (
+    previous?.status === 'approved'
+    && previous.revision === args.revision
+    && previous.sessionId === args.sessionId
+  ) {
+    await requireMember(ctx, args.sessionId, ctx.userId)
     return
   }
+
   const { snapshot, plan, message, session } = await requireCurrentReview(ctx, args)
   if (message.sender.type !== 'agent' || session.activeAgentId !== message.sender.id) {
     error('The presenting agent is no longer active', 409)
   }
-  const approved = { content: snapshot.content, status: 'approved' } as const
-  await ctx.db.patch(snapshot._id, { status: 'approved' })
+
+  const writable = await ensureWritableReview(ctx, session, plan, message, snapshot)
+  const approved = { content: writable.snapshot.content, status: 'approved' } as const
+  await ctx.db.patch(writable.snapshot._id, { status: 'approved' })
   await ctx.db.patch(plan._id, {
     ...approved,
     dirty: false,
@@ -216,7 +275,12 @@ export async function approveReview(ctx: AuthMutationCtx, args: PlanRevision) {
   })
   await ctx.db.patch(session._id, { mode: undefined })
 
-  const boundaryId = await recordApprovedPlan(ctx, snapshot, message.sender)
+  const boundaryId = await recordApprovedPlan(
+    ctx,
+    session._id,
+    writable.snapshot,
+    message.sender,
+  )
   const stream = await reserveStream(ctx, {
     sessionId: session._id,
     agentId: message.sender.id,
@@ -229,11 +293,14 @@ export async function approveReview(ctx: AuthMutationCtx, args: PlanRevision) {
 
 async function recordApprovedPlan(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   snapshot: Doc<'planPresentations'>,
   sender: Doc<'messages'>['sender'],
 ) {
+  const tailSegmentId = await requireTailSegmentId(ctx, sessionId)
   const presentationId = await ctx.db.insert('planPresentations', {
-    sessionId: snapshot.sessionId,
+    sessionId,
+    segmentId: tailSegmentId,
     messageId: snapshot.messageId,
     version: 1,
     content: snapshot.content,
@@ -243,21 +310,18 @@ async function recordApprovedPlan(
   })
   const part: ApprovedPlanPart = { type: 'plan-approval', presentationId }
   const { messageId } = await insertMessage(ctx, {
-    sessionId: snapshot.sessionId,
+    sessionId,
     sender,
     role: 'system',
     status: 'done',
     hidden: true,
     type: 'mode',
     extra: { from: 'plan', to: 'normal' },
-  }, [
-    {
-      type: 'text',
-      text:
-        'The user approved this plan. Plan mode is over. Proceed with implementation.\n\n',
-    },
-    part,
-  ])
+  }, [{
+    type: 'text',
+    text:
+      'The user approved this plan. Plan mode is over. Proceed with implementation.\n\n',
+  }, part])
   await ctx.db.patch(presentationId, { messageId })
   return messageId
 }

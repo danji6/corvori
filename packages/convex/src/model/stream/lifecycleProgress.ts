@@ -13,8 +13,10 @@ import { findTriggeringAgentInMessage } from '../chat/mentions'
 import { injectDueReminders } from '../chat/reminders'
 import { mergeOperationParts } from '../mcp/operations/parts'
 import { appendSegment, finalizeTurn, getProcessingSegmentRow, getRawProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
-import { allowsShellReportFollowUp, notAContextNote, notATranscriptMarker } from '../messages'
+import { allowsShellReportFollowUpMessage, isNotContextNote, isNotTranscriptMarker } from '../messages'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
+import { findFirstMessage } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { advanceStepCount } from '../session/state'
 import { newShellReadResults, recordToolDeliveries } from '../shell/outputDeliveries'
 import { hasPendingShellWait } from '../shell/waits'
@@ -39,8 +41,9 @@ export async function _patchMessage(
   const operations = await mergeOperationParts(ctx, row._id, parts)
   const merged = reserveDirectSleeps(row.parts,
     mergeScriptDecisions(row.parts, mergePublishedAttachments(row.parts, operations)))
-  const reads = newShellReadResults(row.parts, merged)
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, merged)
+  const reads = newShellReadResults(row.parts, merged) // dprint-ignore
+  await patchSegmentParts(ctx, stream.sessionId, stream.state.processingMessageId,
+    row, merged)
   await publishReview(ctx, stream, row, merged)
   await publishScriptQuestions(ctx, stream, row, merged)
   await recordToolDeliveries(ctx, stream, row, reads)
@@ -136,17 +139,15 @@ export async function consumeInterjections(
     .first()
   if (pendingMcp) return false
 
-  const newer = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .gt('_creationTime', current._creationTime))
-    .filter(notATranscriptMarker)
-    .filter(notAContextNote)
-    .filter(allowsShellReportFollowUp)
-    .order('desc')
-    .first()
+  const slices = await getSessionSegments(ctx, stream.sessionId)
+  const newer = await findFirstMessage(ctx, slices, {
+    order: 'desc',
+    bounds: { lower: current.position, lowerInclusive: false },
+    predicate: (message) =>
+      isNotTranscriptMarker(message)
+      && isNotContextNote(message)
+      && allowsShellReportFollowUpMessage(message),
+  })
 
   if (!newer) return false
   if (await latestAttachmentSend(ctx, stream.sessionId)) return false
@@ -158,12 +159,14 @@ export async function consumeInterjections(
 
   if (row) {
     await finalizeTurn(ctx, {
+      sessionId: stream.sessionId,
       message: current,
       row,
       parts: row.parts,
       metadata: row.metadata,
     })
     await reserveSegmentEvaluation(ctx, {
+      sessionId: stream.sessionId,
       messageId: current._id,
       invokerId: stream.invokedBy,
       parts: row.parts,
@@ -215,6 +218,7 @@ export async function _continue(
   if (row && size > MESSAGE_SPLIT_BUDGET_BYTES) {
     await sealSegment(ctx, row, row.parts, row.metadata)
     await reserveSegmentEvaluation(ctx, {
+      sessionId: stream.sessionId,
       messageId: current._id,
       invokerId: stream.invokedBy,
       parts: row.parts,
@@ -264,7 +268,7 @@ export async function rolloverProcessingMessage(
   ctx: MutationCtx,
   stream: Doc<'streams'>,
   current: Doc<'messages'>,
-  boundary: { _id: Id<'messages'>; _creationTime: number },
+  boundary: { _id: Id<'messages'>; position: string; _creationTime: number },
 ) {
   const { messageId, contentId } = await insertMessage(
     ctx,
@@ -284,6 +288,7 @@ export async function rolloverProcessingMessage(
       processingContentId: contentId,
     },
     contextBoundaryMessageId: boundary._id,
+    contextBoundaryPosition: boundary.position,
     contextBoundaryCreationTime: boundary._creationTime,
     attempt: 0,
     leaseExpiresAt: Date.now() + STREAM_LEASE_MS,

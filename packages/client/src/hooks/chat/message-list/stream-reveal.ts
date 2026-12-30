@@ -24,6 +24,7 @@ export type ConditionalScrollArgs = {
   scrollRef: React.RefObject<HTMLElement | null>
   scrollUntilCondition: (condition: () => boolean) => void
   topPadding: number
+  viewportTop?: () => number
 }
 
 /** Reveals starting activity when not auto-following, until its head clears the nav. */
@@ -35,6 +36,7 @@ export function useConditionalScroll(args: ConditionalScrollArgs) {
     scrollRef,
     scrollUntilCondition,
     topPadding,
+    viewportTop,
   } = args
 
   const prevMessageIdRef = useRef(messageId)
@@ -55,7 +57,8 @@ export function useConditionalScroll(args: ConditionalScrollArgs) {
       const firstEl = container.querySelector<HTMLElement>(
         `[data-message-id="${CSS.escape(messageId)}"]`,
       )
-      return !!firstEl && firstEl.getBoundingClientRect().top <= topPaddingPx
+      const baseTop = viewportTop?.() ?? 0
+      return !!firstEl && (firstEl.getBoundingClientRect().top - baseTop) <= topPaddingPx
     })
   }, [
     autoScroll,
@@ -64,5 +67,6 @@ export function useConditionalScroll(args: ConditionalScrollArgs) {
     scrollRef,
     scrollUntilCondition,
     topPadding,
+    viewportTop,
   ])
 }

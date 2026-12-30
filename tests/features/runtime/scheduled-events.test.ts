@@ -1,10 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  autoCompact,
-  handleStreamEnd,
-  runScheduledEvent,
-  timeout,
-} from '@cv/convex/model/chat/scheduling'
+import { autoCompact, handleStreamEnd, runScheduledEvent, timeout } from '@cv/convex/model/chat/scheduling'
 import { describe, expect, test } from 'bun:test'
 
 type Row = Record<string, unknown> & {
@@ -37,8 +32,36 @@ function fakeCtx(initial: Record<string, InputRow[]>) {
         conditions.push((row) => row[field] === value)
         return q
       },
-      gt: (field: string, value: number) => {
-        conditions.push((row) => Number(row[field]) > value)
+      gt: (field: string, value: unknown) => {
+        conditions.push((row) =>
+          typeof value === 'string'
+            ? String(row[field] ?? '') > value
+            : Number(row[field]) > Number(value)
+        )
+        return q
+      },
+      gte: (field: string, value: unknown) => {
+        conditions.push((row) =>
+          typeof value === 'string'
+            ? String(row[field] ?? '') >= value
+            : Number(row[field]) >= Number(value)
+        )
+        return q
+      },
+      lt: (field: string, value: unknown) => {
+        conditions.push((row) =>
+          typeof value === 'string'
+            ? String(row[field] ?? '') < value
+            : Number(row[field]) < Number(value)
+        )
+        return q
+      },
+      lte: (field: string, value: unknown) => {
+        conditions.push((row) =>
+          typeof value === 'string'
+            ? String(row[field] ?? '') <= value
+            : Number(row[field]) <= Number(value)
+        )
         return q
       },
     }
@@ -48,9 +71,7 @@ function fakeCtx(initial: Record<string, InputRow[]>) {
   const query = (table: string) => {
     let conditions: Condition[] = []
     const matching = () =>
-      tableRows(table).filter((row) =>
-        conditions.every((condition) => condition(row)),
-      )
+      tableRows(table).filter((row) => conditions.every((condition) => condition(row)))
     const chain = {
       withIndex: (
         _index: string,
@@ -76,8 +97,7 @@ function fakeCtx(initial: Record<string, InputRow[]>) {
   const rawCtx = {
     userId: 'user_1',
     db: {
-      get: async (id: string) =>
-        allRows().find((row) => row._id === id) ?? null,
+      get: async (id: string) => allRows().find((row) => row._id === id) ?? null,
       insert: async (table: string, fields: Record<string, unknown>) => {
         const row = {
           _id: `${table}_${++nextId}`,
@@ -133,7 +153,13 @@ function baseRows(operation: 'invoke' | 'compact' = 'invoke') {
         _id: 'session_1',
         ownerId: 'user_1',
         activeAgentId: 'agent_1',
+        tailSegmentId: 'seg_1',
+        segments: [{ segmentId: 'seg_1' }],
       },
+    ],
+    messageSegments: [{ _id: 'seg_1', originSessionId: 'session_1' }],
+    sessionSegments: [
+      { _id: 'ss_1', sessionId: 'session_1', segmentId: 'seg_1', order: 0 },
     ],
     userSessions: [
       {
@@ -260,7 +286,8 @@ describe('/autoCompact schedules', () => {
       messages: [
         {
           _id: 'source_message',
-          sessionId: 'session_1',
+          segmentId: 'seg_1',
+          position: '000000000000100!source_message!2',
           sender: { type: 'agent', id: 'agent_1' },
           role: 'assistant',
           status: 'done',
@@ -349,7 +376,8 @@ describe('/autoCompact schedules', () => {
       messages: [
         {
           _id: 'source_message',
-          sessionId: 'session_1',
+          segmentId: 'seg_1',
+          position: '000000000000100!source_message!2',
           sender: { type: 'agent', id: 'agent_1' },
           role: 'assistant',
           status: 'done',
@@ -396,7 +424,8 @@ describe('/autoCompact schedules', () => {
       messages: [
         {
           _id: 'source_message',
-          sessionId: 'session_1',
+          segmentId: 'seg_1',
+          position: '000000000000100!source_message!2',
           sender: { type: 'agent', id: 'agent_1' },
           role: 'assistant',
           status: 'done',

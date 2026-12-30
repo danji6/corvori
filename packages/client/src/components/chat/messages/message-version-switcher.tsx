@@ -1,6 +1,7 @@
 import { Popover, RippleButton, ScrollArea } from '@/components/ui'
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/icons'
 import { useSelectMessageVersion } from '@/hooks/chat'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -20,11 +21,18 @@ export function MessageVersionSwitcher({
   versionCount,
   disabled,
 }: MessageVersionSwitcherProps) {
+  const sessionId = useActiveSessionId()
   const select = useSelectMessageVersion()
   const [open, setOpen] = useState(false)
+
   const liveVersions = useQuery(
     api.chat.listMessageVersions,
-    open ? { messageId: messageId as Id<'messages'> } : 'skip',
+    open && sessionId
+      ? {
+        sessionId: sessionId as Id<'sessions'>,
+        messageId: messageId as Id<'messages'>,
+      }
+      : 'skip',
   )
 
   // Cache the list so it stays stable

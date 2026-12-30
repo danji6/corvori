@@ -1,6 +1,7 @@
 import { FadingGradient } from '@/components/ui'
 import { OverlayScrollbar } from '@/components/ui/overlay-scrollbar'
 import { useElementHeight } from '@/hooks/measure'
+import { cn } from '@/lib/utils'
 
 export type ChatLayoutProps = {
   /** The main scrollable content with bottom padding compensation. */
@@ -14,9 +15,11 @@ export type ChatLayoutProps = {
   /** Content below the dock. */
   dockFooter?: React.ReactNode
   dockWidth?: string
-  /** Whether to render a custom scrollbar. */
+  /** Whether to render a custom scrollbar (window mode). */
   scrollbar?: boolean
   onScrollbarNavigate?: () => void
+  /** Window scrolling for main chat, element scrolling for embedded panes. */
+  scrollMode?: 'window' | 'element'
 }
 
 export function ChatLayout({
@@ -28,16 +31,21 @@ export function ChatLayout({
   dockHeader,
   scrollbar,
   onScrollbarNavigate,
+  scrollMode = 'window',
 }: ChatLayoutProps) {
   const [bottomRef, bottomHeight] = useElementHeight<HTMLDivElement>()
   const [footerRef, footerHeight] = useElementHeight<HTMLDivElement>()
+  const isElement = scrollMode === 'element'
 
   return (
     <div
       data-slot='chat-layout'
-      className='relative flex min-h-dvh flex-1 flex-col overflow-y-clip'
+      className={cn(
+        'relative flex flex-1 flex-col',
+        isElement ? 'min-h-0 overflow-hidden' : 'min-h-dvh overflow-y-clip',
+      )}
     >
-      {scrollbar && (
+      {scrollbar && !isElement && (
         <OverlayScrollbar
           onNavigate={onScrollbarNavigate}
           className='right-(--chat-scrollbar-inset) w-(--chat-scrollbar-width)'
@@ -46,7 +54,10 @@ export function ChatLayout({
       {/* Isolate main content so inner z-10 rows stay under the top/bottom fades. */}
       <div
         data-slot='chat-pane'
-        className='isolate flex min-w-0 flex-1 flex-col'
+        className={cn(
+          'isolate flex min-w-0 flex-1 flex-col',
+          isElement && 'min-h-0 overflow-hidden',
+        )}
         style={{ '--chat-dock-width': dockWidth } as React.CSSProperties}
       >
         {mainContent(
@@ -55,7 +66,10 @@ export function ChatLayout({
         )}
       </div>
       <div
-        className='pointer-events-none sticky inset-x-0 bottom-0 z-10 h-0'
+        className={cn(
+          'pointer-events-none inset-x-0 bottom-0 z-10 h-0',
+          isElement ? 'absolute' : 'sticky',
+        )}
         style={{ bottom: bottomInset }}
       >
         {/* Offsets within the docked stack, which the inset already lifted */}

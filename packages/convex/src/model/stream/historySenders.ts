@@ -2,7 +2,6 @@
 
 import { toReplyQuoteBlock } from '@cv/convex/lib/replyQuote'
 import { INJECTED_BLOCK_PREFIXES, SUMMARY_BLOCK_TAG } from '@cv/convex/lib/workspace'
-import { replyQuotesFor } from '@cv/core/reply-quote'
 import { block } from '@cv/core/utils/blocks'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
@@ -153,7 +152,7 @@ export function insertReplyQuote(
   message: UIMessage,
   stored: Doc<'messages'>,
 ): UIMessage['parts'] {
-  const quoteParts = replyQuotesFor(stored)
+  const quoteParts = (stored.replyQuotes ?? [])
     .filter((quote) => quote.text && (quote.rendered || !hasMessageScript(quote.text)))
     .map((quote) => ({
       type: 'text' as const,

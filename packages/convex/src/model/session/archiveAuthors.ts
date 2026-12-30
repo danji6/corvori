@@ -1,10 +1,10 @@
-import { MAX_REPLY_REFERENCES, replyQuotesFor } from '@cv/core/reply-quote'
+import { MAX_REPLY_REFERENCES } from '@cv/core/reply-quote'
 import { toOptionalName } from '@cv/core/utils/names'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import { type MessageSender, authorKey } from '../../validators/messages'
+import { authorKey, type MessageSender } from '../../validators/messages'
 import type { CurrentSessionArchive, SessionArchive } from './archive'
 import { authorResolver } from './authorProfiles'
 
@@ -18,35 +18,31 @@ export async function exportAuthors(
 ) {
   const bySender = new Map(
     messages.flatMap((message) =>
-      [message.sender, ...replyQuotesFor(message).map((quote) => quote.sender)].map(
+      [message.sender, ...(message.replyQuotes ?? []).map((quote) => quote.sender)].map(
         (ref) => [authorKey(ref), ref] as const,
-      ),
+      )
     ),
   )
   const resolve = authorResolver(ctx, sessionId)
-  const entries = await Promise.all(
-    [...bySender.entries()].map(async ([senderKey, sender], index) => {
+
+  const entries = await Promise.all([...bySender.entries()]
+    .map(async ([senderKey, sender], index) => {
       const profile = await resolve(sender)
-      const kind =
-        sender.type === 'archived' ? (profile?.kind ?? 'user') : sender.type
-      return [
-        senderKey,
-        {
-          key: String(index + 1),
-          kind,
-          name: profile?.name,
-          avatarKey: profile?.avatarId,
-        },
-      ] as const
-    }),
-  )
+      const kind = sender.type === 'archived' ? (profile?.kind ?? 'user') : sender.type
+      return [senderKey, {
+        key: String(index + 1),
+        kind,
+        name: profile?.name,
+        avatarKey: profile?.avatarId,
+      }] as const
+    }))
 
   const avatarIds = new Set(
     entries.flatMap(([, entry]) => (entry.avatarKey ? [entry.avatarKey] : [])),
   )
   const records = await Promise.all([...avatarIds].map((id) => ctx.db.get(id)))
   const avatars = records.flatMap((row) =>
-    row ? [{ key: row._id, storageId: row.storageId }] : [],
+    row ? [{ key: row._id, storageId: row.storageId }] : []
   )
   const localAvatarKeys = new Map(
     avatars.map(({ key }, index) => [key, String(index + 1)]),
@@ -73,19 +69,21 @@ export function normalizeArchive(payload: SessionArchive) {
   if (payload.version === 2) {
     const { authors, messages } = payload.session
     const keys = new Set(authors.map(({ key }) => key))
+
     if (
-      keys.size !== authors.length ||
-      messages.some(
-        (message) => !keys.has(message.authorKey)
-          || replyQuotesFor(message).some((quote) => !keys.has(quote.authorKey)),
+      keys.size !== authors.length
+      || messages.some(
+        (message) =>
+          !keys.has(message.authorKey)
+          || (message.replyQuotes ?? []).some((quote) => !keys.has(quote.authorKey)),
       )
-    ) {
-      error('Invalid archive author references', 400)
-    }
-    const invalidQuotes = messages.some(({ replyTo, replyQuotes }) =>
-      replyQuotes && (replyTo || replyQuotes.length > MAX_REPLY_REFERENCES)
+    ) error('Invalid archive author references', 400)
+
+    const invalidQuotes = messages.some(
+      ({ replyQuotes }) => replyQuotes && replyQuotes.length > MAX_REPLY_REFERENCES,
     )
     if (invalidQuotes) error('Invalid archive reply references', 400)
+
     return { authors, messages }
   }
 
@@ -109,18 +107,19 @@ export function normalizeArchive(payload: SessionArchive) {
       return { ...message, authorKey: author.key, senderName: name ?? null }
     },
   )
+
   return { authors: [...authors.values()], messages }
 }
 
 type ImportAuthorsArgs = {
-  sessionId: Id<'sessions'>
+  segmentId: Id<'messageSegments'>
   authors: ArchiveAuthor[]
   avatars: Record<string, Id<'_storage'>>
 }
 
 export async function importAuthors(
   ctx: MutationCtx,
-  { sessionId, authors, avatars }: ImportAuthorsArgs,
+  { segmentId, authors, avatars }: ImportAuthorsArgs,
 ) {
   const avatarIds = new Map<string, Id<'avatars'>>()
   for (const [key, storageId] of Object.entries(avatars)) {
@@ -131,13 +130,10 @@ export async function importAuthors(
     avatarIds.set(key, id)
   }
 
-  const senders = new Map<
-    string,
-    Extract<MessageSender, { type: 'archived' }>
-  >()
+  const senders = new Map<string, Extract<MessageSender, { type: 'archived' }>>()
   for (const { key, kind, name, avatarKey } of authors) {
     const id = await ctx.db.insert('sessionAuthors', {
-      sessionId,
+      segmentId,
       kind,
       name: toOptionalName(name),
       avatarId: avatarKey === undefined ? undefined : avatarIds.get(avatarKey),

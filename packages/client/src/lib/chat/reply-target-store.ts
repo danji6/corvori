@@ -11,18 +11,8 @@ import type { MessageRecord, ReplyTarget } from './types'
 import type { GroupAddress } from './work-layout'
 
 /** Reply references staged in the account's composer draft. */
-const legacyTargets = new WeakMap<ReplyTarget, readonly ReplyTarget[]>()
-
 export function getReplyTargets(userId: string, sessionId: string | undefined) {
-  const draft = sessionId ? composerDraftStore(userId).read(sessionId) : undefined
-  if (draft?.replyQuotes) return draft.replyQuotes
-  if (!draft?.replyTo) return undefined
-
-  const cached = legacyTargets.get(draft.replyTo)
-  if (cached) return cached
-  const targets = [draft.replyTo]
-  legacyTargets.set(draft.replyTo, targets)
-  return targets
+  return sessionId ? composerDraftStore(userId).read(sessionId)?.replyQuotes : undefined
 }
 
 export function setReplyTargets(
@@ -32,7 +22,6 @@ export function setReplyTargets(
 ) {
   updateComposerDraft(userId, sessionId, {
     replyQuotes: next?.length ? next : undefined,
-    replyTo: undefined,
   })
 }
 

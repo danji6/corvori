@@ -1,11 +1,12 @@
 /// <reference types="bun-types" />
+import { runWithWriteRateBackoff } from '@cv/convex/model/migrations/release'
 import { describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseRunnerOptions, projectRoot } from '~/scripts/runner/config'
-import { convexCliEnvironment, disableSchemaValidation, linkMigrationDependencies, migrationBootMode, parseDeployedReleaseState, runMigrationDeployment } from '~/scripts/runner/convex'
+import { getConfig, parseRunnerOptions, projectRoot } from '~/scripts/runner/config'
+import { convexBackendEnvironment, convexCliEnvironment, disableSchemaValidation, linkMigrationDependencies, migrationBootMode, parseDeployedReleaseState, runMigrationDeployment } from '~/scripts/runner/convex'
 
 test('resolves root and workspace dependencies from an external migration project', async () => {
   const root = await mkdtemp(join(tmpdir(), 'convex-migration-deps-'))
@@ -190,5 +191,79 @@ describe('convexCliEnvironment', () => {
       CORVORI_CONVEX_PRESERVE_SYMLINKS: '1',
       VERCEL: '',
     })
+  })
+})
+
+describe('convexBackendEnvironment', () => {
+  test('raises MAX_BYTES_WRITTEN_PER_SECOND for local backends and respects overrides', () => {
+    const previous = process.env.MAX_BYTES_WRITTEN_PER_SECOND
+    try {
+      delete process.env.MAX_BYTES_WRITTEN_PER_SECOND
+      expect(
+        convexBackendEnvironment(getConfig('dev')).MAX_BYTES_WRITTEN_PER_SECOND,
+      ).toBe(String(64 * 1024 * 1024))
+
+      process.env.MAX_BYTES_WRITTEN_PER_SECOND = '134217728'
+      expect(
+        convexBackendEnvironment(getConfig('dev')).MAX_BYTES_WRITTEN_PER_SECOND,
+      ).toBe('134217728')
+    } finally {
+      if (previous === undefined) delete process.env.MAX_BYTES_WRITTEN_PER_SECOND
+      else process.env.MAX_BYTES_WRITTEN_PER_SECOND = previous
+    }
+  })
+})
+
+describe('runWithWriteRateBackoff', () => {
+  const rateLimitError = new Error(
+    'Too many writes per second. Your deployment is limited to 4 MiB bytes written per second.',
+  )
+
+  test('retries across rate-limit pauses while progress advances and halves batch size on stalls', async () => {
+    const seenBatchSizes: Array<number | undefined> = []
+    const sleeps: number[] = []
+    let progress = 0
+    let attempt = 0
+
+    const result = await runWithWriteRateBackoff({
+      initialBatchSize: 15,
+      readProgress: async () => progress,
+      sleep: async (ms) => {
+        sleeps.push(ms)
+      },
+      run: async (batchSize) => {
+        seenBatchSizes.push(batchSize)
+        attempt += 1
+        if (attempt === 1) {
+          progress = 30
+          throw rateLimitError
+        }
+        if (attempt === 2) {
+          // Stalled at progress 30: next retry must shrink batchSize from 15 to 7.
+          throw rateLimitError
+        }
+        return 'done'
+      },
+    })
+
+    expect(result).toBe('done')
+    expect(seenBatchSizes).toEqual([15, 15, 7])
+    expect(sleeps).toEqual([1_100, 1_100])
+  })
+
+  test('rethrows non-rate-limit errors immediately without sleeping', async () => {
+    const sleeps: number[] = []
+    await expect(
+      runWithWriteRateBackoff({
+        readProgress: async () => 0,
+        sleep: async (ms) => {
+          sleeps.push(ms)
+        },
+        run: async () => {
+          throw new Error('schema validation failed')
+        },
+      }),
+    ).rejects.toThrow('schema validation failed')
+    expect(sleeps).toEqual([])
   })
 })

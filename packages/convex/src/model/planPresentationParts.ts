@@ -24,25 +24,33 @@ export async function copyPresentationParts(
   message: Doc<'messages'>,
   sessionId: Id<'sessions'>,
   parts: unknown[],
+  options?: {
+    targetMessageId?: Id<'messages'>
+    segmentId?: Id<'messageSegments'>
+    version?: number
+  },
 ) {
   const copied: Id<'planPresentations'>[] = []
+  const presentationIdMap = new Map<Id<'planPresentations'>, Id<'planPresentations'>>()
   const mapped = await Promise.all(parts.map(async part => {
     if (!isPlanSnapshotPart(part)) return [part]
     const snapshot = await readPresentation(ctx, part.presentationId)
     if (snapshot?.messageId !== message._id) return []
     const presentationId = await ctx.db.insert('planPresentations', {
       sessionId,
-      messageId: message._id,
-      version: 1,
+      segmentId: options?.segmentId ?? message.segmentId,
+      messageId: options?.targetMessageId ?? message._id,
+      version: options?.version ?? 1,
       content: snapshot.content,
       revision: snapshot.revision,
       status: snapshot.status,
       callIds: [],
     })
     copied.push(presentationId)
+    presentationIdMap.set(snapshot._id, presentationId)
     return [{ ...part, presentationId }]
   }))
-  return { parts: mapped.flat(), copied }
+  return { parts: mapped.flat(), copied, presentationIdMap }
 }
 
 export async function removePresentationParts(
@@ -55,7 +63,7 @@ export async function removePresentationParts(
     if (snapshot?.messageId !== message._id) continue
     await ctx.db.delete(snapshot._id)
     const plan = await ctx.db.query('plans')
-      .withIndex('by_sessionId', q => q.eq('sessionId', message.sessionId))
+      .withIndex('by_sessionId', q => q.eq('sessionId', snapshot.sessionId))
       .unique()
     if (plan?.currentPresentationId === snapshot._id) {
       await ctx.db.patch(plan._id, { currentPresentationId: undefined })

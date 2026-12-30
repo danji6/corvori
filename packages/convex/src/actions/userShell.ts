@@ -6,6 +6,7 @@ import { internalAction } from '../_generated/server'
 
 export const _run = internalAction({
   args: {
+    sessionId: v.id('sessions'),
     messageId: v.id('messages'),
     invokedBy: v.id('users'),
     silent: v.boolean(),

@@ -16,7 +16,9 @@ import { recordToolDeliveries } from './outputDeliveries'
 import { findReference, saveTerminal } from './references'
 
 type WaitingPart = {
-  type: typeof ToolNames.SHELL_TOOL_PART_TYPE | typeof ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
+  type:
+    | typeof ToolNames.SHELL_TOOL_PART_TYPE
+    | typeof ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
   state: 'output-available'
   toolCallId: string
   scriptId?: string
@@ -28,11 +30,11 @@ type WaitingPart = {
 function isWaitingPart(part: unknown): part is WaitingPart {
   const candidate = part as Partial<WaitingPart> | null
   return Boolean(
-    (candidate?.type === ToolNames.SHELL_TOOL_PART_TYPE ||
-      candidate?.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE) &&
-    candidate.state === 'output-available' &&
-    candidate.output?.status === 'running' &&
-    typeof candidate.output.waitUntil === 'number',
+    (candidate?.type === ToolNames.SHELL_TOOL_PART_TYPE
+      || candidate?.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE)
+      && candidate.state === 'output-available'
+      && candidate.output?.status === 'running'
+      && typeof candidate.output.waitUntil === 'number',
   )
 }
 
@@ -89,6 +91,7 @@ export async function finishShellWait(ctx: MutationCtx, args: FinishWait) {
 
   await patchSegmentParts(
     ctx,
+    stream.sessionId,
     row.messageId,
     row,
     row.parts.map((item) => (item === part ? settled : item)),
@@ -108,8 +111,9 @@ async function settleWatch(
   const session = await ctx.db.get(stream.sessionId)
   if (!session) return
   const sessionId = sharedSessionId(session)
-  if (part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE)
+  if (part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE) {
     await saveTerminal(ctx, sessionId, output)
+  }
   if (output.status === 'background') {
     const origin = await findReference(ctx, { sessionId, jobId: output.jobId })
     await register(ctx, {

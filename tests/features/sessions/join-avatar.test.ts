@@ -1,11 +1,7 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { AuthMutationCtx } from '@cv/convex/functions'
 import { joinWithAvatar } from '@cv/convex/model/avatars/actions'
-import {
-  discardJoinAvatarFiles,
-  joinAvatarContentType,
-  sweepJoinAvatarFiles,
-} from '@cv/convex/model/avatars/joinStorage'
+import { discardJoinAvatarFiles, joinAvatarContentType, sweepJoinAvatarFiles } from '@cv/convex/model/avatars/joinStorage'
 import { preview, redeemInvite } from '@cv/convex/model/session/shares'
 import * as sidecar from '@cv/convex/model/sidecar'
 import { expect, spyOn, test } from 'bun:test'
@@ -20,7 +16,19 @@ async function fixture() {
   const token = 'invite'
   const tokenHash = new Bun.CryptoHasher('sha256').update(token).digest('hex')
   const database = lifecycleDatabase({
-    sessions: [{ _id: 'session', ownerId: 'owner' }],
+    sessions: [{
+      _id: 'session',
+      ownerId: 'owner',
+      tailSegmentId: 'seg_1',
+      segments: [{ segmentId: 'seg_1' }],
+    }],
+    messageSegments: [{ _id: 'seg_1', originSessionId: 'session' }],
+    sessionSegments: [{
+      _id: 'ss_1',
+      sessionId: 'session',
+      segmentId: 'seg_1',
+      order: 0,
+    }],
     sessionShares: [{ _id: 'share', sessionId: 'session', tokenHash }],
   })
   const base = database.ctx as AuthMutationCtx
@@ -56,13 +64,15 @@ async function fixture() {
     runQuery: (_reference: unknown, args: { token: string }) =>
       preview(mutationCtx, args),
     async runMutation(reference: FunctionReference<'mutation'>, args: unknown) {
-      if (getFunctionName(reference) === 'avatars:_discardJoinFiles')
+      if (getFunctionName(reference) === 'avatars:_discardJoinFiles') {
         return discardJoinAvatarFiles(
           mutationCtx,
           args as Parameters<typeof discardJoinAvatarFiles>[1],
         )
-      const { storageId, thumbStorageId, ...redeemArgs } =
-        args as NonNullable<Commit> & Parameters<typeof redeemInvite>[1]
+      }
+      const { storageId, thumbStorageId, ...redeemArgs } = args as
+        & NonNullable<Commit>
+        & Parameters<typeof redeemInvite>[1]
       return redeemInvite(mutationCtx, redeemArgs, {
         storageId,
         thumbStorageId,
@@ -128,8 +138,9 @@ test('a retry after a lost commit response keeps the first profile and avatar', 
         args: unknown,
       ) {
         const value = await actionCtx.runMutation(reference, args)
-        if (getFunctionName(reference) === 'sessionShares:_redeemWithAvatar')
+        if (getFunctionName(reference) === 'sessionShares:_redeemWithAvatar') {
           throw new Error('Connection lost after commit')
+        }
         return value
       },
     }

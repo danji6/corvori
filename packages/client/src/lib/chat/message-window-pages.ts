@@ -43,13 +43,17 @@ function afterMessage(message: Entry): Edge {
 }
 
 /** Initial live-tail request shared by bootstrap and session prewarming. */
-export function initialLiveWindowArgs(sessionId: Id<'sessions'>): WindowArgs {
+export function initialLiveWindowArgs(
+  sessionId: Id<'sessions'>,
+  afterPosition?: string,
+): WindowArgs {
   return {
     sessionId,
     anchor: null,
     direction: 'older',
     limit: MESSAGE_WINDOW_MAX_ROWS,
     budgetBytes: MESSAGE_PAGE_BUDGET_BYTES,
+    ...(afterPosition !== undefined && { afterPosition }),
   }
 }
 
@@ -58,6 +62,7 @@ export function rangeRequest(
   range: WindowRange,
   direction: WindowArgs['direction'],
   discover = false,
+  afterPosition?: string,
 ) {
   return {
     query: api.chat.messagesWindow,
@@ -70,6 +75,7 @@ export function rangeRequest(
       budgetBytes: discover
         ? MESSAGE_PAGE_BUDGET_BYTES
         : MESSAGE_WINDOW_BUDGET_BYTES,
+      ...(afterPosition !== undefined && { afterPosition }),
     } satisfies WindowArgs,
   }
 }
@@ -82,11 +88,18 @@ export function watchWindowPages(
   session: Id<'sessions'>,
   pages: WindowPage[],
   queries: RequestForQueries,
+  afterPosition?: string,
 ) {
   for (const page of pages) {
-    if (page.split) watchWindowPages(session, page.split, queries)
+    if (page.split) watchWindowPages(session, page.split, queries, afterPosition)
     else {
-      queries[rangeKey(page.range)] = rangeRequest(session, page.range, 'newer')
+      queries[rangeKey(page.range)] = rangeRequest(
+        session,
+        page.range,
+        'newer',
+        false,
+        afterPosition,
+      )
     }
   }
 }
@@ -135,9 +148,15 @@ export function flattenWindowPages(pages: WindowResult[]): Entry[] {
   const messages = new Map<string, Entry>()
   for (const page of pages) {
     for (const entry of page.page) {
-      const previous = messages.get(entry._id)
-      if (!previous || previous.selectedVersion !== entry.selectedVersion) {
-        messages.set(entry._id, entry)
+      // Key by immutable position so overlapping pages never duplicate a CoW-swapped message.
+      const dedupKey = entry.position || entry._id
+      const previous = messages.get(dedupKey)
+      if (
+        !previous
+        || previous._id !== entry._id
+        || previous.selectedVersion !== entry.selectedVersion
+      ) {
+        messages.set(dedupKey, entry)
         continue
       }
       const segments = new Map(
@@ -147,7 +166,7 @@ export function flattenWindowPages(pages: WindowResult[]): Entry[] {
       const joined = [...segments.values()].sort(
         (a, b) => a.segmentIndex - b.segmentIndex,
       )
-      messages.set(entry._id, {
+      messages.set(dedupKey, {
         ...entry,
         segments: joined,
         sizeBytes: joined.reduce(

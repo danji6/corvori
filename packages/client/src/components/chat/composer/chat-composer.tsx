@@ -106,6 +106,8 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
    */
   draftKey?: string
   restoreFailedDraft?: boolean
+  /** Overrides the fullscreen view identifier so concurrent composers stay isolated. */
+  fullscreenId?: string
 }
 
 export function ChatComposer({
@@ -137,6 +139,7 @@ export function ChatComposer({
   shellAvailable = false,
   draftKey,
   restoreFailedDraft,
+  fullscreenId = COMPOSER_FULLSCREEN_ID,
   className,
   style,
   ...props
@@ -144,7 +147,7 @@ export function ChatComposer({
   const userId = useAccountId()
   const shortcuts = useChatShortcuts()
   const invertSend = useInvertSend()
-  const fullscreen = useFullscreenView(COMPOSER_FULLSCREEN_ID)
+  const fullscreen = useFullscreenView(fullscreenId)
   const dropZoneRef = useRef<DropZoneHandle>(null)
   const editorRef = useRef<Editor | null>(null)
   const recoveredMessage = useRef<PendingMessage | null>(null)

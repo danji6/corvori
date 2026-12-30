@@ -1,6 +1,6 @@
 import { type Infer, v } from 'convex/values'
 
-import { messageSenderValidator, senderValidator } from './messages'
+import { messageSenderValidator } from './messages'
 
 export const authorKindValidator = v.union(
   v.literal('user'),
@@ -16,7 +16,7 @@ export const displayProfileSchema = v.object({
 })
 
 export const sessionAuthorSchema = v.object({
-  sessionId: v.id('sessions'),
+  segmentId: v.id('messageSegments'),
   kind: authorKindValidator,
   name: v.optional(v.string()),
   avatarId: v.optional(v.id('avatars')),
@@ -24,7 +24,7 @@ export const sessionAuthorSchema = v.object({
 
 export const sessionProfileSchema = v.object({
   sessionId: v.id('sessions'),
-  sender: senderValidator,
+  sender: messageSenderValidator,
   name: v.optional(v.string()),
   avatarId: v.optional(v.union(v.id('avatars'), v.null())),
 })

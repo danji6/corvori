@@ -2,6 +2,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { executeCompact, sendMessage } from '@cv/convex/model/chat/send'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
+import { messagePosition } from '@cv/core/message-position'
 
 import { skillsDatabase } from './skills-db'
 
@@ -13,13 +14,22 @@ export function compactionFixture() {
   const { db, rows } = state
   let clock = 10
   const insert = db.insert
-  db.insert = (table, fields) =>
-    insert(table, { _creationTime: clock++, ...fields })
+  db.insert = (table, fields) => insert(table, { _creationTime: clock++, ...fields })
 
+  const segmentId = 'seg_1' as Id<'messageSegments'>
   rows('sessions').push({
     _id: sessionId,
     ownerId: userId,
     activeAgentId: 'agent',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
   })
   rows('agents').push({ _id: 'agent', ownerId: userId, name: 'Agent' })
   rows('sessionAgents').push({
@@ -36,7 +46,8 @@ export function compactionFixture() {
   rows('messages').push({
     _id: 'history',
     _creationTime: 1,
-    sessionId,
+    segmentId,
+    position: messagePosition({ _id: 'history', _creationTime: 1 }),
     sender: { type: 'user', id: userId },
     role: 'user',
     status: 'done',

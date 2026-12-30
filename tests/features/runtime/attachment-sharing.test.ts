@@ -22,7 +22,20 @@ function fixture() {
   )
   Object.assign(ctx, { storage: { getUrl } })
   Object.assign(db, { system: { get: async () => ({ size: 20 }) } })
-  rows('sessions').push({ _id: sessionId, ownerId: owner })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  rows('sessions').push({
+    _id: sessionId,
+    ownerId: owner,
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   rows('userSessions').push({
     _id: 'member',
     sessionId,

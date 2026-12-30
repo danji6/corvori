@@ -70,7 +70,6 @@ export type MessageRecord =
     | 'type'
     | 'hidden'
     | 'extra'
-    | 'replyTo'
     | 'replyQuotes'
     | 'selectedVersion'
     | 'versionCount'

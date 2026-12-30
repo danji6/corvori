@@ -9,6 +9,7 @@ import { ChatShortcutsContext } from './chat-shortcuts-context'
 export type ChatShortcutsProviderProps = {
   children: React.ReactNode
   messageListRef: React.RefObject<MessageListHandle | null>
+  surface?: 'main' | 'side'
   onPinToBottom?: () => void
   onAbort?: () => void
   onOpenSearch?: () => void
@@ -17,15 +18,16 @@ export type ChatShortcutsProviderProps = {
 function isEditableTarget(node: EventTarget | null): boolean {
   if (!(node instanceof HTMLElement)) return false
   return (
-    node.tagName === 'INPUT' ||
-    node.tagName === 'TEXTAREA' ||
-    node.isContentEditable
+    node.tagName === 'INPUT'
+    || node.tagName === 'TEXTAREA'
+    || node.isContentEditable
   )
 }
 
 export function ChatShortcutsProvider({
   children,
   messageListRef,
+  surface = 'main',
   onPinToBottom,
   onAbort,
   onOpenSearch,
@@ -83,12 +85,17 @@ export function ChatShortcutsProvider({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      const { status, editingMessageId, cancelAfterQuoteRemoval, onAbort, onOpenSearch } = latestRef.current // prettier-ignore
+      const targetEl = e.target instanceof Element ? e.target : document.activeElement
+      const inSidePane = Boolean(targetEl?.closest('[data-slot="side-chat-pane"]'))
+      if (surface === 'side' ? !inSidePane : inSidePane) return
+
+      const { status, editingMessageId, cancelAfterQuoteRemoval, onAbort, onOpenSearch } =
+        latestRef.current // prettier-ignore
 
       if (
-        (e.metaKey || e.ctrlKey) &&
-        e.shiftKey &&
-        (e.key === 'f' || e.key === 'F')
+        (e.metaKey || e.ctrlKey)
+        && e.shiftKey
+        && (e.key === 'f' || e.key === 'F')
       ) {
         if (!onOpenSearch) return
         e.preventDefault()
@@ -135,7 +142,7 @@ export function ChatShortcutsProvider({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [abort, messageListRef, onPinToBottom])
+  }, [abort, messageListRef, onPinToBottom, surface])
 
   const value = useMemo(
     () => ({ editLatestUserMessage }),

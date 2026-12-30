@@ -49,6 +49,7 @@ export type RunnerConfig = {
   convexDocumentRetentionDelay: string
   convexInterface: string
   convexInternalUrl: string
+  convexMaxBytesWrittenPerSecond: string
   convexNodeActionTimeoutSecs: string
   convexPort: number
   convexRoot: string
@@ -223,6 +224,9 @@ export function getConfig(
       ?? String(60 * 60 * 24 * 2),
     convexInterface: process.env.CONVEX_INTERFACE ?? host,
     convexInternalUrl,
+    // Convex's default 4 MiB/s committer write limit targets cloud tiers and trips local bulk migrations.
+    convexMaxBytesWrittenPerSecond: process.env.MAX_BYTES_WRITTEN_PER_SECOND
+      || String(64 * 1024 * 1024),
     // This must stay above the stream engine's time window (see STREAM_WINDOW_MS)
     convexNodeActionTimeoutSecs: process.env.ACTION_TIMEOUT_SECS ?? String(30 * 60),
     convexPort,

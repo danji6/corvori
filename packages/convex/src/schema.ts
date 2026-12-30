@@ -29,7 +29,18 @@ export default defineSchema({
   sessions: defineTable(V.sessionSchema)
     .index('by_folderId', ['folderId'])
     .index('by_ownerId', ['ownerId'])
-    .index('by_parentSessionId', ['parent.sessionId']),
+    .index('by_branchRootId', ['branchRootId'])
+    .index('by_parentSessionId', ['parent.sessionId'])
+    .index('by_sideChatParentId', ['sideChat.parentSessionId']),
+
+  messageSegments: defineTable(V.messageSegmentSchema),
+
+  sessionSegments: defineTable(V.sessionSegmentLinkSchema)
+    .index('by_sessionId_order', ['sessionId', 'order'])
+    .index('by_segmentId', ['segmentId']),
+
+  storageBlobRefs: defineTable(V.storageBlobRefSchema)
+    .index('by_storageId', ['storageId']),
 
   sessionState: defineTable(V.sessionStateSchema)
     .index('by_sessionId', ['sessionId']),
@@ -55,6 +66,8 @@ export default defineSchema({
 
   planPresentations: defineTable(V.planPresentationSchema)
     .index('by_sessionId', ['sessionId'])
+    .index('by_segmentId', ['segmentId'])
+    .index('by_messageId', ['messageId'])
     .index('by_streamId_messageId_version', ['streamId', 'messageId', 'version']),
 
   todos: defineTable(V.todoSchema)
@@ -207,22 +220,22 @@ export default defineSchema({
     .index('by_ownerId_order', ['ownerId', 'order']),
 
   messages: defineTable(V.messageSchema)
-    .index('by_sessionId_clientSendId', ['sessionId', 'clientSendId'])
-    .index('by_sessionId_contextAnchor', ['sessionId', 'extra.anchorMessageId'])
-    .index('by_sessionId', ['sessionId'])
-    .index('by_sessionId_position', ['sessionId', 'position'])
-    .index('by_sessionId_senderType', ['sessionId', 'sender.type'])
-    .index('by_sessionId_sender', ['sessionId', 'sender.type', 'sender.id'])
-    .index('by_sessionId_status_contextEligible', ['sessionId', 'status', 'contextEligible'])
-    .index('by_sessionId_type_status', ['sessionId', 'type', 'status'])
-    .index('by_replyTarget', ['replyTo.target.id'])
-    .index('by_sessionId_quotedSender', ['sessionId', 'replyTo.sender.type', 'replyTo.sender.id'])
+    .index('by_segmentId_clientSendId', ['segmentId', 'clientSendId'])
+    .index('by_segmentId_contextAnchor', ['segmentId', 'extra.anchorMessageId'])
+    .index('by_segmentId', ['segmentId'])
+    .index('by_segmentId_position', ['segmentId', 'position'])
+    .index('by_segmentId_status', ['segmentId', 'status'])
+    .index('by_segmentId_senderType_position', ['segmentId', 'sender.type', 'position'])
+    .index('by_segmentId_sender', ['segmentId', 'sender.type', 'sender.id'])
+    .index('by_segmentId_status_contextEligible_position', ['segmentId', 'status', 'contextEligible', 'position'])
+    .index('by_segmentId_type_status_position', ['segmentId', 'type', 'status', 'position'])
     .index('by_sender_status', ['sender.type', 'sender.id', 'status']),
 
   messageQuoteLinks: defineTable(V.messageQuoteLinkSchema)
     .index('by_messageId', ['messageId'])
     .index('by_sourceId', ['sourceId'])
-    .index('by_sessionId_sender', ['sessionId', 'sender.type', 'sender.id']),
+    .index('by_sourcePosition', ['sourcePosition'])
+    .index('by_segmentId_sender', ['segmentId', 'sender.type', 'sender.id']),
 
   changeSets: defineTable(V.changeSetSchema)
     .index('by_streamId', ['streamId'])
@@ -238,7 +251,7 @@ export default defineSchema({
 
   messageContents: defineTable(V.messageContentSchema)
     .index('by_messageId_version_segment', ['messageId', 'version', 'segmentIndex'])
-    .searchIndex('search_contents', { searchField: 'searchText', filterFields: ['sessionId'] }),
+    .searchIndex('search_contents', { searchField: 'searchText', filterFields: ['segmentId'] }),
 
   streamDeltas: defineTable(V.streamDeltaSchema)
     .index('by_contentId_seq', ['contentId', 'seq'])
@@ -252,7 +265,7 @@ export default defineSchema({
     .index('by_avatarId', ['avatarId']),
 
   sessionAuthors: defineTable(V.sessionAuthorSchema)
-    .index('by_sessionId', ['sessionId'])
+    .index('by_segmentId', ['segmentId'])
     .index('by_avatarId', ['avatarId']),
 
   sessionMembers: defineTable(V.sessionMemberSchema)
@@ -318,6 +331,8 @@ export default defineSchema({
   attachments: defineTable(V.attachmentSchema)
     .index('by_sessionId', ['sessionId'])
     .index('by_sessionId_filename', ['sessionId', 'filename'])
+    .index('by_segmentId', ['segmentId'])
+    .index('by_segmentId_filename', ['segmentId', 'filename'])
     .index('by_messageId', ['messageId'])
     .index('by_streamId', ['streamId'])
     .index('by_fileId', ['fileId']),
@@ -356,14 +371,16 @@ export default defineSchema({
     .index('by_streamId', ['streamId']),
 
   execResults: defineTable(execResultSchema)
-    .index('by_sessionId_number', ['sessionId', 'number'])
+    .index('by_segmentId_number', ['segmentId', 'number'])
     .index('by_messageId_version_call', ['messageId', 'version', 'toolCallId', 'sequence'])
     .index('by_storageId', ['storageId']),
 
   shellReferences: defineTable(V.shellReferenceSchema)
     .index('by_messageId_version', ['messageId', 'version'])
     .index('by_sessionId_number', ['sessionId', 'number'])
-    .index('by_sessionId_jobId', ['sessionId', 'jobId']),
+    .index('by_sessionId_jobId', ['sessionId', 'jobId'])
+    .index('by_segmentId_number', ['segmentId', 'number'])
+    .index('by_segmentId_jobId', ['segmentId', 'jobId']),
 
   shellJobs: defineTable(V.shellJobSchema)
     .index('by_agentId', ['agentId'])

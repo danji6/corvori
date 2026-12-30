@@ -7,7 +7,7 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { ApprovalMode } from '@cv/convex/validators/approvals'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { useMutation } from 'convex/react'
-import { useCallback, useEffect } from 'react'
+import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { useLocationProperty } from 'wouter/use-browser-location'
 
@@ -49,9 +49,29 @@ const currentSessionId = () => {
 }
 const noSession = () => null
 
-/** Subscribes to `?id` alone to prevent unecessary re-renders. */
-export function useActiveSessionId(): string | null {
+const SessionScopeContext = createContext<string | null | undefined>(undefined)
+
+/** Overrides the active session ID for a subtree (e.g. a side chat pane). */
+export function SessionScopeProvider({
+  sessionId,
+  children,
+}: {
+  sessionId: string | null
+  children: ReactNode
+}) {
+  return createElement(SessionScopeContext.Provider, { value: sessionId }, children)
+}
+
+/** Subscribes to the route `?id` session regardless of any local SessionScopeProvider. */
+export function useRouteSessionId(): string | null {
   return useLocationProperty(currentSessionId, noSession)
+}
+
+/** Subscribes to the scoped session ID, falling back to `?id`. */
+export function useActiveSessionId(): string | null {
+  const scoped = useContext(SessionScopeContext)
+  const routeId = useLocationProperty(currentSessionId, noSession)
+  return scoped !== undefined ? scoped : routeId
 }
 
 export function useActiveSessionQuery() {
@@ -154,7 +174,7 @@ export function useSessionMode(
 }
 
 export function useValidatedSessionId(): string | null {
-  const activeSessionId = useActiveSessionId()
+  const activeSessionId = useRouteSessionId()
   const [, navigate] = useLocation()
 
   const session = useCachedQuery(

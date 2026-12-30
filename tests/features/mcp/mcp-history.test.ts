@@ -1,6 +1,7 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
 import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
+import { messagePosition } from '@cv/core/message-position'
 import { mcpServerSelection } from '@cv/core/types/mcp-catalog'
 import { expect, test } from 'bun:test'
 import { captureRequest } from '~/tests/helpers/provider-request'
@@ -9,6 +10,30 @@ import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 test('current MCP guidance crosses the frozen history boundary and other agents guidance stays scoped', async () => {
   const f = skillsDatabase()
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  f.rows('sessions').push({
+    _id: 'session',
+    ownerId: 'owner',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  f.rows('messageSegments').push({ _id: segmentId, originSessionId: 'session' })
+  f.rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId: 'session',
+    segmentId,
+    order: 0,
+  })
+  await f.db.insert('messages', {
+    _id: 'output',
+    segmentId,
+    _creationTime: 15,
+    position: messagePosition({ _id: 'output', _creationTime: 15 }),
+    role: 'assistant',
+    sender: { type: 'agent', id: 'agent-one' },
+    status: 'processing',
+    selectedVersion: 1,
+  })
   for (
     const [id, agent, time] of [
       ['own', 'agent-one', 6],
@@ -18,8 +43,9 @@ test('current MCP guidance crosses the frozen history boundary and other agents 
   ) {
     await f.db.insert('messages', {
       _id: id,
-      sessionId: 'session',
+      segmentId,
       _creationTime: time,
+      position: messagePosition({ _id: id, _creationTime: time }),
       role: 'system',
       sender: { type: 'agent', id: agent },
       status: 'done',
@@ -32,6 +58,7 @@ test('current MCP guidance crosses the frozen history boundary and other agents 
       selectedVersion: 1,
     })
     await f.db.insert('messageContents', {
+      segmentId,
       messageId: id,
       version: 1,
       segmentIndex: 0,
@@ -43,6 +70,7 @@ test('current MCP guidance crosses the frozen history boundary and other agents 
     sessionId: 'session',
     generation: 1,
     contextBoundaryCreationTime: 10,
+    contextBoundaryPosition: messagePosition({ _id: 'boundary', _creationTime: 10 }),
     command: { kind: 'invoke' },
     state: { phase: 'streaming', processingMessageId: 'output' },
   })) as Id<'streams'>
@@ -89,8 +117,7 @@ test('a fresh session with a direct MCP tool omits the catalog note until broker
         'list',
         'info',
       ])
-    const mcpNotes = () =>
-      f.rows('messages').filter((row) => row.type === 'mcp')
+    const mcpNotes = () => f.rows('messages').filter((row) => row.type === 'mcp')
     expect(mcpNotes()).toHaveLength(0)
     expect(JSON.stringify(direct.messages)).not.toContain('session://')
 

@@ -30,7 +30,11 @@ export type UiSettings = {
   fonts?: SettingsOverride
   recentDirectories?: string[]
   agentEditor?: AgentEditorSelection
+  /** Open side-chat tab IDs keyed by parent session ID. */
+  sideChatTabs?: Record<string, string[]>
 }
+
+const MAX_SAVED_SIDE_CHAT_PARENTS = 50
 
 export const uiSettingsStore = createAccountLocalStorage<UiSettings>(
   `${APP_ID}-ui-settings`,
@@ -62,4 +66,31 @@ export function setSidebarState(
   uiSettingsStore(userId).update(({ sidebar }) => ({
     sidebar: { ...sidebar, [side]: { ...sidebar?.[side], ...patch } },
   }))
+}
+
+export function getOpenSideChatTabs(
+  userId: string,
+  parentSessionId: string,
+): string[] {
+  return uiSettingsStore(userId).get().sideChatTabs?.[parentSessionId] ?? []
+}
+
+export function setOpenSideChatTabs(
+  userId: string,
+  parentSessionId: string,
+  tabIds: string[],
+) {
+  uiSettingsStore(userId).update(({ sideChatTabs }) => {
+    const next: Record<string, string[]> = { ...sideChatTabs }
+    delete next[parentSessionId]
+    if (tabIds.length > 0) {
+      next[parentSessionId] = tabIds
+      const keys = Object.keys(next)
+      while (keys.length > MAX_SAVED_SIDE_CHAT_PARENTS) {
+        const oldest = keys.shift()
+        if (oldest) delete next[oldest]
+      }
+    }
+    return { sideChatTabs: next }
+  })
 }

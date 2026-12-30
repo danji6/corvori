@@ -216,6 +216,15 @@ const browser = inline`
   selector, press a key, scroll, take a screenshot or read console errors. After
   navigation, inspect before acting.`
 
+export const SEND_MESSAGE_TO_MAIN_DESCRIPTION = inline`
+  Send a message to the main chat this side chat was branched from. Use this to
+  share findings, hand off results, or coordinate work with the main chat agent.`
+
+export const SEND_MESSAGE_TO_TASK_OR_MAIN_DESCRIPTION = inline`
+  Send a follow-up message to an existing sub-agent task by its exact assigned
+  task name, or omit task / pass "main" to send a message back to the main chat
+  this side chat was branched from.`
+
 export const TOOL_DESCRIPTIONS = {
   [ToolNames.EXEC_TOOL_NAME]: exec,
   [ToolNames.LIST_TOOL_NAME]: list,

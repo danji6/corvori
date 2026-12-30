@@ -440,3 +440,103 @@ test('right-clicking and hovering a context menu keeps the floating sidebar open
   await page.mouse.move(200, 200)
   await expect(panel).not.toHaveAttribute('data-floating', '')
 })
+
+test('opening a confirmation dialog from a floating sidebar latches it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?fixture=sidebar&side=right&resizable=1&collapsed=1')
+
+  const panel = page.locator('[data-slot="sidebar-panel"]')
+  const surface = panel.locator('[data-slot="sidebar-surface"]')
+  const toggle = page.getByRole('button', { name: 'Toggle session details' })
+  const deleteTrigger = page.getByTestId('sidebar-delete-trigger')
+
+  await toggle.hover()
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  // Opening a confirmation dialog and moving onto its centered buttons keeps the sidebar open.
+  await deleteTrigger.click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toBeVisible()
+  const cancelButton = dialog.getByRole('button', { name: 'Cancel' })
+  await cancelButton.hover()
+  await page.waitForTimeout(300)
+  await expect(panel).toHaveAttribute('data-floating', '')
+  await expect(dialog).toBeVisible()
+
+  // Canceling keeps the floating sidebar latched while the pointer is still outside.
+  await cancelButton.click()
+  await expect(dialog).toHaveCount(0)
+  await page.mouse.move(500, 360)
+  await page.waitForTimeout(300)
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  // Re-entering and leaving clears the latch and dismisses the floating sidebar.
+  const surfaceBox = (await surface.boundingBox())!
+  await page.mouse.move(surfaceBox.x + surfaceBox.width / 2, surfaceBox.y + 80)
+  await page.waitForTimeout(100)
+  await page.mouse.move(200, 200)
+  await expect(panel).not.toHaveAttribute('data-floating', '')
+
+  // Confirming Delete also keeps the floating sidebar latched, and clicking outside dismisses it.
+  await toggle.hover()
+  await expect(panel).toHaveAttribute('data-floating', '')
+  await deleteTrigger.click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByTestId('last-action')).toHaveText('delete')
+  await page.waitForTimeout(300)
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  await page.mouse.click(200, 200)
+  await expect(panel).not.toHaveAttribute('data-floating', '')
+
+  // Pressing Escape closes only the confirmation dialog; a second Escape dismisses the sidebar.
+  await toggle.hover()
+  await expect(panel).toHaveAttribute('data-floating', '')
+  await deleteTrigger.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.waitForTimeout(250)
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  await page.keyboard.press('Escape')
+  await expect(panel).not.toHaveAttribute('data-floating', '')
+})
+
+test('revealing a collapsed sidebar floats without pinning and stays latched', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?fixture=sidebar&side=right&resizable=1&collapsed=1&initial=520')
+
+  const panel = page.locator('[data-slot="sidebar-panel"]')
+  const main = page.locator('[data-slot="fixture-main"]')
+  const toggle = page.getByRole('button', { name: 'Toggle session details' })
+  const revealButton = page.getByTestId('reveal-sidebar')
+
+  await expect(panel).toHaveAttribute('data-collapsed', 'true')
+  const mainBefore = (await main.boundingBox())!
+
+  // Revealing from main floats the sidebar without pinning or shifting main.
+  await revealButton.click()
+  await expect(panel).toHaveAttribute('data-floating', '')
+  await expect(panel).toHaveAttribute('data-collapsed', 'true')
+  await expect(panel).not.toHaveAttribute('data-docked', '')
+  expect(await main.boundingBox()).toEqual(mainBefore)
+
+  // Moving the pointer in main does not dismiss the latched floating sidebar.
+  await page.mouse.move(250, 300)
+  await page.waitForTimeout(300)
+  await expect(panel).toHaveAttribute('data-floating', '')
+
+  // Clicking outside in main dismisses it.
+  await page.mouse.click(250, 300)
+  await expect(panel).not.toHaveAttribute('data-floating', '')
+
+  // Revealing again and clicking the toggle pins/docks it cleanly.
+  await revealButton.click()
+  await expect(panel).toHaveAttribute('data-floating', '')
+  await toggle.click()
+  await expect(panel).toHaveAttribute('data-collapsed', 'false')
+  await expect(panel).toHaveAttribute('data-docked', '')
+})

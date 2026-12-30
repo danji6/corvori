@@ -1,8 +1,5 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  deleteMessage,
-  deleteMessageParts,
-} from '@cv/convex/model/chat/mutations'
+import { deleteMessage, deleteMessageParts } from '@cv/convex/model/chat/mutations'
 import { messagePreview, syncActivity } from '@cv/convex/model/messages'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -41,7 +38,20 @@ test('deleting the latest message restores the previous visible preview and clea
     by_messageId_version_segment: ['segmentIndex'],
   })
   const sessionId = 'session' as Id<'sessions'>
-  rows('sessions').push({ _id: sessionId, ownerId: ctx.userId })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  rows('sessions').push({
+    _id: sessionId,
+    ownerId: ctx.userId,
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   rows('userSessions').push({
     _id: 'member',
     sessionId,
@@ -59,7 +69,7 @@ test('deleting the latest message restores the previous visible preview and clea
   for (const [index, [id, parts, hidden]] of messages.entries()) {
     rows('messages').push({
       _id: String(id),
-      sessionId,
+      segmentId,
       position: String(index),
       selectedVersion: 2,
       sender: { type: 'agent', id: 'agent' },
@@ -71,6 +81,7 @@ test('deleting the latest message restores the previous visible preview and clea
       rows('messageContents').push({
         _id: `${id}-${segmentIndex}`,
         messageId: id,
+        segmentId,
         version: 2,
         segmentIndex,
         parts: [{ type: 'text', text }],
@@ -90,7 +101,7 @@ test('deleting the latest message restores the previous visible preview and clea
     lastMessageAt: 10,
   })
 
-  await deleteMessage(ctx, { messageId: latest })
+  await deleteMessage(ctx, { sessionId, messageId: latest })
   expect(await ctx.db.get(sessionId)).toMatchObject({
     lastMessagePreview: 'First segment. Second segment.',
     lastMessageAt: 10,
@@ -98,6 +109,7 @@ test('deleting the latest message restores the previous visible preview and clea
   expect(rows('userSessions')[0].lastMessageAt).toBe(10)
 
   const deleted = await deleteMessageParts(ctx, {
+    sessionId,
     messageId: previous,
     addresses: [],
     from: { segmentIndex: 0, partIndex: 0 },

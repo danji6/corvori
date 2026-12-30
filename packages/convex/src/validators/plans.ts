@@ -20,6 +20,7 @@ export const planSchema = v.object({
 
 export const planPresentationSchema = v.object({
   sessionId: v.id('sessions'),
+  segmentId: v.id('messageSegments'),
   messageId: v.id('messages'),
   version: v.number(),
   streamId: v.optional(v.id('streams')),
@@ -37,7 +38,14 @@ export const planRevisionArgs = {
 export const planRevisionValidator = v.object(planRevisionArgs)
 export type PlanRevision = Infer<typeof planRevisionValidator>
 
+export const planReviewRevisionValidator = v.object({
+  sessionId: v.id('sessions'),
+  ...planRevisionArgs,
+})
+export type PlanReviewRevision = Infer<typeof planReviewRevisionValidator>
+
 export const editPlanReviewValidator = v.object({
+  sessionId: v.id('sessions'),
   ...planRevisionArgs,
   content: v.string(),
 })

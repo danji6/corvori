@@ -1,4 +1,4 @@
-import { replyQuoteFields, replyQuotesFor } from '@cv/core/reply-quote'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { EXEC_TOOL_PART_TYPE } from '@cv/core/tool-names'
 import { isSavedExecResult } from '@cv/core/workspace/exec'
 import type { Infer } from 'convex/values'
@@ -12,18 +12,20 @@ import type { ImportSessionArgs } from '../../validators/sessions'
 import { replaceReplyQuotes } from '../chat/quoteLinks'
 import { flattenedPartIndex, partAddressAt } from '../chat/replies'
 import { insertMessage, listSelectedSegments } from '../messageContents'
-import { finalizeMessageParts, messagePreview, notACommandChip } from '../messages'
+import { finalizeMessageParts, messagePreview } from '../messages'
 import { portableContextExtra } from '../stream/contextNotes'
 import { findUserBySubject } from '../users'
 import { exportAuthors, importAuthors, normalizeArchive } from './archiveAuthors'
 import { getMember, grantMembership } from './memberships'
+import { listMessagesInRange } from './segmentReader'
+import { createInitialSegment, sessionSlices } from './segments'
 import { resolveTitle } from './title'
 
 export type SessionArchive = Infer<typeof sessionArchiveValidator>
 export type CurrentSessionArchive = Infer<typeof currentSessionArchiveValidator>
 
 type ArchiveMessage = CurrentSessionArchive['session']['messages'][number]
-type ArchiveQuote = NonNullable<ArchiveMessage['replyTo']>
+type ArchiveQuote = NonNullable<ArchiveMessage['replyQuotes']>[number]
 type ArchivedSenders = Awaited<ReturnType<typeof importAuthors>>
 type ImportedMessage = Pick<
   Awaited<ReturnType<typeof insertMessage>>,
@@ -56,12 +58,9 @@ export async function exportOne(
   const member = await getMember(ctx, sessionId, user._id)
   if (!member) error('Not found', 404)
 
-  const messages = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_position', (q) => q.eq('sessionId', sessionId))
-    .filter(notACommandChip)
-    .order('asc')
-    .collect()
+  const slices = await sessionSlices(ctx, member.session)
+  const messages = (await listMessagesInRange(ctx, slices, { order: 'asc' }))
+    .filter((message) => message.type !== 'command')
 
   const [messagesWithParts, { authors, avatars, authorKeys }] = await Promise.all([
     Promise.all(messages.map(async (message) => {
@@ -103,13 +102,17 @@ export async function importOne(
     ...message,
     parts: sanitizeParts(finalizeMessageParts(message.parts)),
   }))
-  const sessionId = await createImportedSession(ctx, {
+  const { sessionId, tailSegmentId } = await createImportedSession(ctx, {
     userId: user._id,
     title: payload.session.title.trim() || 'Imported chat',
     preview: messagePreview(imported.at(-1)?.parts ?? []),
   })
-  const senders = await importAuthors(ctx, { sessionId, authors, avatars })
-  await importMessages(ctx, sessionId, imported, senders)
+  const senders = await importAuthors(ctx, {
+    segmentId: tailSegmentId,
+    authors,
+    avatars,
+  })
+  await importMessages(ctx, sessionId, tailSegmentId, imported, senders)
 
   return { sessionId }
 }
@@ -117,13 +120,13 @@ export async function importOne(
 async function importMessages(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
+  segmentId: Id<'messageSegments'>,
   messages: ArchiveMessage[],
   senders: ArchivedSenders,
 ) {
   const imported: ImportedMessage[] = []
   for (
-    const { authorKey, extra, parts, replyTo: _quote, replyQuotes: _quotes, ...fields }
-      of messages
+    const { authorKey, extra, parts, replyQuotes: _quotes, ...fields } of messages
   ) {
     const sender = senders.get(authorKey)!
     const result = await insertMessage(
@@ -141,26 +144,30 @@ async function importMessages(
     imported.push(result)
   }
   for (const [index, message] of messages.entries()) {
-    const archived = replyQuotesFor(message)
-    if (!archived.length) continue
+    const archived = message.replyQuotes
+    if (!archived?.length) continue
     const quotes = await Promise.all(archived.map(async (quote) => ({
       ...readArchiveQuote(quote, senders),
       target: await archiveReplyTarget(ctx, quote, index, messages, imported),
     })))
-    await replaceReplyQuotes(ctx, { _id: imported[index].messageId, sessionId }, quotes)
+    await replaceReplyQuotes(
+      ctx,
+      { _id: imported[index].messageId, segmentId },
+      quotes,
+    )
   }
 }
 
 function readArchiveQuote(
-  replyTo: ArchiveQuote,
+  quote: ArchiveQuote,
   senders: ArchivedSenders,
 ): ReplyQuote {
   return {
-    sender: senders.get(replyTo.authorKey)!,
-    senderName: replyTo.senderName,
-    text: replyTo.text,
-    plainText: replyTo.plainText,
-    rendered: replyTo.rendered,
+    sender: senders.get(quote.authorKey)!,
+    senderName: quote.senderName,
+    text: quote.text,
+    plainText: quote.plainText,
+    rendered: quote.rendered,
   }
 }
 
@@ -184,6 +191,7 @@ async function archiveReplyTarget(
   return {
     id: target._id,
     creationTime: target._creationTime,
+    position: target.position,
     ...(part && { part }),
   }
 }
@@ -206,6 +214,9 @@ async function createImportedSession(
     lastMessagePreview: preview,
   })
 
+  const { tailSegmentId, segments } = await createInitialSegment(ctx, sessionId)
+  await ctx.db.patch(sessionId, { tailSegmentId, segments })
+
   await grantMembership(ctx, {
     sessionId,
     userId,
@@ -214,7 +225,7 @@ async function createImportedSession(
     lastMessageAt: now,
     title,
   })
-  return sessionId
+  return { sessionId, tailSegmentId }
 }
 
 function exportMessage(
@@ -223,7 +234,7 @@ function exportMessage(
   targets: ExportTargets,
 ) {
   const extra = portableContextExtra(message)
-  const quotes = replyQuotesFor(message).map((quote) =>
+  const quotes = (message.replyQuotes ?? []).map((quote) =>
     archiveQuote(quote, authorKeys, targets)
   )
   return {

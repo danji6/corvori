@@ -9,6 +9,8 @@ import type { StreamExecutionArgs } from '../../validators/streams'
 import { requireAttachmentSend } from '../chat/attachmentSendRecords'
 import { allVersionParts } from '../messageContents'
 import { getAccess, getMember, requireAccess, requireEnabled, requireMember } from '../session/memberships'
+import { canReadAttachment, canReadAttachmentInSession } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { ownsExecution } from '../stream/execution'
 import { findUserBySubject } from '../users'
 import { allocateAttachmentName } from './names'
@@ -194,13 +196,14 @@ export async function getToolFile(
   const id = ctx.db.normalizeId('attachments', args.attachmentId)
   if (!id) return null
   const attachment = await ctx.db.get(id)
-  if (attachment?.sessionId !== stream.sessionId || attachment.pendingSendId) {
-    return null
-  }
+  if (!attachment || attachment.pendingSendId) return null
 
   const member = await getMember(ctx, stream.sessionId, stream.invokedBy)
   if (!member) return null
   requireEnabled(member.session)
+  if (!(await canReadAttachmentInSession(ctx, member.session, attachment))) {
+    return null
+  }
   return ctx.db.get(attachment.fileId)
 }
 
@@ -209,11 +212,37 @@ export async function listBySession(
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
   await requireAccess(ctx, sessionId, ctx.userId)
-  return ctx.db
-    .query('attachments')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .filter((q) => q.eq(q.field('pendingSendId'), undefined))
-    .collect()
+  const slices = await getSessionSegments(ctx, sessionId)
+  const uniqueSegments = [...new Set(slices.map((slice) => slice.segmentId))]
+  const [staged, bySegment] = await Promise.all([
+    ctx.db
+      .query('attachments')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+      .filter((q) =>
+        q.and(
+          q.eq(q.field('pendingSendId'), undefined),
+          q.eq(q.field('segmentId'), undefined),
+        )
+      )
+      .collect(),
+    Promise.all(
+      uniqueSegments.map((segmentId) =>
+        ctx.db
+          .query('attachments')
+          .withIndex('by_segmentId', (q) => q.eq('segmentId', segmentId))
+          .filter((q) => q.eq(q.field('pendingSendId'), undefined))
+          .collect()
+      ),
+    ),
+  ])
+
+  const visibleSegmentAttachments: Doc<'attachments'>[] = []
+  for (const attachment of bySegment.flat()) {
+    if (await canReadAttachmentInSession(ctx, sessionId, attachment, slices)) {
+      visibleSegmentAttachments.push(attachment)
+    }
+  }
+  return [...staged, ...visibleSegmentAttachments]
 }
 
 export async function remove(
@@ -267,11 +296,20 @@ export async function getUrlMap(
   )
   if (visible.length === 0) return {}
 
-  const allowedSessions = await accessibleSessions(
-    ctx,
-    visible.map((doc) => doc.sessionId),
+  const accessCache = new Map<Id<'sessions'>, Promise<boolean>>()
+  const checkAccess = (sessionId: Id<'sessions'>) => {
+    let pending = accessCache.get(sessionId)
+    if (!pending) {
+      pending = getAccess(ctx, sessionId, ctx.userId).then(Boolean)
+      accessCache.set(sessionId, pending)
+    }
+    return pending
+  }
+
+  const visibility = await Promise.all(
+    visible.map((doc) => canReadAttachment(ctx, doc, ctx.userId, checkAccess)),
   )
-  const readable = visible.filter((doc) => allowedSessions.has(doc.sessionId))
+  const readable = visible.filter((_, index) => visibility[index])
   if (readable.length === 0) return {}
 
   const filesById = await loadAttachmentFiles(
@@ -301,21 +339,6 @@ export async function getUrlMap(
     }
   }
   return result
-}
-
-async function accessibleSessions(
-  ctx: AuthQueryCtx,
-  sessionIds: Id<'sessions'>[],
-) {
-  const unique = [...new Set(sessionIds)]
-  const accesses = await Promise.all(
-    unique.map((sessionId) => getAccess(ctx, sessionId, ctx.userId)),
-  )
-  const allowed = new Set<Id<'sessions'>>()
-  for (const [index, sessionId] of unique.entries()) {
-    if (accesses[index]) allowed.add(sessionId)
-  }
-  return allowed
 }
 
 async function loadAttachmentFiles(
@@ -367,7 +390,11 @@ export async function createGeneratedAttachment(
   args: CreateGeneratedAttachmentArgs,
 ) {
   const { generation: _generation, ...attachment } = args
-  const { attachmentId, fileId } = await storeAttachment(ctx, attachment)
+  const message = await ctx.db.get(args.messageId)
+  const { attachmentId, fileId } = await storeAttachment(ctx, {
+    ...attachment,
+    segmentId: message?.segmentId,
+  })
   return { attachmentId, metadata: (await ctx.db.get(fileId))! }
 }
 
@@ -510,7 +537,7 @@ export function unreferencedAttachmentIds(
   )
 }
 
-/** Rewrites each part's `attachmentId` through the old->new id map. */
+/** Rewrites each part's `attachmentId` (and matching `attachment:` URL) through the old->new id map. */
 export function remapPartAttachmentIds(
   parts: unknown[],
   map: Map<Id<'attachments'>, Id<'attachments'>>,
@@ -520,7 +547,14 @@ export function remapPartAttachmentIds(
     const record = part as Record<string, unknown>
     if (typeof record.attachmentId !== 'string') return part
     const mapped = map.get(record.attachmentId as Id<'attachments'>)
-    return mapped ? { ...record, attachmentId: mapped } : part
+    if (!mapped) return part
+    const oldUrl = `attachment:${record.attachmentId}`
+    const nextUrl = record.url === oldUrl ? `attachment:${mapped}` : record.url
+    return {
+      ...record,
+      attachmentId: mapped,
+      ...(record.url !== undefined && { url: nextUrl }),
+    }
   })
 }
 
@@ -556,6 +590,8 @@ async function requireReadable(
 ) {
   const attachment = await ctx.db.get(attachmentId)
   if (!attachment || attachment.pendingSendId) error('Not found', 404)
-  await requireAccess(ctx, attachment.sessionId, ctx.userId)
+  if (!(await canReadAttachment(ctx, attachment, ctx.userId))) {
+    error('Forbidden', 403)
+  }
   return attachment
 }

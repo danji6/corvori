@@ -6,6 +6,7 @@ import { dispatchLanguageModel } from '@cv/convex/model/tool/dispatchTransport'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { assertToolAccess } from '@cv/convex/model/tool/liveAccess'
 import { publish } from '@cv/convex/model/toolkits/publication'
+import { messagePosition } from '@cv/core/message-position'
 import { inspectToolkit } from '@cv/sidecar/toolkits/manifest'
 import { generateText } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
@@ -316,9 +317,8 @@ test('workspace changes preserve completed provider history', async () => {
     const workspaceNote = fixture.rows('messages').find((row) =>
       row.type === 'workspace'
     )!
-    const content = (id: string) => fixture.rows('messageContents').find((row) =>
-      row.messageId === id
-    )
+    const content = (id: string) =>
+      fixture.rows('messageContents').find((row) => row.messageId === id)
     const originalNote = structuredClone(content(workspaceNote._id))
     expect(previous.systemPrompt).toBe('Frozen instructions')
     expect(previous.messages).toContainEqual(expect.objectContaining({
@@ -436,7 +436,7 @@ test('agent presentation changes do not reformat previously introduced history',
   const fixture = skillRequests(root)
   try {
     const messageId = await fixture.db.insert('messages', {
-      sessionId: 'session',
+      segmentId: 'seg_1',
       role: 'assistant',
       sender: { type: 'agent', id: 'other-agent' },
       senderName: 'Other agent',
@@ -444,7 +444,15 @@ test('agent presentation changes do not reformat previously introduced history',
       contextEligible: true,
       selectedVersion: 1,
     })
+    const created = (await fixture.db.get(messageId))!
+    await fixture.db.patch(messageId, {
+      position: messagePosition({
+        _id: messageId,
+        _creationTime: Number(created._creationTime ?? 0),
+      }),
+    })
     await fixture.db.insert('messageContents', {
+      segmentId: 'seg_1',
       messageId,
       version: 1,
       segmentIndex: 0,
@@ -560,11 +568,12 @@ test('non-admin members in a shared session can list and read all skill origins 
     expect(memberText).not.toContain('Use `agent://`')
 
     const listed = await memberTurn.tools.list_skills.execute!({}, {} as never)
-    expect(listed.entries.map((entry: { skill_id?: string }) => entry.skill_id).sort()).toEqual([
-      'audit@toolkit:kit',
-      'review@project:root',
-      'rewrite@agent',
-    ])
+    expect(listed.entries.map((entry: { skill_id?: string }) => entry.skill_id).sort())
+      .toEqual([
+        'audit@toolkit:kit',
+        'review@project:root',
+        'rewrite@agent',
+      ])
 
     const read = (skill_id: string) =>
       memberTurn.tools.read_skill.execute!(
@@ -587,7 +596,9 @@ test('non-admin members in a shared session can list and read all skill origins 
     await expect(
       filesystemToolContext(fixture.ctx, fixture.execution),
     ).rejects.toThrow('Forbidden')
-    for (const blocked of ['read_file', 'write_file', 'edit_file', 'shell', 'write_plan']) {
+    for (
+      const blocked of ['read_file', 'write_file', 'edit_file', 'shell', 'write_plan']
+    ) {
       await expect(
         assertToolAccess(fixture.ctx, {
           ...fixture.execution,
@@ -622,7 +633,9 @@ test('non-admin members in a shared session can list and read all skill origins 
     )
     const afterChange = (await fixture.nextTurn('After change', 'member'))!
     const afterListed = await afterChange.tools.list_skills.execute!({}, {} as never)
-    expect(afterListed.entries.map((entry: { skill_id?: string }) => entry.skill_id).sort()).toEqual([
+    expect(
+      afterListed.entries.map((entry: { skill_id?: string }) => entry.skill_id).sort(),
+    ).toEqual([
       'review@project:root',
       'rewrite@agent',
     ])

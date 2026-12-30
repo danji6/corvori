@@ -6,6 +6,7 @@ import * as SessionArchive from './model/session/archive'
 import * as AuthorProfiles from './model/session/authorProfiles'
 import * as Browser from './model/session/browser'
 import * as Participants from './model/session/participants'
+import { gcSegmentBatch } from './model/session/segmentGc'
 import * as SessionFiles from './model/session/sessionFiles'
 import * as Sessions from './model/session/sessions'
 import * as SessionState from './model/session/state'
@@ -25,6 +26,21 @@ export const create = authMutation({
     approvalMode: v.optional(approvalModeValidator),
   },
   handler: Sessions.create,
+})
+
+export const createSideChat = authMutation({
+  args: V.createSideChatArgsValidator.fields,
+  handler: Sessions.createSideChat,
+})
+
+export const listSideChats = authQuery({
+  args: { sessionId: v.id('sessions') },
+  handler: Sessions.listSideChats,
+})
+
+export const promoteSideChat = authMutation({
+  args: { sessionId: v.id('sessions') },
+  handler: Sessions.promoteSideChat,
 })
 
 export const list = authQuery({
@@ -256,4 +272,9 @@ export const _finishSessionFiles = internalMutation({
 export const _sweepSessionFiles = internalMutation({
   args: {},
   handler: SessionFiles.sweep,
+})
+
+export const _gcSegmentBatch = internalMutation({
+  args: { segmentId: v.id('messageSegments') },
+  handler: (ctx, { segmentId }) => gcSegmentBatch(ctx, segmentId),
 })

@@ -4,17 +4,16 @@ import type { MutationCtx } from '../../_generated/server'
 import { type AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
 import { removeChanges } from '../changes/sets'
-import { removeQuoteLinks } from '../chat/quoteLinks'
 import { revoke as revokeMcp } from '../mcp/runtime'
-import { deleteVersions } from '../messageContents'
 import { removeForSession as removeNotifications } from '../notifications/records'
 import { cancelForSession as cancelScheduledEvents } from '../scheduledEvents'
 import { remove as removeStream, stopForSession } from '../stream/lifecycle'
 import { settleRun } from '../tasks/outcomes'
-import { removeAuthorProfiles } from './authorProfileLifecycle'
+import { removeSessionProfiles } from './authorProfileLifecycle'
 import { removeForSession as removeSessionCache } from './cache'
 import { requireOwner } from './memberships'
 import { removeSearchEntries } from './searchIndex'
+import { releaseSegments } from './segmentGc'
 import { getState } from './state'
 
 // Left intentionally unwired for now
@@ -25,8 +24,10 @@ export async function removeAll(ctx: AuthMutationCtx) {
     .collect()
 
   for (const session of owned) {
-    // Children are cascade-deleted with their parent
-    if (!session.parent) await remove(ctx, { sessionId: session._id })
+    // Children and active side chats are cascade-deleted with their parent
+    if (!session.parent && !session.sideChat) {
+      await remove(ctx, { sessionId: session._id })
+    }
   }
 }
 
@@ -71,6 +72,15 @@ export async function remove(
     await remove(ctx, { sessionId: child._id })
   }
 
+  const sideChats = await ctx.db
+    .query('sessions')
+    .withIndex('by_sideChatParentId', (q) => q.eq('sideChat.parentSessionId', sessionId))
+    .collect()
+
+  for (const sideChat of sideChats) {
+    await remove(ctx, { sessionId: sideChat._id })
+  }
+
   await removeSessionCache(ctx, sessionId)
   await removeSearchEntries(ctx, sessionId)
 
@@ -81,7 +91,6 @@ export async function remove(
     'sessionShares',
     'sessionAgents',
     'plans',
-    'planPresentations',
     'todos',
     'mcpBrokerNames',
     'sessionState',
@@ -119,22 +128,23 @@ export async function remove(
     .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
     .collect()
 
+  // Message-attached records are owned by their segment and GC'd on release.
   for (const attachment of attachments) {
-    await Attachments.removeAttachment(ctx, attachment)
+    if (!attachment.messageId && !attachment.segmentId) {
+      await Attachments.removeAttachment(ctx, attachment)
+    }
   }
 
   await removeChanges(ctx, sessionId)
   await deleteStorageIfPresent(ctx, log)
 
-  const messages = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+  const segmentLinks = await ctx.db
+    .query('sessionSegments')
+    .withIndex('by_sessionId_order', (q) => q.eq('sessionId', sessionId))
     .collect()
-
-  for (const message of messages) {
-    await deleteVersions(ctx, message._id)
-    if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)
-    await ctx.db.delete(message._id)
+  const segmentIds = segmentLinks.map((link) => link.segmentId)
+  for (const link of segmentLinks) {
+    await ctx.db.delete(link._id)
   }
 
   if (!session.parent) {
@@ -146,7 +156,8 @@ export async function remove(
   }
   await ctx.db.delete(sessionId)
 
-  await removeAuthorProfiles(ctx, sessionId)
+  await removeSessionProfiles(ctx, sessionId)
+  await releaseSegments(ctx, segmentIds)
 }
 
 export async function deleteStorageIfPresent(

@@ -1,6 +1,6 @@
 import type { PartMetadata, UIMessageType } from '@/lib/chat'
-import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SkillLinkPart, SubagentReportPart } from '@/lib/chat/parts'
-import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSkillLinkPart, isSubagentReportPart } from '@/lib/chat/parts'
+import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SideChatMessagePart, SkillLinkPart, SubagentReportPart } from '@/lib/chat/parts'
+import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSideChatMessagePart, isSkillLinkPart, isSubagentReportPart } from '@/lib/chat/parts'
 import { isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
 import type { MessageMention } from '@cv/convex/validators/messages'
@@ -8,6 +8,7 @@ import { isMentionYieldPart } from '@cv/core/utils/yield'
 import type { UIMessage } from 'ai'
 import { memo } from 'react'
 
+import { SideChatMessageBlock } from '../side-chats/side-chat-message-block'
 import { SubagentReportBlock } from '../subagents/subagent-report-block'
 import { FileBlock } from './file-block'
 import { FileLinkBlock } from './file-link-block'
@@ -65,6 +66,10 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
 
   if (isSubagentReportPart(part)) {
     return <SubagentReportBlock part={part as SubagentReportPart} />
+  }
+
+  if (isSideChatMessagePart(part)) {
+    return <SideChatMessageBlock part={part as SideChatMessagePart} />
   }
 
   if (isShellReportPart(part)) {

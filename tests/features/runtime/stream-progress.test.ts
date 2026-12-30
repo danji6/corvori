@@ -48,6 +48,12 @@ describe('_handoff', () => {
   })
 })
 
+const session = {
+  _id: 'session_1',
+  tailSegmentId: 'seg_1',
+  segments: [{ segmentId: 'seg_1' }],
+}
+
 describe('_continue', () => {
   test('resets retry attempts when continuing the same processing message', async () => {
     const stream = {
@@ -62,10 +68,20 @@ describe('_continue', () => {
       },
     }
     const { ctx, patches, inserts } = fakeCtx({
-      docs: [stream, { _id: 'message_1', _creationTime: 10 }],
+      docs: [
+        session,
+        stream,
+        {
+          _id: 'message_1',
+          _creationTime: 10,
+          segmentId: 'seg_1',
+          position: '000000000000010!message_1!2',
+        },
+      ],
       contents: [
         {
           _id: 'content_1',
+          segmentId: 'seg_1',
           version: 1,
           segmentIndex: 0,
           parts: [{ type: 'text', text: 'short' }],
@@ -103,18 +119,19 @@ describe('_continue', () => {
     const message = {
       _id: 'message_1',
       _creationTime: 10,
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
+      position: '000000000000010!message_1!2',
       status: 'processing',
       sender: { type: 'agent', id: 'agent_1' },
       senderName: 'Agent',
     }
     const { ctx, patches, inserts } = fakeCtx({
-      docs: [stream, message],
+      docs: [session, stream, message],
       contents: [
         {
           _id: 'content_1',
           messageId: 'message_1',
-          sessionId: 'session_1',
+          segmentId: 'seg_1',
           version: 1,
           segmentIndex: 0,
           parts: bigParts,
@@ -204,21 +221,28 @@ describe('_continue', () => {
     const message = {
       _id: 'message_1',
       _creationTime: 10,
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
+      position: '000000000000010!message_1!2',
       selectedVersion: 1,
       sender: { type: 'agent', id: 'agent_1' },
     }
     const { ctx, patches, inserts } = fakeCtx({
-      docs: [stream, message],
+      docs: [session, stream, message],
       contents: [
         {
           _id: 'content_1',
+          segmentId: 'seg_1',
           version: 1,
           segmentIndex: 0,
           parts: [{ type: 'text', text: 'hi' }],
         },
       ],
-      firstMessage: { _id: 'user_2', _creationTime: 20 },
+      firstMessage: {
+        _id: 'user_2',
+        _creationTime: 20,
+        segmentId: 'seg_1',
+        position: '000000000000020!user_2!2',
+      },
     })
 
     await _continue(ctx, { generation: 0, streamId: stream._id as never })
@@ -255,15 +279,17 @@ describe('_continue', () => {
     const message = {
       _id: 'message_1',
       _creationTime: 10,
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
+      position: '000000000000010!message_1!2',
       selectedVersion: 1,
       sender: { type: 'agent', id: 'agent_1' },
     }
     const { ctx, patches, inserts } = fakeCtx({
-      docs: [stream, message],
+      docs: [session, stream, message],
       contents: [
         {
           _id: 'content_1',
+          segmentId: 'seg_1',
           version: 1,
           segmentIndex: 0,
           parts: [{ type: 'text', text: 'hi' }],
@@ -272,6 +298,8 @@ describe('_continue', () => {
       firstMessage: {
         _id: 'chip_1',
         _creationTime: 20,
+        segmentId: 'seg_1',
+        position: '000000000000020!chip_1!2',
         type: 'command',
         sender: { type: 'user', id: 'user_1' },
       },

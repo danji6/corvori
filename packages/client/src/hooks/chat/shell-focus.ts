@@ -62,15 +62,21 @@ export function useShellFocus(
   ])
 }
 
+function sameSurface(a: Element | null, b: Element | null) {
+  return Boolean(a?.closest('[data-slot="side-chat-pane"]'))
+    === Boolean(b?.closest('[data-slot="side-chat-pane"]'))
+}
+
 function canHandOffFocus(wrapper: HTMLElement) {
   if (!document.hasFocus()) return false
   const active = document.activeElement
   return (
-    active === document.body
+    (active === document.body && !wrapper.closest('[data-slot="side-chat-pane"]'))
     || wrapper.contains(active)
     || (active instanceof HTMLElement
       && active.isContentEditable
-      && Boolean(active.closest('[data-slot="chat-box"]')))
+      && Boolean(active.closest('[data-slot="chat-box"]'))
+      && sameSurface(wrapper, active))
   )
 }
 
@@ -123,5 +129,8 @@ export function useRestoreShellFocus({
 function canRestoreFocus(input: HTMLElement) {
   const active = document.activeElement
   // Removing the focused terminal can leave focus on the document body.
-  return document.hasFocus() && (active === input || active === document.body)
+  if (!document.hasFocus()) return false
+  if (active === input) return true
+  return active === document.body
+    && !input.closest('[data-slot="side-chat-pane"]')
 }

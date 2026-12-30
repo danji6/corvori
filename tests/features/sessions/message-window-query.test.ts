@@ -1,14 +1,9 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  messageDestinationPreview,
-  messageDestinations,
-} from '@cv/convex/model/chat/navigation'
-import {
-  messagesWindow,
-  processingMessageSegments,
-} from '@cv/convex/model/chat/queries'
+import { messageDestinationPreview, messageDestinations } from '@cv/convex/model/chat/navigation'
+import { messagesWindow, processingMessageSegments } from '@cv/convex/model/chat/queries'
 import { autoCompact } from '@cv/convex/model/chat/scheduling'
 import { insertMessage } from '@cv/convex/model/messageContents'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { messagePosition } from '@cv/core/message-position'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -20,11 +15,14 @@ async function fixture() {
   const sessionId = (await db.insert('sessions', {
     ownerId: ctx.userId,
   })) as Id<'sessions'>
+  const initial = await createInitialSegment(ctx, sessionId)
+  await db.patch(sessionId, initial)
+  const segmentId = initial.tailSegmentId
   await db.insert('userSessions', { sessionId, userId: ctx.userId })
   const ids: Id<'messages'>[] = []
   for (let i = 1; i <= 3; i++) {
     const id = await db.insert('messages', {
-      sessionId,
+      segmentId,
       _creationTime: i,
       selectedVersion: 1,
     })
@@ -34,7 +32,7 @@ async function fixture() {
     ids.push(id as Id<'messages'>)
     for (let segmentIndex = 0; segmentIndex < 2; segmentIndex++) {
       await db.insert('messageContents', {
-        sessionId,
+        segmentId,
         messageId: id,
         version: 1,
         segmentIndex,
@@ -42,7 +40,7 @@ async function fixture() {
       })
     }
   }
-  return { ctx, db, sessionId, ids }
+  return { ctx, db, sessionId, segmentId, ids }
 }
 
 test('navigation pages exclude hidden activity and authorize previews separately', async () => {
@@ -64,10 +62,13 @@ test('navigation pages exclude hidden activity and authorize previews separately
   expect((await read(next.continueCursor)).page).toEqual([
     { id: ids[0], role: 'user' },
   ])
-  const target = { messageId: ids[1] }
+  const target = { sessionId, messageId: ids[1] }
   expect(await messageDestinationPreview(ctx, target)).toBe('2:1')
-  expect(await messageDestinationPreview(ctx, { messageId: ids[0] })).toBe('1:0')
-  expect(await messageDestinationPreview(ctx, { messageId: ids[2] })).toBeNull()
+  expect(await messageDestinationPreview(ctx, { sessionId, messageId: ids[0] })).toBe(
+    '1:0',
+  )
+  expect(await messageDestinationPreview(ctx, { sessionId, messageId: ids[2] }))
+    .toBeNull()
 
   await db.patch(ids[2], {
     hidden: false,
@@ -85,8 +86,9 @@ test('navigation pages exclude hidden activity and authorize previews separately
 })
 
 test('message previews preserve bounded Markdown before a tool-only segment', async () => {
-  const { ctx, db, sessionId } = await fixture()
-  const markdown = '## Summary\n\n- **Done** with `code`\n- [Details](https://example.com)'
+  const { ctx, db, sessionId, segmentId } = await fixture()
+  const markdown =
+    '## Summary\n\n- **Done** with `code`\n- [Details](https://example.com)'
   const { messageId } = await insertMessage(ctx, {
     role: 'assistant',
     sender: { type: 'user', id: ctx.userId },
@@ -98,13 +100,13 @@ test('message previews preserve bounded Markdown before a tool-only segment', as
     { type: 'text', text: markdown + '\n\n' + 'Long answer. '.repeat(100) },
   ])
   await db.insert('messageContents', {
-    sessionId,
+    segmentId,
     messageId,
     version: 1,
     segmentIndex: 1,
     parts: [{ type: 'tool-exec', toolCallId: 'check', state: 'output-available' }],
   })
-  const preview = await messageDestinationPreview(ctx, { messageId })
+  const preview = await messageDestinationPreview(ctx, { sessionId, messageId })
   expect(preview?.startsWith(markdown)).toBe(true)
   expect(preview).toHaveLength(600)
   expect(preview?.endsWith('…')).toBe(true)
@@ -268,8 +270,7 @@ test('a queued autoCompact stays where it was sent as newer output arrives', asy
   await db.patch(sessionId, { activeAgentId: agentId })
   let time = 3
   const insert = db.insert
-  db.insert = (table, fields) =>
-    insert(table, { ...fields, _creationTime: ++time })
+  db.insert = (table, fields) => insert(table, { ...fields, _creationTime: ++time })
   await autoCompact(ctx, { sessionId })
 
   const laterMessages = []
@@ -436,6 +437,7 @@ test('message URL anchors only resolve within an accessible session', async () =
   const otherSessionId = (await db.insert('sessions', {
     ownerId: ctx.userId,
   })) as Id<'sessions'>
+  await db.patch(otherSessionId, await createInitialSegment(ctx, otherSessionId))
   await db.insert('userSessions', {
     sessionId: otherSessionId,
     userId: ctx.userId,
@@ -453,4 +455,106 @@ test('message URL anchors only resolve within an accessible session', async () =
   expect((await windowFrom(otherSessionId, ids[0])).page).toEqual([])
   await db.delete(ids[0])
   expect((await windowFrom(sessionId, ids[0])).page).toEqual([])
+})
+
+test('afterPosition hides earlier context across window modes and destinations', async () => {
+  const { ctx, db, sessionId, ids } = await fixture()
+  const sender = { type: 'user', id: ctx.userId }
+  for (const id of ids) await db.patch(id, { sender, role: 'user' })
+  const floor = messagePosition({ _id: ids[0], _creationTime: 1 })
+  const last = messagePosition({ _id: ids[2], _creationTime: 3 })
+
+  // No messages after the last position -> clean empty transcript at live tail.
+  const empty = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'older',
+    limit: 10,
+    afterPosition: last,
+  })
+  expect(empty).toEqual({ page: [], hasOlder: false, hasNewer: false, atTail: true })
+
+  // Live tail (`older`), head (`newer`), and steady-state `range: {}` only see ids[1..2].
+  const live = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'older',
+    limit: 10,
+    afterPosition: floor,
+  })
+  expect(live.page.map((row) => row._id)).toEqual([ids[1], ids[2]])
+  expect(live.hasOlder).toBe(false)
+  expect(live.atTail).toBe(true)
+
+  const head = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'newer',
+    limit: 10,
+    afterPosition: floor,
+  })
+  expect(head.page.map((row) => row._id)).toEqual([ids[1], ids[2]])
+  expect(head.hasOlder).toBe(false)
+
+  const steady = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'newer',
+    limit: 10,
+    range: {},
+    afterPosition: floor,
+  })
+  expect(steady.page.map((row) => row._id)).toEqual([ids[1], ids[2]])
+  expect(steady.hasOlder).toBe(false)
+  expect(steady.hasNewer).toBe(false)
+
+  // Seeking a pre-floor message returns empty; seeking the first post-floor message has no older.
+  const hiddenSeek = await messagesWindow(ctx, {
+    sessionId,
+    anchor: { messageId: ids[0] },
+    direction: 'newer',
+    limit: 10,
+    afterPosition: floor,
+  })
+  expect(hiddenSeek.page).toEqual([])
+
+  const visibleSeek = await messagesWindow(ctx, {
+    sessionId,
+    anchor: { messageId: ids[1] },
+    direction: 'newer',
+    limit: 1,
+    afterPosition: floor,
+  })
+  expect(visibleSeek.page.map((row) => row._id)).toEqual([ids[1]])
+  expect(visibleSeek.hasOlder).toBe(false)
+  expect(visibleSeek.hasNewer).toBe(true)
+
+  // Ranged upper boundary at or below the floor returns empty without leaking pre-floor rows.
+  const belowFloor = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'older',
+    limit: 10,
+    range: { upper: { position: floor, segmentIndex: 0 } },
+    afterPosition: floor,
+  })
+  expect(belowFloor.page).toEqual([])
+  expect(belowFloor.hasOlder).toBe(false)
+  expect(belowFloor.hasNewer).toBe(true)
+
+  // Destinations respect afterPosition too, and omitting it reveals the full transcript.
+  const filteredDestinations = await messageDestinations(ctx, {
+    sessionId,
+    afterPosition: floor,
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(filteredDestinations.page.map((row) => row.id)).toEqual([ids[2], ids[1]])
+
+  const fullWindow = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'older',
+    limit: 10,
+  })
+  expect(fullWindow.page.map((row) => row._id)).toEqual(ids)
 })

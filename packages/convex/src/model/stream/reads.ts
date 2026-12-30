@@ -26,6 +26,8 @@ import { getSavedModel } from '../provider/providers'
 import { getBySessionAgent as getSessionCache } from '../session/cache'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { countParticipants, getAccess } from '../session/memberships'
+import { applyPositionRange } from '../session/segmentReader'
+import { clipSlices, getSessionSegments } from '../session/segments'
 import { getApprovals, getState, resolveApprovals } from '../session/state'
 import { getByOwnerId as getSettings } from '../settings'
 import { hasPendingShellWait } from '../shell/waits'
@@ -292,22 +294,36 @@ async function readLatestRecallQuery(
   { floor, upper }: HistoryBoundary,
 ) {
   if (floor >= upper) return undefined
-  const messages = ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) =>
-      q
-        .eq('sessionId', sessionId)
-        .eq('status', 'done')
-        .eq('contextEligible', true)
-        .gt('_creationTime', floor)
-        .lte('_creationTime', upper))
-    .order('desc')
+  const slices = await getSessionSegments(ctx, sessionId)
+  const clipped = [
+    ...clipSlices(slices, {
+      lower: floor,
+      lowerInclusive: false,
+      upper,
+      upperInclusive: true,
+    }),
+  ].reverse()
 
-  for await (const row of messages) {
-    if (row.role !== 'user' || row.type || row.hidden) continue
-    const joined = await withModelParts(ctx, row)
-    const text = textFromParts(joined.parts).trim()
-    return text || undefined
+  for (const slice of clipped) {
+    const messages = ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_status_contextEligible_position',
+        (q) =>
+          applyPositionRange(
+            q
+              .eq('segmentId', slice.segmentId)
+              .eq('status', 'done')
+              .eq('contextEligible', true),
+            slice,
+          ))
+      .order('desc')
+
+    for await (const row of messages) {
+      if (row.role !== 'user' || row.type || row.hidden) continue
+      const joined = await withModelParts(ctx, row)
+      const text = textFromParts(joined.parts).trim()
+      return text || undefined
+    }
   }
   return undefined
 }

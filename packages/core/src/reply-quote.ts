@@ -2,19 +2,10 @@
 export const REPLY_QUOTE_MAX_CHARS = 600
 export const MAX_REPLY_REFERENCES = 8
 
-/** Reads current and legacy reply metadata in display order. */
-export function replyQuotesFor<Quote>(message: {
-  replyTo?: Quote
-  replyQuotes?: readonly Quote[]
-} | undefined): readonly Quote[] {
-  return message?.replyQuotes ?? (message?.replyTo ? [message.replyTo] : [])
-}
-
-/** Keeps the existing storage shape for a standalone reply. */
+/** Returns the stored quote field, omitting empty arrays. */
 export function replyQuoteFields<Quote>(quotes: Quote[]) {
   return {
-    replyTo: quotes.length === 1 ? quotes[0] : undefined,
-    replyQuotes: quotes.length > 1 ? quotes : undefined,
+    replyQuotes: quotes.length > 0 ? quotes : undefined,
   }
 }
 
@@ -42,13 +33,11 @@ export function attachmentReplyCount(segments: Iterable<readonly unknown[]>) {
     for (const part of parts) {
       if (isTextPart(part) && part.text.trim()) return 0
       if (
-        typeof part === 'object' &&
-        part !== null &&
-        'type' in part &&
-        part.type === 'file'
-      ) {
-        count++
-      }
+        typeof part === 'object'
+        && part !== null
+        && 'type' in part
+        && part.type === 'file'
+      ) count++
     }
   }
   return count

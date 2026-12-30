@@ -1,13 +1,11 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  joinSegmentsWithinBudget,
-  processingMessageSegments,
-} from '@cv/convex/model/chat/queries'
+import { joinSegmentsWithinBudget, processingMessageSegments } from '@cv/convex/model/chat/queries'
 import { saveRecall, searchAgent, toolChange } from '@cv/convex/model/memory/access'
 import { recallExcerpts, semanticMatches } from '@cv/convex/model/memory/ranking'
 import { changeMemory } from '@cv/convex/model/memory/records'
 import { installVector } from '@cv/convex/model/memory/vectors'
 import { mergeSegmentMetadata, sealSegment, withParts } from '@cv/convex/model/messageContents'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { memoryModels } from '@cv/core/memory-model'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '../../helpers/skills-db'
@@ -108,13 +106,17 @@ test('edit and delete snapshots appear only in the live and saved transcript', a
   const sessionId = (await db.insert('sessions', {
     ownerId: ctx.userId,
   })) as Id<'sessions'>
+  const initial = await createInitialSegment(ctx, sessionId)
+  await db.patch(sessionId, initial)
   await db.insert('userSessions', { sessionId, userId: ctx.userId })
   await db.patch(execution.messageId, {
-    sessionId,
+    segmentId: initial.tailSegmentId,
+    position: '000000000000001!message!2',
     status: 'processing',
     selectedVersion: 1,
     activeSegmentIndex: 0,
   })
+  await db.patch('segment', { segmentId: initial.tailSegmentId })
   const { id } = await changeMemory(ctx, agent, { kind: 'add', text: 'Tea' })
   const edit = { kind: 'edit', id, revision: 1, text: 'Coffee' } as const
   const remove = { kind: 'delete', id, revision: 2 } as const
@@ -143,7 +145,11 @@ test('edit and delete snapshots appear only in the live and saved transcript', a
   await db.patch(execution.messageId, { status: 'done' })
   const message = (await ctx.db.get(execution.messageId))!
   const { messages } = await joinSegmentsWithinBudget(
-    ctx, [message], undefined, { direction: 'older' },
+    ctx,
+    sessionId,
+    [message],
+    undefined,
+    { direction: 'older' },
   )
   expect(messages[0].segments[0].parts).toEqual(transcript)
   expect((await withParts(ctx, message)).parts).toEqual(parts)

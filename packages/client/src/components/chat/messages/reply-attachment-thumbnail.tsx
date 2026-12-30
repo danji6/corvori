@@ -1,8 +1,10 @@
 import { FileIcon } from '@/components/ui/icons'
 import { useAttachmentUrls } from '@/hooks/chat/attachment-urls'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useFilePreviews } from '@/hooks/file-previews'
 import { buildFileItemFromPart } from '@/lib/chat/parts'
 import { api } from '@cv/convex/_generated/api'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ReplyQuote } from '@cv/convex/validators/messages'
 import { attachmentKind } from '@cv/core/attachment-kind'
 import { useQuery } from 'convex/react'
@@ -13,9 +15,15 @@ type ReplyFile = NonNullable<FunctionReturnType<typeof api.chat.replyAttachment>
 
 /** Shows a compact preview of the first file in the quoted message. */
 export function ReplyAttachmentThumbnail({ quote }: { quote: ReplyQuote }) {
+  const sessionId = useActiveSessionId()
   const file = useQuery(
     api.chat.replyAttachment,
-    quote.target && !quote.plainText ? { messageId: quote.target.id } : 'skip',
+    quote.target && !quote.plainText && sessionId
+      ? {
+        sessionId: sessionId as Id<'sessions'>,
+        messageId: quote.target.id,
+      }
+      : 'skip',
   )
   if (!file) return null
 

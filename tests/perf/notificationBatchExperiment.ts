@@ -26,7 +26,7 @@ export async function edit(
 export async function installNotificationBatches(functions: string) {
   await Promise.all(
     ['notificationBatch.ts', 'notificationBatchSchema.ts'].map((file) =>
-      copyFile(join(import.meta.dir, file), join(functions, file)),
+      copyFile(join(import.meta.dir, file), join(functions, file))
     ),
   )
   await edit(
@@ -75,7 +75,7 @@ export async function verifyScheduledDelivery(
     }),
   )
   const observers = [recipient, departed].map((member) =>
-    observeInbox(deployment, member),
+    observeInbox(deployment, member)
   )
   try {
     await deadline(
@@ -92,7 +92,7 @@ export async function verifyScheduledDelivery(
     )
     await Promise.all(
       recipientClients.map((client) =>
-        client.mutation(api.notifications.discardSession, { sessionId }),
+        client.mutation(api.notifications.discardSession, { sessionId })
       ),
     )
     await verifyBatchReplay(deployment, {
@@ -108,9 +108,9 @@ export async function verifyScheduledDelivery(
 
 /** Verify rollback and replay using the same delivery code as the worker. */
 async function verifyBatchReplay(deployment: Deployment, probe: DeliveryProbe) {
-  const mutate = () =>
-    fixtureClient<typeof Batch>(deployment, 'notificationBatch')
+  const mutate = () => fixtureClient<typeof Batch>(deployment, 'notificationBatch')
   const batchId = await mutate()('_stage', {
+    sessionId: probe.sessionId,
     sourceMessageId: probe.sourceMessageId,
     departed: probe.departed,
   })
@@ -135,8 +135,8 @@ async function verifyInbox(probe: DeliveryProbe, expected: number[]) {
       })
       return rows.filter(
         ({ sessionId, sourceMessageId }) =>
-          sessionId === probe.sessionId &&
-          sourceMessageId === probe.sourceMessageId,
+          sessionId === probe.sessionId
+          && sourceMessageId === probe.sourceMessageId,
       ).length
     }),
   )

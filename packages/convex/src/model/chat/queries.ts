@@ -2,20 +2,20 @@ import { MESSAGE_WINDOW_BUDGET_BYTES, MESSAGE_WINDOW_MAX_ROWS } from '@cv/core/c
 import { attachmentReplyCount } from '@cv/core/reply-quote'
 import { serializedSize } from '@cv/core/utils/size'
 import { isSavedExecResult } from '@cv/core/workspace/exec'
-import { getPage, type IndexKey } from 'convex-helpers/server/pagination'
 import type { PaginationOptions } from 'convex/server'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
-import schema from '../../schema'
 import type { TranscriptLinkPreview } from '../../validators/linkPreviews'
 import type { MessageMention, MessageWindowArgs } from '../../validators/messages'
 import { visibleMessageChangeSet } from '../changes/visibility'
 import { transcriptLinkPreviews } from '../linkPreviews/records'
 import { getActiveSegmentRow, getSegmentRow, listSegmentsBefore, listSelectedSegments, withParts } from '../messageContents'
-import { notATranscriptMarker, textFromParts } from '../messages'
+import { textFromParts } from '../messages'
 import { authorResolver } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
+import { canReadSegmentMessage, findFirstMessage, hasMessageBeyond, readSegmentPage, resolveMessageInSession } from '../session/segmentReader'
+import { clipSlices, getSessionSegments, positionInSlice } from '../session/segments'
 import { hydrateSegmentDeltas } from '../stream/deltas'
 import { hasOutputRef } from '../stream/toolOutput'
 import { activeStreamView } from '../stream/view'
@@ -36,6 +36,7 @@ export type WindowSegment = {
 
 /** A window message carrying an ascending contiguous slice of its segments. */
 export type WindowMessage = Doc<'messages'> & {
+  sessionId: Id<'sessions'>
   segments: WindowSegment[]
   /** File count for an attachment-only message, including unloaded segments. */
   attachmentReplyCount?: number
@@ -74,11 +75,35 @@ export async function processingMessageSegments(
   const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
   if (!access) return []
 
-  const messages = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible',
-      (q) => q.eq('sessionId', sessionId).eq('status', 'processing'))
-    .collect()
+  const slices = await getSessionSegments(ctx, sessionId)
+  const [sliceProcessing, activeStream] = await Promise.all([
+    Promise.all(
+      slices.map(async (slice) => {
+        const docs = await ctx.db
+          .query('messages')
+          .withIndex('by_segmentId_status',
+            (q) => q.eq('segmentId', slice.segmentId).eq('status', 'processing'))
+          .collect()
+        return docs.filter((doc) => positionInSlice(doc.position, slice))
+      }),
+    ),
+    Memberships.getActiveStream(ctx, sessionId),
+  ])
+
+  const seen = new Set<Id<'messages'>>()
+  const messages: Doc<'messages'>[] = []
+  for (const doc of sliceProcessing.flat()) {
+    if (seen.has(doc._id)) continue
+    seen.add(doc._id)
+    messages.push(doc)
+  }
+  const streamMessageId = activeStream?.state.processingMessageId
+  if (streamMessageId && !seen.has(streamMessageId)) {
+    const streamMessage = await ctx.db.get(streamMessageId)
+    if (streamMessage?.status === 'processing') {
+      messages.push(streamMessage)
+    }
+  }
 
   const segments = await Promise.all(
     messages.map(async (message) => {
@@ -121,6 +146,7 @@ export async function messagesWindow(
     anchorSegment,
     anchorInclusive = true,
     range,
+    afterPosition,
   }: MessageWindowArgs,
 ): Promise<MessagesWindowResult> {
   const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
@@ -128,51 +154,63 @@ export async function messagesWindow(
     return { page: [], hasOlder: false, hasNewer: false, atTail: true }
   }
 
-  if (range) {
-    return readWindowRange(ctx, sessionId, range, direction, limit, budgetBytes)
+  const slices = await getSessionSegments(ctx, sessionId)
+  if (slices.length === 0) {
+    return { page: [], hasOlder: false, hasNewer: false, atTail: true }
   }
 
-  const position = await resolveWindowPosition(ctx, sessionId, anchor)
+  if (range) {
+    return readWindowRange(
+      ctx,
+      sessionId,
+      slices,
+      range,
+      direction,
+      limit,
+      budgetBytes,
+      afterPosition,
+    )
+  }
+
+  const position = await resolveWindowPosition(
+    ctx,
+    slices,
+    anchor,
+    afterPosition,
+  )
   if (anchor && position === undefined) {
     return { page: [], hasOlder: false, hasNewer: false, atTail: false }
   }
 
-  const sessionPrefix: IndexKey = [sessionId]
-  const boundary: IndexKey | undefined = position === undefined
-    ? undefined
-    : [sessionId, position]
   const rowCap = Math.min(limit, MESSAGE_WINDOW_MAX_ROWS)
   const budget = budgetBytes === undefined
     ? undefined
     : Math.min(budgetBytes, MESSAGE_WINDOW_BUDGET_BYTES)
 
   if (direction === 'older') {
-    const result = await getPage(ctx, {
-      table: 'messages',
-      index: 'by_sessionId_position',
-      schema,
+    const result = await readSegmentPage(ctx, slices, {
       order: 'desc',
-      startIndexKey: boundary ?? sessionPrefix,
-      startInclusive: anchorInclusive,
-      endIndexKey: sessionPrefix,
-      endInclusive: true,
-      absoluteMaxRows: rowCap,
+      bounds: {
+        lower: afterPosition,
+        lowerInclusive: afterPosition === undefined,
+        upper: position,
+        upperInclusive: anchorInclusive,
+      },
+      maxRows: rowCap,
     })
     // Rows arrive anchor-first (newest first); join outward, then restore
     // ascending order
     const [{ messages, trimmed }, newerBeyond] = await Promise.all([
-      joinSegmentsWithinBudget(ctx, result.page, budget, {
+      joinSegmentsWithinBudget(ctx, sessionId, result.page, budget, {
         direction: 'older',
         anchorSegment: anchorInclusive ? anchorSegment : undefined,
       }),
-      boundary
-        ? messagesExistBeyond(
-          ctx,
-          sessionPrefix,
-          boundary,
-          'newer',
-          !anchorInclusive,
-        )
+      position !== undefined
+        ? hasMessageBeyond(ctx, slices, {
+          direction: 'newer',
+          boundary: position,
+          boundaryInclusive: !anchorInclusive,
+        })
         : Promise.resolve(false),
     ])
     const page = messages.reverse()
@@ -186,30 +224,29 @@ export async function messagesWindow(
     }
   }
 
-  const result = await getPage(ctx, {
-    table: 'messages',
-    index: 'by_sessionId_position',
-    schema,
+  const result = await readSegmentPage(ctx, slices, {
     order: 'asc',
-    startIndexKey: boundary ?? sessionPrefix,
-    startInclusive: anchorInclusive,
-    endIndexKey: sessionPrefix,
-    endInclusive: true,
-    absoluteMaxRows: rowCap,
+    bounds: {
+      lower: position ?? afterPosition,
+      lowerInclusive: position !== undefined
+        ? anchorInclusive
+        : afterPosition === undefined,
+    },
+    maxRows: rowCap,
   })
   const [{ messages, trimmed }, olderBeyond] = await Promise.all([
-    joinSegmentsWithinBudget(ctx, result.page, budget, {
+    joinSegmentsWithinBudget(ctx, sessionId, result.page, budget, {
       direction: 'newer',
       anchorSegment: anchorInclusive ? anchorSegment : undefined,
     }),
-    boundary
-      ? messagesExistBeyond(
-        ctx,
-        sessionPrefix,
-        boundary,
-        'older',
-        !anchorInclusive,
-      )
+    position !== undefined
+      ? hasMessageBeyond(ctx, slices, {
+        direction: 'older',
+        boundary: position,
+        boundaryInclusive: !anchorInclusive,
+        floor: afterPosition,
+        floorInclusive: afterPosition === undefined,
+      })
       : Promise.resolve(false),
   ])
   const hasOlder = olderBeyond || (messages[0]?.hasOlderSegments ?? false)
@@ -227,34 +264,58 @@ export async function messagesWindow(
 async function readWindowRange(
   ctx: AuthQueryCtx,
   sessionId: Id<'sessions'>,
+  slices: Awaited<ReturnType<typeof getSessionSegments>>,
   range: MessageWindowRange,
   direction: MessageWindowArgs['direction'],
   limit: number,
   budgetBytes: number | undefined,
+  afterPosition?: string,
 ): Promise<MessagesWindowResult> {
-  const prefix: IndexKey = [sessionId]
   const { lower, upper } = range
-  const lowerKey = lower ? [...prefix, lower.position] : prefix
-  const upperKey = upper ? [...prefix, upper.position] : prefix
+
+  if (afterPosition !== undefined && upper && upper.position <= afterPosition) {
+    const newerBeyond = await hasMessageBeyond(ctx, slices, {
+      direction: 'newer',
+      boundary: afterPosition,
+      boundaryInclusive: false,
+    })
+    return {
+      page: [],
+      hasOlder: false,
+      hasNewer: newerBeyond,
+      atTail: !newerBeyond,
+      hasMoreInRange: false,
+    }
+  }
+
+  const effectiveLower = lower
+      && (afterPosition === undefined || lower.position > afterPosition)
+    ? lower
+    : undefined
+  const effectiveRange = effectiveLower === lower
+    ? range
+    : { ...range, lower: undefined }
+  const lowerPos = effectiveLower ? effectiveLower.position : afterPosition
+  const lowerInclusive = effectiveLower ? true : afterPosition === undefined
+  const upperPos = upper?.position
   const includeUpperRow = upper === undefined || upper.segmentIndex > 0
   const older = direction === 'older'
   const maxRows = Math.min(limit, MESSAGE_WINDOW_MAX_ROWS)
 
   // A partial edge can have no segments in this version. Allow each
   // segmented edge to be skipped without consuming a returned row.
-  const boundaryRows = Number((lower?.segmentIndex ?? 0) > 0)
+  const boundaryRows = Number((effectiveLower?.segmentIndex ?? 0) > 0)
     + Number((upper?.segmentIndex ?? 0) > 0)
 
-  const result = await getPage(ctx, {
-    table: 'messages',
-    index: 'by_sessionId_position',
-    schema,
+  const result = await readSegmentPage(ctx, slices, {
     order: older ? 'desc' : 'asc',
-    startIndexKey: older ? upperKey : lowerKey,
-    startInclusive: !older || includeUpperRow,
-    endIndexKey: older ? lowerKey : upperKey,
-    endInclusive: older || includeUpperRow,
-    absoluteMaxRows: maxRows + boundaryRows,
+    bounds: {
+      lower: lowerPos,
+      lowerInclusive,
+      upper: upperPos,
+      upperInclusive: includeUpperRow,
+    },
+    maxRows: maxRows + boundaryRows,
   })
 
   const budget = Math.min(
@@ -264,9 +325,10 @@ async function readWindowRange(
 
   const { messages, trimmed } = await joinSegmentsWithinBudget(
     ctx,
+    sessionId,
     result.page,
     budget,
-    { direction, range, maxRows },
+    { direction, range: effectiveRange, maxRows },
   )
 
   const page = older ? messages.reverse() : messages
@@ -276,29 +338,27 @@ async function readWindowRange(
 
   const needOlderCheck = !(older && hasMoreInRange)
     && !(first?.hasOlderSegments ?? false)
-    && Boolean(first || lower)
+    && Boolean(first || effectiveLower)
   const needNewerCheck = !(!older && hasMoreInRange)
     && !(last?.hasNewerSegments ?? false)
     && Boolean(last || upper)
 
   const [olderBeyond, newerBeyond] = await Promise.all([
-    needOlderCheck
-      ? messagesExistBeyond(
-        ctx,
-        prefix,
-        first ? [...prefix, first.position] : lowerKey,
-        'older',
-        !first && (lower?.segmentIndex ?? 0) > 0,
-      )
+    needOlderCheck && (first || effectiveLower)
+      ? hasMessageBeyond(ctx, slices, {
+        direction: 'older',
+        boundary: first ? first.position : effectiveLower!.position,
+        boundaryInclusive: !first && (effectiveLower?.segmentIndex ?? 0) > 0,
+        floor: afterPosition,
+        floorInclusive: afterPosition === undefined,
+      })
       : Promise.resolve(false),
-    needNewerCheck
-      ? messagesExistBeyond(
-        ctx,
-        prefix,
-        last ? [...prefix, last.position] : upperKey,
-        'newer',
-        !last,
-      )
+    needNewerCheck && (last || upper)
+      ? hasMessageBeyond(ctx, slices, {
+        direction: 'newer',
+        boundary: last ? last.position : upper!.position,
+        boundaryInclusive: !last,
+      })
       : Promise.resolve(false),
   ])
 
@@ -312,16 +372,23 @@ async function readWindowRange(
 
 async function resolveWindowPosition(
   ctx: AuthQueryCtx,
-  sessionId: Id<'sessions'>,
+  slices: Awaited<ReturnType<typeof getSessionSegments>>,
   anchor: MessageWindowArgs['anchor'],
+  afterPosition?: string,
 ) {
   if (!anchor) return undefined
-  if ('position' in anchor) return anchor.position
-
-  const id = ctx.db.normalizeId('messages', anchor.messageId)
-  if (!id) return undefined
-  const message = await ctx.db.get(id)
-  return message?.sessionId === sessionId ? message.position : undefined
+  let position: string | undefined
+  if ('position' in anchor) {
+    position = anchor.position
+  } else {
+    const id = ctx.db.normalizeId('messages', anchor.messageId)
+    if (!id) return undefined
+    const message = await resolveMessageInSession(ctx, slices, id)
+    position = message?.position
+  }
+  if (position === undefined) return undefined
+  if (afterPosition !== undefined && position <= afterPosition) return undefined
+  return position
 }
 
 function segmentBoundary(
@@ -350,7 +417,7 @@ type SegmentCandidate =
   | Doc<'messageContents'>
   | {
     messageId: Id<'messages'>
-    sessionId: Id<'sessions'>
+    segmentId?: Id<'messageSegments'>
     version: number
     segmentIndex: number
     parts: unknown[]
@@ -403,7 +470,7 @@ async function prepareSegmentBatch(
         ...stableSegments,
         {
           messageId: row._id,
-          sessionId: row.sessionId,
+          segmentId: row.segmentId,
           version: row.selectedVersion,
           segmentIndex: activeSegmentIndex,
           parts: [],
@@ -471,6 +538,7 @@ async function prepareSegmentBatch(
 /** Finalizes kept rows, resolving change-set visibility in parallel. */
 async function materializeKeptRows(
   ctx: AuthQueryCtx,
+  sessionId: Id<'sessions'>,
   kept: KeptRow[],
 ): Promise<WindowMessage[]> {
   const changeSets = await Promise.all(
@@ -489,6 +557,7 @@ async function materializeKeptRows(
     const changeSet = changeSets[index]
     return {
       ...row,
+      sessionId,
       ...(row.hasChanges && { hasChanges: changeSet !== null }),
       segments,
       attachmentReplyCount: attachmentReplyCount(
@@ -511,6 +580,7 @@ async function materializeKeptRows(
  */
 export async function joinSegmentsWithinBudget(
   ctx: AuthQueryCtx,
+  sessionId: Id<'sessions'>,
   rows: Doc<'messages'>[],
   budget: number | undefined,
   options: SegmentJoinOptions,
@@ -603,7 +673,7 @@ export async function joinSegmentsWithinBudget(
     }
 
     if (kept.length > 0) {
-      messages.push(...(await materializeKeptRows(ctx, kept)))
+      messages.push(...(await materializeKeptRows(ctx, sessionId, kept)))
     }
     if (trimmed) return { messages, trimmed: true }
   }
@@ -611,26 +681,28 @@ export async function joinSegmentsWithinBudget(
   return { messages, trimmed: false }
 }
 
-/** Check if any message sits beyond a boundary key. */
-async function messagesExistBeyond(
-  ctx: AuthQueryCtx,
-  sessionPrefix: IndexKey,
-  key: IndexKey,
-  direction: 'older' | 'newer',
-  inclusive = false,
-): Promise<boolean> {
-  const result = await getPage(ctx, {
-    table: 'messages',
-    index: 'by_sessionId_position',
-    schema,
-    order: direction === 'older' ? 'desc' : 'asc',
-    startIndexKey: key,
-    startInclusive: inclusive,
-    endIndexKey: sessionPrefix,
-    endInclusive: true,
-    absoluteMaxRows: 1,
-  })
-  return result.page.length > 0
+type SearchCursor = { s: number; c: string | null }
+
+function decodeSearchCursor(cursor: string | null): SearchCursor {
+  if (!cursor) return { s: 0, c: null }
+  try {
+    const parsed = JSON.parse(cursor) as Partial<SearchCursor>
+    if (
+      typeof parsed.s === 'number'
+      && Number.isInteger(parsed.s)
+      && parsed.s >= 0
+      && (typeof parsed.c === 'string' || parsed.c === null)
+    ) {
+      return { s: parsed.s, c: parsed.c }
+    }
+  } catch {
+    // Fall back to starting from the first slice.
+  }
+  return { s: 0, c: null }
+}
+
+function encodeSearchCursor(sliceIndex: number, innerCursor: string | null): string {
+  return JSON.stringify({ s: sliceIndex, c: innerCursor })
 }
 
 export type MessageSearchResult = {
@@ -650,10 +722,12 @@ export async function searchMessages(
   {
     sessionId,
     term,
+    afterPosition,
     paginationOpts,
   }: {
     sessionId: Id<'sessions'>
     term: string
+    afterPosition?: string
     paginationOpts: PaginationOptions
   },
 ) {
@@ -662,27 +736,82 @@ export async function searchMessages(
     return { page: [], isDone: true, continueCursor: '' }
   }
 
+  const slices = await getSessionSegments(ctx, sessionId)
+  const clipped = clipSlices(
+    slices,
+    afterPosition !== undefined
+      ? { lower: afterPosition, lowerInclusive: false }
+      : {},
+  )
+  if (clipped.length === 0) {
+    return { page: [], isDone: true, continueCursor: '' }
+  }
+
+  // Single-slice fast path (all unbranched sessions & unpromoted side chats).
+  if (clipped.length === 1) {
+    const slice = clipped[0]
+    const result = await ctx.db
+      .query('messageContents')
+      .withSearchIndex('search_contents',
+        (q) => q.search('searchText', term).eq('segmentId', slice.segmentId))
+      .paginate(paginationOpts)
+
+    const page = await filterSearchHits(ctx, sessionId, result.page, slice)
+    return { ...result, page }
+  }
+
+  // Multi-slice path: walk newest-first using an opaque composite cursor so
+  // Convex's single `.paginate()` per query rule is always respected.
+  const ordered = [...clipped].reverse()
+  const { s: sliceIndex, c: innerCursor } = decodeSearchCursor(paginationOpts.cursor)
+  if (sliceIndex >= ordered.length) {
+    return { page: [], isDone: true, continueCursor: '' }
+  }
+
+  const slice = ordered[sliceIndex]
   const result = await ctx.db
     .query('messageContents')
     .withSearchIndex('search_contents',
-      (q) => q.search('searchText', term).eq('sessionId', sessionId))
-    .paginate(paginationOpts)
+      (q) => q.search('searchText', term).eq('segmentId', slice.segmentId))
+    .paginate({ ...paginationOpts, cursor: innerCursor })
 
-  // Hits on non-selected versions are dropped (pages may run short)
+  const page = await filterSearchHits(ctx, sessionId, result.page, slice)
+  const hasMoreSlices = sliceIndex + 1 < ordered.length
+  const isDone = result.isDone && !hasMoreSlices
+  const continueCursor = isDone
+    ? ''
+    : result.isDone
+    ? encodeSearchCursor(sliceIndex + 1, null)
+    : encodeSearchCursor(sliceIndex, result.continueCursor)
+
+  return { page, isDone, continueCursor }
+}
+
+async function filterSearchHits(
+  ctx: AuthQueryCtx,
+  sessionId: Id<'sessions'>,
+  rows: Doc<'messageContents'>[],
+  slice: ReturnType<typeof clipSlices>[number],
+) {
+  // Hits on non-selected versions or outside slice bounds are dropped.
   const resolveProfile = authorResolver(ctx, sessionId)
   const hits = await Promise.all(
-    result.page.map(async (row) => {
+    rows.map(async (row) => {
       const message = await ctx.db.get(row.messageId)
-      if (!message || row.version !== message.selectedVersion) return null
+      if (
+        !message
+        || row.version !== message.selectedVersion
+        || !positionInSlice(message.position, {
+          afterPosition: slice.lower,
+          upToPosition: slice.upper,
+          upToExclusive: slice.upper !== undefined && !slice.upperInclusive,
+        })
+      ) return null
       const profile = await resolveProfile(message.sender)
       return toSearchResult(message, row, profile?.avatarId)
     }),
   )
-
-  return {
-    ...result,
-    page: hits.filter((hit): hit is MessageSearchResult => hit !== null),
-  }
+  return hits.filter((hit): hit is MessageSearchResult => hit !== null)
 }
 
 function toSearchResult(
@@ -704,24 +833,31 @@ function toSearchResult(
 
 export async function listFirstHumanMessage(
   ctx: AuthQueryCtx,
-  { sessionId }: { sessionId: Id<'sessions'> },
+  {
+    sessionId,
+    afterPosition,
+  }: { sessionId: Id<'sessions'>; afterPosition?: string },
 ) {
   await Memberships.requireAccess(ctx, sessionId, ctx.userId)
+  const slices = await getSessionSegments(ctx, sessionId)
 
-  const message = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_position', (q) => q.eq('sessionId', sessionId))
-    .filter((q) =>
-      q.or(
-        q.eq(q.field('sender.type'), 'user'),
-        q.and(
-          q.eq(q.field('sender.type'), 'archived'),
-          q.eq(q.field('role'), 'user'),
-        ),
+  const message = await findFirstMessage(ctx, slices, {
+    order: 'asc',
+    bounds: afterPosition !== undefined
+      ? { lower: afterPosition, lowerInclusive: false }
+      : {},
+    predicate: (candidate) => {
+      const isHuman = candidate.sender.type === 'user'
+        || (candidate.sender.type === 'archived' && candidate.role === 'user')
+      if (!isHuman) return false
+      return (
+        candidate.type !== 'command'
+        && candidate.type !== 'contextReset'
+        && candidate.type !== 'presence'
+        && candidate.type !== 'sideChat'
       )
-    )
-    .filter(notATranscriptMarker)
-    .first()
+    },
+  })
   if (!message) return null
 
   const joined = await withParts(ctx, message)
@@ -740,13 +876,19 @@ export async function getActiveStream(
 
 export async function getToolOutputUrl(
   ctx: AuthQueryCtx,
-  { messageId, toolCallId }: { messageId: Id<'messages'>; toolCallId: string },
+  {
+    sessionId,
+    messageId,
+    toolCallId,
+  }: { sessionId: Id<'sessions'>; messageId: Id<'messages'>; toolCallId: string },
 ) {
-  const message = await ctx.db.get(messageId)
-  if (!message) return null
-
-  const access = await Memberships.getAccess(ctx, message.sessionId, ctx.userId)
+  const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
   if (!access) return null
+
+  const message = await ctx.db.get(messageId)
+  if (!message || !(await canReadSegmentMessage(ctx, sessionId, message))) {
+    return null
+  }
 
   const joined = await withParts(ctx, message)
   const part = joined.parts.find(

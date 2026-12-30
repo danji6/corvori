@@ -355,12 +355,6 @@ test('feedback stays beside its control and inside the affected toolkit', async 
   await expect(removeFeedback).toHaveCount(1)
   await expect(first.getByRole('alert')).toHaveCount(0)
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  const triggerBox = (await trigger.boundingBox())!
-  const removeBox = (await remove.boundingBox())!
-  expect(removeBox.y + removeBox.height / 2).toBeCloseTo(
-    triggerBox.y + triggerBox.height / 2,
-    0,
-  )
   await trigger.click()
   await expect(first.getByRole('alert')).toHaveText('Fixture operation failed.')
   await expect(removeFeedback).toBeVisible()

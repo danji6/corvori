@@ -8,12 +8,14 @@ import * as Operations from '@cv/convex/model/mcp/operations/records'
 import { bindPaths } from '@cv/convex/model/mcp/operations/reservations'
 import { connected, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { _getExecution, replaceAll } from '@cv/convex/model/mcp/servers'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { getApprovals } from '@cv/convex/model/session/state'
 import { _continue, _heartbeat, _patchMessage } from '@cv/convex/model/stream/lifecycle'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { trackStreamOutputArgsValidator } from '@cv/convex/validators/streams'
 import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
+import { messagePosition } from '@cv/core/message-position'
 import { type McpConnection, mcpConnectionSchema, type McpRuntimeScope } from '@cv/core/types'
 import { validate } from 'convex-helpers/validators'
 import { getFunctionName } from 'convex/server'
@@ -60,18 +62,28 @@ export async function mcpBackendFixture(fixture?: URL) {
   const sessionId = (await db.insert('sessions', {
     ownerId: 'owner',
   })) as Id<'sessions'>
+  const initial = await createInitialSegment(ctx, sessionId)
+  await db.patch(sessionId, initial)
+  const segmentId = initial.tailSegmentId
   await db.insert('userSessions', { sessionId, userId: 'owner', role: 'owner' })
   const messageId = (await db.insert('messages', {
-    sessionId,
+    segmentId,
     selectedVersion: 1,
     versionCount: 1,
     role: 'assistant',
     sender: { type: 'agent', id: agentId },
     status: 'processing',
   })) as Id<'messages'>
+  const createdMsg = (await db.get(messageId))!
+  await db.patch(messageId, {
+    position: messagePosition({
+      _id: messageId,
+      _creationTime: Number(createdMsg._creationTime ?? 0),
+    }),
+  })
   const contentId = (await db.insert('messageContents', {
     messageId,
-    sessionId,
+    segmentId,
     version: 1,
     segmentIndex: 0,
     parts: [],

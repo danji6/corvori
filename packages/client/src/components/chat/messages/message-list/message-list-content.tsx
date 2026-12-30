@@ -36,6 +36,7 @@ type MessageListContentProps = {
   /** Mounts transcript rows after the first paint so switching clears prior content immediately. */
   contentReady?: boolean
   isEmpty: boolean
+  scrollMode?: 'window' | 'element'
   /** Viewport insets the loading overlay has to stay clear of. */
   overlayInset: OverlayInset
   emptyStyle?: CSSProperties
@@ -46,6 +47,7 @@ export function MessageListContent({
   revealed,
   contentReady = true,
   isEmpty,
+  scrollMode = 'window',
   overlayInset,
   emptyStyle,
   messages,
@@ -73,6 +75,7 @@ export function MessageListContent({
           <LoadingOverlay
             key='loading'
             inset={overlayInset}
+            scrollMode={scrollMode}
           />
         )}
       </AnimatePresence>
@@ -121,13 +124,31 @@ function ContentFade({
 
 type LoadingOverlayProps = {
   inset: OverlayInset
+  scrollMode: 'window' | 'element'
 }
 
 /**
  * Loading overlay shown while the list positions itself, centered in the band
  * of viewport the list is visible through.
  */
-function LoadingOverlay({ inset }: LoadingOverlayProps) {
+function LoadingOverlay({ inset, scrollMode }: LoadingOverlayProps) {
+  if (scrollMode === 'element') {
+    return (
+      <motion.div
+        className='pointer-events-none absolute inset-0 z-10 flex items-center justify-center'
+        style={{ paddingTop: inset.top, paddingBottom: inset.bottom }}
+        initial={{ opacity: 1 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={CONTENT_FADE_TRANSITION}
+      >
+        <div className='transcript-loader-enter'>
+          <WavyProgressCircle size={48} animateEntrance={false} />
+        </div>
+      </motion.div>
+    )
+  }
+
   return (
     <motion.div
       className='pointer-events-none sticky z-10 h-0'
@@ -154,6 +175,8 @@ type MessageRowsProps = {
   editingRowIndex?: number
   showBackgrounds?: boolean
   initialAlignBottom?: boolean
+  scrollMode?: 'window' | 'element'
+  scrollContainerRef?: RefObject<HTMLElement | null>
   hasHeaderContainer: boolean
   innerStyle?: CSSProperties
   topPadding?: number
@@ -177,6 +200,8 @@ function MessageRows({
   editingRowIndex,
   showBackgrounds = false,
   initialAlignBottom = false,
+  scrollMode = 'window',
+  scrollContainerRef,
   hasHeaderContainer,
   innerStyle,
   topPadding,
@@ -264,6 +289,8 @@ function MessageRows({
                   editingRowIndex={editingRowIndex}
                   showBackgrounds={showBackgrounds}
                   initialAlignBottom={initialAlignBottom}
+                  scrollMode={scrollMode}
+                  scrollContainerRef={scrollContainerRef}
                   transitions={transitions}
                   projection={projection}
                   item={VirtualizedItem}

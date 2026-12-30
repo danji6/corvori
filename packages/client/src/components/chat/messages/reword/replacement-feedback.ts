@@ -26,20 +26,29 @@ function rangeAtOffset(body: Element, offset: number, length: number) {
   }
 }
 
-function locateReplacement(target: MessageRewordSelection, replacement: string) {
-  const { body, messageId, part, offset, selection } = target
+function locateReplacement(
+  target: MessageRewordSelection,
+  replacement: string,
+  getMessageId: () => string,
+) {
+  const { body, part, offset, selection } = target
   const transcript = body.closest('[data-slot="transcript-window"]')
   const address = `${part.segmentIndex}:${part.partIndex}`
-  const row = `[data-slot="virtualized-item"][data-message-id="${CSS.escape(messageId)}"]`
-  const selector = `${row} [data-quote-part="${address}"] .chat-markdown`
   const original = normalizeSelectionText(body.textContent ?? '')
   const insert = normalizeSelectionText(replacement)
   const end = offset + normalizeSelectionText(selection).length
   const expected = original.slice(0, offset) + insert + original.slice(end)
 
   return () => {
+    const row = `[data-slot="virtualized-item"][data-message-id="${
+      CSS.escape(getMessageId())
+    }"]`
+    const selector = `${row} [data-quote-part="${address}"] .chat-markdown`
     const updated = transcript?.querySelector(selector)
-    if (!updated || normalizeSelectionText(updated.textContent ?? '') !== expected) return
+    if (
+      !updated
+      || normalizeSelectionText(updated.textContent ?? '') !== expected
+    ) return
     return rangeAtOffset(updated, offset, insert.length)
   }
 }
@@ -61,7 +70,8 @@ export function startRewordFeedback(
   replacement: string,
   list: MessageList,
 ) {
-  const locate = locateReplacement(target, replacement)
+  let currentMessageId: string = target.messageId
+  const locate = locateReplacement(target, replacement, () => currentMessageId)
   const viewportTop = rangeStartTop(target.range)
   const hold = list?.onLayoutChange('top')
   const releasePending = hold && list?.trackPendingLayout?.()
@@ -70,6 +80,10 @@ export function startRewordFeedback(
     && viewportTop < window.innerHeight - (list?.bottomPadding ?? 0)
   let stopTracking: (() => void) | undefined
   let cancelled = false
+
+  function setMessageId(messageId: string) {
+    currentMessageId = messageId
+  }
 
   function finish() {
     let range: Range | undefined
@@ -92,5 +106,5 @@ export function startRewordFeedback(
     hold?.()
   }
 
-  return { finish, cancel }
+  return { finish, cancel, setMessageId }
 }

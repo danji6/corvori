@@ -39,6 +39,7 @@ function makeCleanupCtx(options: {
           }
           fn?.(q)
           return {
+            unique: async () => null,
             collect: async () => {
               if (table === 'messageContents' && messageId) {
                 contentQueryCount += 1

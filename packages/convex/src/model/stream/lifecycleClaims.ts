@@ -5,11 +5,7 @@ import { latestAttachmentSend } from '../chat/attachmentSendRecords'
 import { resolveStreamSender } from '../chat/identities'
 import { injectDueReminders } from '../chat/reminders'
 import { getProcessingSegmentRow, insertMessage } from '../messageContents'
-import {
-  deferForAttachments,
-  matchesExecution,
-  ownsExecution,
-} from './execution'
+import { deferForAttachments, matchesExecution, ownsExecution } from './execution'
 import { scheduleStream, startExecution } from './execution'
 import { latestClaimAnchor } from './historyBoundary'
 import { renewStreamLease } from './lease'
@@ -26,15 +22,14 @@ export async function _claim(
 ) {
   const stream = await ctx.db.get(streamId)
   if (!matchesExecution(stream, { streamId, generation })) return null
-  const scheduled =
-    stream.state.phase === 'pending' || stream.state.phase === 'retrying'
+  const scheduled = stream.state.phase === 'pending' || stream.state.phase === 'retrying'
   if (!scheduled) return null
 
   if (!stream.state.processingMessageId) {
-    const fireAt =
-      stream.state.phase === 'pending' ? stream.state.fireAt : undefined
-    if (await deferForAttachments(ctx, stream, generation + 1, fireAt))
+    const fireAt = stream.state.phase === 'pending' ? stream.state.fireAt : undefined
+    if (await deferForAttachments(ctx, stream, generation + 1, fireAt)) {
       return null
+    }
     const claimed = await claimFreshTurn(ctx, stream)
     return claimed
   }
@@ -43,24 +38,25 @@ export async function _claim(
 
   // A post-split empty segment is NOT fresh: recomputing the boundary
   // mid-turn would pull the turn's own sealed segments into its context.
-  const fresh =
-    stream.command.kind !== 'retry' &&
-    (!row || (row.segmentIndex === 0 && row.parts.length === 0))
+  const fresh = stream.command.kind !== 'retry'
+    && (!row || (row.segmentIndex === 0 && row.parts.length === 0))
 
   let boundaryId = stream.contextBoundaryMessageId
+  let boundaryPosition = stream.contextBoundaryPosition
   let boundaryCreationTime = stream.contextBoundaryCreationTime
   let processingMessageId = stream.state.processingMessageId
   let processingContentId = stream.state.processingContentId
 
   const preserveContextBoundary =
-    (stream.command.kind === 'compact' || stream.command.kind === 'invoke') &&
-    stream.command.preserveContextBoundary
+    (stream.command.kind === 'compact' || stream.command.kind === 'invoke')
+    && stream.command.preserveContextBoundary
 
   if (fresh && !preserveContextBoundary) {
     // Only compute the context boundary for a fresh segment to preserve tool approvals
     if (!(await latestAttachmentSend(ctx, stream.sessionId))) {
       const boundary = await latestClaimAnchor(ctx, stream)
       boundaryId = boundary?._id
+      boundaryPosition = boundary?.position
       boundaryCreationTime = boundary?._creationTime
     }
   } else if (stream.command.kind === 'invoke') {
@@ -73,6 +69,7 @@ export async function _claim(
         const updated = await ctx.db.get(streamId)
         if (updated?.state.processingMessageId) {
           boundaryId = updated.contextBoundaryMessageId
+          boundaryPosition = updated.contextBoundaryPosition
           boundaryCreationTime = updated.contextBoundaryCreationTime
           processingMessageId = updated.state.processingMessageId
           processingContentId = updated.state.processingContentId
@@ -87,6 +84,7 @@ export async function _claim(
     { processingMessageId, processingContentId },
     {
       contextBoundaryMessageId: boundaryId,
+      contextBoundaryPosition: boundaryPosition,
       contextBoundaryCreationTime: boundaryCreationTime,
     },
   )
@@ -130,14 +128,17 @@ export async function claimFreshTurn(ctx: MutationCtx, stream: Doc<'streams'>) {
     }
   }
 
-  const preserveContextBoundary =
-    stream.command.kind === 'compact' && stream.command.preserveContextBoundary
+  const preserveContextBoundary = stream.command.kind === 'compact'
+    && stream.command.preserveContextBoundary
   const boundary = preserveContextBoundary
     ? null
     : await latestClaimAnchor(ctx, stream)
   const boundaryId = preserveContextBoundary
     ? stream.contextBoundaryMessageId
     : boundary?._id
+  const boundaryPosition = preserveContextBoundary
+    ? stream.contextBoundaryPosition
+    : boundary?.position
   const boundaryCreationTime = preserveContextBoundary
     ? stream.contextBoundaryCreationTime
     : boundary?._creationTime
@@ -150,8 +151,12 @@ export async function claimFreshTurn(ctx: MutationCtx, stream: Doc<'streams'>) {
       sender: output.sender,
       role: output.role,
       type: stream.command.kind === 'compact' ? 'summary' : undefined,
-      summaryBoundaryCreationTime:
-        stream.command.kind === 'compact' ? boundaryCreationTime : undefined,
+      summaryBoundaryPosition: stream.command.kind === 'compact'
+        ? boundaryPosition
+        : undefined,
+      summaryBoundaryCreationTime: stream.command.kind === 'compact'
+        ? boundaryCreationTime
+        : undefined,
       status: 'processing',
     },
     [],
@@ -166,6 +171,7 @@ export async function claimFreshTurn(ctx: MutationCtx, stream: Doc<'streams'>) {
     },
     {
       contextBoundaryMessageId: boundaryId,
+      contextBoundaryPosition: boundaryPosition,
       contextBoundaryCreationTime: boundaryCreationTime,
     },
   )

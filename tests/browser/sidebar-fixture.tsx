@@ -1,7 +1,23 @@
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ContextMenu } from '@/components/ui/context-menu'
-import { Sidebar } from '@/components/ui/sidebar'
-import { useState } from 'react'
+import { Sidebar, useSidebar } from '@/components/ui/sidebar'
+import { useEffect, useRef, useState } from 'react'
 import '@/globals.css'
+
+function RevealBridge({
+  revealRef,
+}: {
+  revealRef: React.RefObject<(() => void) | null>
+}) {
+  const { reveal } = useSidebar()
+  useEffect(() => {
+    revealRef.current = reveal
+    return () => {
+      revealRef.current = null
+    }
+  }, [reveal, revealRef])
+  return null
+}
 
 export function SidebarFixture() {
   const params = new URLSearchParams(location.search)
@@ -12,6 +28,8 @@ export function SidebarFixture() {
   const [browserTab, setBrowserTab] = useState(params.get('tab') === 'browser')
   const [savedWidth, setSavedWidth] = useState<number | null>(null)
   const [lastAction, setLastAction] = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const revealRef = useRef<(() => void) | null>(null)
 
   if (resizable) {
     return (
@@ -22,6 +40,17 @@ export function SidebarFixture() {
         >
           <span data-testid='saved-width'>{savedWidth ?? ''}</span>
           <span data-testid='last-action'>{lastAction}</span>
+          <button
+            type='button'
+            data-testid='reveal-sidebar'
+            className='mt-4 self-start'
+            onClick={() => {
+              setBrowserTab(true)
+              revealRef.current?.()
+            }}
+          >
+            Reveal sidebar
+          </button>
         </main>
         <Sidebar
           side={side}
@@ -29,6 +58,7 @@ export function SidebarFixture() {
           collapsedWidth={side === 'right' ? 0 : undefined}
           defaultCollapsed={defaultCollapsed}
         >
+          <RevealBridge revealRef={revealRef} />
           <div className='sticky top-0 z-45 h-0 w-0 shrink-0'>
             <div className='absolute top-2 right-2'>
               <Sidebar.Toggle />
@@ -76,6 +106,23 @@ export function SidebarFixture() {
                     </ContextMenu.Item>
                   </ContextMenu.Content>
                 </ContextMenu>
+                <button
+                  type='button'
+                  data-testid='sidebar-delete-trigger'
+                  className='mx-4 self-start'
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  Delete item
+                </button>
+                <ConfirmDialog
+                  open={confirmOpen}
+                  onOpenChange={setConfirmOpen}
+                  title='Delete item?'
+                  description='This cannot be undone.'
+                  confirmText='Delete'
+                  variant='destructive'
+                  onConfirm={() => setLastAction('delete')}
+                />
               </Sidebar.Content>
             </Sidebar.Expanded>
           </Sidebar.Panel>

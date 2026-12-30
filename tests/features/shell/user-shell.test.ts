@@ -1,23 +1,11 @@
 /// <reference types="bun-types" />
 import { toUserShellBlock } from '@cv/convex/lib/userShell'
-import {
-  _beginUserShellWindow,
-  _finishUserShell,
-  _patchUserShell,
-  _reapUserShell,
-} from '@cv/convex/model/chat/shell'
+import { _beginUserShellWindow, _finishUserShell, _patchUserShell, _reapUserShell } from '@cv/convex/model/chat/shell'
 import { _run } from '@cv/convex/model/shell/userShellActions'
 import { representMessage } from '@cv/convex/model/stream/history'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
-import {
-  TOOL_CALL_ID,
-  mutationCtx,
-  output,
-  partOf,
-  runnerCtx,
-  shellPart,
-} from '~/tests/helpers/user-shell'
+import { mutationCtx, output, partOf, runnerCtx, shellPart, TOOL_CALL_ID } from '~/tests/helpers/user-shell'
 
 describe('toUserShellBlock', () => {
   test('gives the model the command and its plain output', () => {
@@ -30,9 +18,9 @@ describe('toUserShellBlock', () => {
     })
 
     expect(block).toBe(
-      '<user-shell status="done" exit-code="0" job="job-1">\n' +
-        '$ ls -la\n\na.txt\nb.txt\n' +
-        '</user-shell>',
+      '<user-shell status="done" exit-code="0" job="job-1">\n'
+        + '$ ls -la\n\na.txt\nb.txt\n'
+        + '</user-shell>',
     )
   })
 
@@ -108,11 +96,14 @@ describe('representMessage', () => {
   })
 })
 
+const SESSION_ID = 'session-1' as never
+
 describe('_patchUserShell', () => {
   test('marks the running output as preliminary', async () => {
     const { ctx, row } = mutationCtx([shellPart()])
 
     const alive = await _patchUserShell(ctx as never, {
+      sessionId: SESSION_ID,
       messageId: 'msg-1' as never,
       toolCallId: TOOL_CALL_ID,
       output: output({ status: 'running', text: '', exitCode: null }),
@@ -130,6 +121,7 @@ describe('_patchUserShell', () => {
 
     expect(
       await _patchUserShell(ctx as never, {
+        sessionId: SESSION_ID,
         messageId: 'msg-1' as never,
         toolCallId: TOOL_CALL_ID,
         output: output(),
@@ -140,6 +132,7 @@ describe('_patchUserShell', () => {
 
 describe('_finishUserShell', () => {
   const finishArgs = {
+    sessionId: SESSION_ID,
     messageId: 'msg-1' as never,
     toolCallId: TOOL_CALL_ID,
     invokedBy: 'user-1' as never,
@@ -186,6 +179,7 @@ describe('_beginUserShellWindow', () => {
   test('claims a user command in the managed session directory without a workspace', async () => {
     const { ctx } = mutationCtx([shellPart()], {}, false)
     const claim = await _beginUserShellWindow(ctx as never, {
+      sessionId: SESSION_ID,
       messageId: 'msg-1' as never,
     })
 
@@ -201,6 +195,7 @@ describe('_beginUserShellWindow', () => {
     const { ctx, row } = mutationCtx([shellPart()])
 
     const claim = await _beginUserShellWindow(ctx as never, {
+      sessionId: SESSION_ID,
       messageId: 'msg-1' as never,
     })
 
@@ -226,6 +221,7 @@ describe('_beginUserShellWindow', () => {
     ])
 
     const claim = await _beginUserShellWindow(ctx as never, {
+      sessionId: SESSION_ID,
       messageId: 'msg-1' as never,
     })
 
@@ -241,6 +237,7 @@ describe('_beginUserShellWindow', () => {
 
     expect(
       await _beginUserShellWindow(ctx as never, {
+        sessionId: SESSION_ID,
         messageId: 'msg-1' as never,
       }),
     ).toBeNull()
@@ -253,7 +250,10 @@ describe('_reapUserShell', () => {
       _creationTime: Date.now() - 60 * 60 * 1000,
     })
 
-    await _reapUserShell(ctx as never, { messageId: 'msg-1' as never })
+    await _reapUserShell(ctx as never, {
+      sessionId: SESSION_ID,
+      messageId: 'msg-1' as never,
+    })
 
     expect(doc.status).toBe('done')
     expect(partOf(row)).toMatchObject({ state: 'output-error' })
@@ -265,7 +265,10 @@ describe('_reapUserShell', () => {
       { _creationTime: Date.now() - 60 * 60 * 1000 },
     )
 
-    await _reapUserShell(ctx as never, { messageId: 'msg-1' as never })
+    await _reapUserShell(ctx as never, {
+      sessionId: SESSION_ID,
+      messageId: 'msg-1' as never,
+    })
 
     // Nothing is cut short; the reaper just comes back later
     expect(doc.status).toBe('processing')
@@ -276,7 +279,10 @@ describe('_reapUserShell', () => {
     const settled = shellPart({ state: 'output-available', output: output() })
     const { ctx, row } = mutationCtx([settled], { status: 'done' })
 
-    await _reapUserShell(ctx as never, { messageId: 'msg-1' as never })
+    await _reapUserShell(ctx as never, {
+      sessionId: SESSION_ID,
+      messageId: 'msg-1' as never,
+    })
 
     expect(partOf(row)).toEqual(settled)
   })
@@ -284,6 +290,7 @@ describe('_reapUserShell', () => {
 
 describe('_run', () => {
   const args = {
+    sessionId: SESSION_ID,
     messageId: 'msg-1' as never,
     invokedBy: 'user-1' as never,
     silent: false,

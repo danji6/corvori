@@ -76,7 +76,13 @@ export async function checkAgain(
       errorText: 'Workspace script interrupted before approval',
     }
   })
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    row,
+    parts,
+  )
   await ctx.db.patch(stream._id, { execApprovalPending: undefined })
   if (!hasPendingQuestions(parts)) {
     await scheduleStream(ctx, args.streamId, { resetAttempt: true })
@@ -84,8 +90,7 @@ export async function checkAgain(
 }
 
 export function scheduleProbe(ctx: MutationCtx, args: StreamExecutionArgs) {
-  return ctx.scheduler.runAfter(45_000,
-    internal.actions.streams._probeExecScripts, args)
+  return ctx.scheduler.runAfter(45_000, internal.actions.streams._probeExecScripts, args)
 }
 
 export async function releaseCells(ctx: MutationCtx, stream: Doc<'streams'>) {
@@ -93,7 +98,6 @@ export async function releaseCells(ctx: MutationCtx, stream: Doc<'streams'>) {
   const row = await getProcessingSegmentRow(ctx, stream)
   if (!row) return
   for (const ref of scriptRefs(row.parts)) {
-    await ctx.scheduler.runAfter(0, internal.actions.streams._releaseExecScript,
-      ref)
+    await ctx.scheduler.runAfter(0, internal.actions.streams._releaseExecScript, ref)
   }
 }

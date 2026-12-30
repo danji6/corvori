@@ -32,6 +32,8 @@ type SidebarContextValue = {
   budget?: ShellBudget
   toggle: () => void
   open: () => void
+  /** Reveals a collapsed sidebar as a floating overlay on desktop (or drawer on mobile) without pinning. */
+  reveal: () => void
   close: () => void
   /** Closes transient states (mobile drawer, overlay, or floating hover), leaving docked sidebars open. */
   dismiss: () => void
@@ -171,7 +173,7 @@ function SidebarRoot({
 
   const isDocked = !isMobile && isOpen && canDock
   const isOverlay = !isMobile && isOpen && !canDock
-  const { cancel: cancelHover, dismiss: dismissHover } = hover
+  const { cancel: cancelHover, dismiss: dismissHover, float: floatHover } = hover
   const register = shell?.register
   const unregister = shell?.unregister
   const notifyOpen = shell?.notifyOpen
@@ -183,6 +185,12 @@ function SidebarRoot({
     onCollapsedChange?.(false)
     notifyOpen?.(side)
   }, [cancelHover, onCollapsedChange, notifyOpen, side])
+
+  const reveal = useCallback(() => {
+    if (isOpen) return
+    if (!isMobile && hoverExpand) floatHover()
+    else open()
+  }, [isOpen, isMobile, hoverExpand, floatHover, open])
 
   const close = useCallback(() => {
     cancelHover(true)
@@ -263,6 +271,7 @@ function SidebarRoot({
         budget,
         toggle,
         open,
+        reveal,
         close,
         dismiss,
         surfaceRef,

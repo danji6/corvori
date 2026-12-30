@@ -33,6 +33,7 @@ function makeMessage(sessionId: Id<'sessions'>, time: number): WindowMessage {
     role: 'assistant',
     status: 'done',
     sessionId,
+    segmentId: `${sessionId}:seg` as Id<'messageSegments'>,
     sender: { type: 'agent', id: 'agent' as Id<'agents'> },
     senderName: null,
     segments: [

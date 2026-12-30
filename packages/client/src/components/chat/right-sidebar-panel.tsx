@@ -2,39 +2,96 @@ import { SettingsAlert } from '@/components/ui/settings-alert'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
 import type { SidebarResize } from '@/components/ui/sidebar-resize'
 import { useIsDarkMode } from '@/hooks/theme'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { type BrowserColorScheme, browserUrl } from '@cv/core/browser'
-import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useState } from 'react'
-import { AddressBar, BrowserPanel, type Grant, useBrowser } from './browser/browser-panel'
-import { NewTabIntro } from './browser/browser-status'
-import { BrowserTabBar, nextTabAfterClose, resolveSelectedTab, sidebarPanelId, sidebarTabId, type TabSelectionIntent, visibleBrowserTabs } from './browser/browser-tabs'
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+
+import { BrowserPanel, type Grant, useBrowser } from './browser/browser-panel'
+import { sidebarPanelId, sidebarTabId, visibleBrowserTabs } from './browser/browser-tabs'
+import { RightSidebarNewTab } from './right-sidebar-new-tab'
+import { RightSidebarTabBar } from './right-sidebar-tab-bar'
+import { nextTabAfterBrowserClose, nextTabAfterSideChatClose, resolveRightSidebarTab, type RightSidebarSelectionIntent } from './right-sidebar-tabs'
+import { sideChatIdFromTab, sideChatTabId, useOptionalSideChats } from './side-chats/side-chat-context'
+import { SideChatPane } from './side-chats/side-chat-pane'
 
 const emptyIds: readonly string[] = []
+const emptySideChats: never[] = []
+const emptyBrowserTabs: never[] = []
 
 type RightSidebarPanelProps = {
   collapsed?: ReactNode
   session: ReactNode
+  canStartSideChat?: boolean
   grant?: Grant
   resize: SidebarResize
 }
 
-export function RightSidebarPanel(
-  { collapsed, session, grant, resize }: RightSidebarPanelProps,
-) {
-  const { isExpanded, open } = useSidebar()
+export function RightSidebarPanel({
+  collapsed,
+  session,
+  canStartSideChat = false,
+  grant,
+  resize,
+}: RightSidebarPanelProps) {
+  const { isExpanded, open, reveal } = useSidebar()
+  const sideChats = useOptionalSideChats()
+  const sideChatTabs = sideChats?.openTabs ?? emptySideChats
+  const closeSideChatTab = sideChats?.closeSideChatTab
+  const registerSidebarHost = sideChats?.registerSidebarHost
   const { state, epoch, image, clearFrame, send } = useBrowser(grant)
-  const [intentState, setIntentState] = useState<TabSelectionIntent & { epoch: number }>()
+  const [intent, setIntent] = useState<RightSidebarSelectionIntent>()
   const [closing, setClosing] = useState<{ epoch: number; ids: string[] }>()
   const idPrefix = useId()
-  const control = grant?.access === 'control'
-  const serverSelected = state?.selected
-  const tabs = state?.tabs ?? []
-  const connected = !!state
-  const intent = intentState?.epoch === epoch ? intentState : undefined
+
+  const browserControl = grant?.access === 'control'
+  const connected = Boolean(grant && state)
+  const serverSelected = connected ? state?.selected : undefined
+  const tabs = state?.tabs ?? emptyBrowserTabs
   const closingIds = closing?.epoch === epoch ? closing.ids : emptyIds
-  const visibleTabs = visibleBrowserTabs(connected, tabs, closingIds)
-  const selected = resolveSelectedTab(connected, serverSelected, visibleTabs, intent)
-  const draft = control && selected === 'new'
+  const visibleTabs = useMemo(
+    () => visibleBrowserTabs(connected, tabs, closingIds),
+    [connected, tabs, closingIds],
+  )
+  const sideChatIds = useMemo(
+    () => sideChatTabs.map((chat) => String(chat._id)),
+    [sideChatTabs],
+  )
+  const canOpenNewTab = canStartSideChat || (connected && browserControl)
+  const showTabBar = canStartSideChat || connected || sideChatTabs.length > 0
+
+  const selected = resolveRightSidebarTab({
+    connected,
+    serverSelected,
+    browserTabs: visibleTabs,
+    sideChatIds,
+    intent,
+    canOpenNewTab,
+  })
+  const draft = canOpenNewTab && selected === 'new'
+  const activeSideChatId = sideChatIdFromTab(selected)
+  const activeBrowserTab = connected
+    ? visibleTabs.find((tab) => tab.id === selected)
+    : undefined
   const colorScheme: BrowserColorScheme = useIsDarkMode() ? 'dark' : 'light'
+
+  const latestRef = useRef({
+    selected,
+    serverSelected,
+    connected,
+    sideChatIds,
+    visibleTabs,
+    canOpenNewTab,
+  })
+  useLayoutEffect(() => {
+    latestRef.current = {
+      selected,
+      serverSelected,
+      connected,
+      sideChatIds,
+      visibleTabs,
+      canOpenNewTab,
+    }
+  })
 
   const syncColorScheme = useEffectEvent((scheme: BrowserColorScheme) => {
     send({ action: 'colorScheme', colorScheme: scheme })
@@ -45,51 +102,131 @@ export function RightSidebarPanel(
   }, [connected, send, isExpanded])
 
   useEffect(() => {
-    if (connected && control) syncColorScheme(colorScheme)
-  }, [connected, control, colorScheme])
+    if (connected && browserControl) syncColorScheme(colorScheme)
+  }, [connected, browserControl, colorScheme])
 
-  function setIntent(next?: TabSelectionIntent) {
-    setIntentState(next ? { ...next, epoch } : undefined)
-  }
+  const select = useCallback(
+    (value: string) => {
+      const {
+        selected: currentSelected,
+        serverSelected: currentServerSelected,
+        connected: isConnected,
+      } = latestRef.current
+      const isSideChat = sideChatIdFromTab(value) !== null
+      const isNonBrowser = value === 'session' || value === 'new' || isSideChat
+      const wake = !isNonBrowser && state?.sleeping
+      if (value === currentSelected && !wake) return
 
-  function select(value: string) {
-    const wake = value !== 'session' && value !== 'new' && state?.sleeping
-    if (value === selected && !wake) return
-    if (value === 'session') {
-      setIntent(serverSelected === undefined ? undefined : {
-        base: serverSelected,
-        target: 'session',
+      if (isNonBrowser) {
+        setIntent({ base: currentServerSelected, target: value })
+        if (isConnected && currentServerSelected !== undefined) {
+          send({ action: 'select', tabId: undefined })
+        }
+        return
+      }
+
+      setIntent(currentServerSelected === value
+        ? undefined
+        : { base: currentServerSelected, target: value })
+      send({ action: 'select', tabId: value })
+    },
+    [send, state?.sleeping],
+  )
+
+  const handleCloseSideChat = useCallback(
+    (sessionId: string) => {
+      const {
+        selected: currentSelected,
+        serverSelected: currentServerSelected,
+        sideChatIds: currentSideChatIds,
+        visibleTabs: currentBrowserTabs,
+        canOpenNewTab: allowNew,
+      } = latestRef.current
+      const tabId = sideChatTabId(sessionId)
+      if (currentSelected === tabId) {
+        const next = nextTabAfterSideChatClose(
+          currentSideChatIds,
+          currentBrowserTabs,
+          sessionId,
+          allowNew,
+        )
+        setIntent({ base: currentServerSelected, target: next })
+        if (
+          next !== 'session'
+          && next !== 'new'
+          && sideChatIdFromTab(next) === null
+        ) {
+          send({ action: 'select', tabId: next })
+        }
+      }
+      closeSideChatTab?.(sessionId)
+    },
+    [closeSideChatTab, send],
+  )
+
+  const handleCloseBrowserTab = useCallback(
+    (tabId: string) => {
+      const {
+        selected: currentSelected,
+        serverSelected: currentServerSelected,
+        sideChatIds: currentSideChatIds,
+        visibleTabs: currentBrowserTabs,
+        canOpenNewTab: allowNew,
+      } = latestRef.current
+      setClosing((current) => {
+        const base = current?.epoch === epoch ? current.ids : []
+        const live = base.filter((id) => tabs.some((tab) => tab.id === id))
+        return { epoch, ids: live.includes(tabId) ? live : [...live, tabId] }
       })
-      if (serverSelected !== undefined) send({ action: 'select', tabId: undefined })
-      return
-    }
-    if (value === 'new') {
-      setIntent({ base: serverSelected, target: 'new' })
-      if (serverSelected !== undefined) send({ action: 'select', tabId: undefined })
-      return
-    }
-    setIntent(serverSelected === value ? undefined : {
-      base: serverSelected,
-      target: value,
-    })
-    send({ action: 'select', tabId: value })
-  }
+      if (tabId === currentSelected) {
+        const target = nextTabAfterBrowserClose(
+          currentBrowserTabs,
+          currentSideChatIds,
+          tabId,
+          allowNew,
+        )
+        if (target) setIntent({ base: currentServerSelected, target })
+      }
+      send({ action: 'close', tabId })
+    },
+    [epoch, tabs, send],
+  )
 
-  function close(tabId: string) {
-    setClosing(current => {
-      const base = current?.epoch === epoch ? current.ids : []
-      const live = base.filter(id => tabs.some(tab => tab.id === id))
-      return { epoch, ids: live.includes(tabId) ? live : [...live, tabId] }
+  // Register imperative bridge so /btw, Branch menu, and message chips can open side chats.
+  useEffect(() => {
+    if (!registerSidebarHost) return
+    registerSidebarHost({
+      openTab: (tabId) => {
+        reveal()
+        select(tabId)
+      },
+      onTabClosed: (tabId) => {
+        const {
+          selected: currentSelected,
+          serverSelected: currentServerSelected,
+          sideChatIds: currentSideChatIds,
+          visibleTabs: currentBrowserTabs,
+          canOpenNewTab: allowNew,
+        } = latestRef.current
+        if (currentSelected !== tabId) return
+        const closedSessionId = sideChatIdFromTab(tabId)
+        const next = closedSessionId
+          ? nextTabAfterSideChatClose(
+            currentSideChatIds,
+            currentBrowserTabs,
+            closedSessionId,
+            allowNew,
+          )
+          : 'session'
+        setIntent({ base: currentServerSelected, target: next })
+      },
     })
-    if (tabId === selected) {
-      const target = nextTabAfterClose(visibleTabs, tabId)
-      if (target) setIntent({ base: serverSelected, target })
-    }
-    send({ action: 'close', tabId })
-  }
+    return () => registerSidebarHost(null)
+  }, [registerSidebarHost, reveal, select])
 
   useEffect(() => {
-    if (!control || !connected) return
+    if (!browserControl || !connected) return
+
     function click(event: MouseEvent) {
       if (
         event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
@@ -107,36 +244,40 @@ export function RightSidebarPanel(
       open()
       send({ action: 'open', url: url.href })
     }
+    
     document.addEventListener('click', click, true)
     return () => document.removeEventListener('click', click, true)
-  }, [control, open, connected, send])
+  }, [browserControl, open, connected, send])
 
   const content = <Sidebar.Content>{session}</Sidebar.Content>
-  const activeTab = visibleTabs.find(tab => tab.id === selected)
 
   return (
     <Sidebar.Panel
       className='[--sidebar-floating-top:var(--bar-height,4.5rem)]'
-      resize={!connected || selected === 'session' ? undefined : resize}
+      resize={!showTabBar || selected === 'session' ? undefined : resize}
     >
       {collapsed && <Sidebar.Collapsed>{collapsed}</Sidebar.Collapsed>}
       <Sidebar.Expanded>
-        {grant && state
+        {showTabBar
           ? (
             <div className='flex min-h-0 flex-1 flex-col'>
-              <BrowserTabBar
+              <RightSidebarTabBar
                 idPrefix={idPrefix}
-                tabs={visibleTabs}
+                sideChats={sideChatTabs}
+                browserTabs={visibleTabs}
                 selected={selected}
                 draft={draft}
-                control={control}
+                browserControl={connected && browserControl}
+                canOpenNewTab={canOpenNewTab}
                 isOpen={isExpanded}
                 onSelect={select}
-                onClose={close}
-                onReorder={(tabId, index) => send({ action: 'reorder', tabId, index })}
+                onCloseSideChat={handleCloseSideChat}
+                onCloseBrowserTab={handleCloseBrowserTab}
+                onReorderBrowserTabs={(tabId, index) =>
+                  send({ action: 'reorder', tabId, index })}
                 onNewTab={() => select('new')}
               />
-              {state.error && (
+              {connected && state?.error && (
                 <SettingsAlert
                   inline
                   variant='error'
@@ -162,22 +303,38 @@ export function RightSidebarPanel(
                   role='tabpanel'
                   id={sidebarPanelId(idPrefix, 'new')}
                   aria-labelledby={sidebarTabId(idPrefix, 'new')}
-                  className='flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6'
+                  className='flex min-h-0 flex-1 flex-col'
                 >
-                  <NewTabIntro />
-                  <AddressBar active={control} send={send} />
+                  <RightSidebarNewTab
+                    canStartSideChat={canStartSideChat}
+                    browserControl={connected && browserControl}
+                    sendBrowser={connected ? send : undefined}
+                  />
                 </div>
               )}
-              {activeTab && isExpanded && (
+              {activeSideChatId && (
                 <div
                   role='tabpanel'
-                  id={sidebarPanelId(idPrefix, activeTab.id)}
-                  aria-labelledby={sidebarTabId(idPrefix, activeTab.id)}
+                  id={sidebarPanelId(idPrefix, selected)}
+                  aria-labelledby={sidebarTabId(idPrefix, selected)}
+                  className='flex min-h-0 flex-1 flex-col overflow-hidden'
+                >
+                  <SideChatPane
+                    key={activeSideChatId}
+                    sessionId={activeSideChatId as Id<'sessions'>}
+                  />
+                </div>
+              )}
+              {activeBrowserTab && grant && state && isExpanded && (
+                <div
+                  role='tabpanel'
+                  id={sidebarPanelId(idPrefix, activeBrowserTab.id)}
+                  aria-labelledby={sidebarTabId(idPrefix, activeBrowserTab.id)}
                   className='flex min-h-0 flex-1 flex-col'
                 >
                   <BrowserPanel
                     state={state}
-                    tab={activeTab}
+                    tab={activeBrowserTab}
                     grant={grant}
                     send={send}
                     image={image}

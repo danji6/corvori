@@ -1,18 +1,9 @@
 /// <reference types="bun-types" />
-import {
-  type PartGroup,
-  fromAddressForGroup,
-  groupPartAddresses,
-  groupParts,
-  isRenderablePartGroup,
-} from '@/lib/chat/parts'
+import { fromAddressForGroup, groupPartAddresses, groupParts, isRenderablePartGroup, type PartGroup } from '@/lib/chat/parts'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { Role } from '@cv/convex/lib/roles'
-import {
-  assertRangeDeletable,
-  deleteMessage,
-  deleteMessagesFrom,
-} from '@cv/convex/model/chat'
+import { assertRangeDeletable, deleteMessage, deleteMessagesFrom } from '@cv/convex/model/chat'
+import { createInitialSegment } from '@cv/convex/model/session/segments'
 import { messagePosition } from '@cv/core/message-position'
 import { transcriptPartKey } from '@cv/core/transcript-parts'
 import type { UIMessage } from 'ai'
@@ -47,9 +38,8 @@ describe('assertRangeDeletable', () => {
   test('allows agent messages and own user messages', () => {
     const range = [message({}), userMessage('member-1'), message({})]
 
-    expect(() =>
-      assertRangeDeletable(caller('member-1', 'user'), range, session),
-    ).not.toThrow()
+    expect(() => assertRangeDeletable(caller('member-1', 'user'), range, session)).not
+      .toThrow()
   })
 
   test('rejects the whole range when it contains another user message', () => {
@@ -59,25 +49,22 @@ describe('assertRangeDeletable', () => {
       message({}),
     ]
 
-    expect(() =>
-      assertRangeDeletable(caller('member-1', 'user'), range, session),
-    ).toThrow()
+    expect(() => assertRangeDeletable(caller('member-1', 'user'), range, session))
+      .toThrow()
   })
 
   test('lets the session owner delete other user messages', () => {
     const range = [userMessage('member-1'), userMessage('member-2')]
 
-    expect(() =>
-      assertRangeDeletable(caller('owner-1', 'user'), range, session),
-    ).not.toThrow()
+    expect(() => assertRangeDeletable(caller('owner-1', 'user'), range, session)).not
+      .toThrow()
   })
 
   test('lets a moderator delete other user messages', () => {
     const range = [userMessage('member-1'), userMessage('member-2')]
 
-    expect(() =>
-      assertRangeDeletable(caller('member-3', 'moderator'), range, session),
-    ).not.toThrow()
+    expect(() => assertRangeDeletable(caller('member-3', 'moderator'), range, session))
+      .not.toThrow()
   })
 
   test('reserves join/leave notices for the owner and moderators', () => {
@@ -85,15 +72,12 @@ describe('assertRangeDeletable', () => {
     const agentJoin = message({ type: 'presence' })
 
     for (const notice of [ownJoin, agentJoin]) {
-      expect(() =>
-        assertRangeDeletable(caller('member-1', 'user'), [notice], session),
-      ).toThrow()
-      expect(() =>
-        assertRangeDeletable(caller('owner-1', 'user'), [notice], session),
-      ).not.toThrow()
+      expect(() => assertRangeDeletable(caller('member-1', 'user'), [notice], session))
+        .toThrow()
+      expect(() => assertRangeDeletable(caller('owner-1', 'user'), [notice], session)).not
+        .toThrow()
       expect(
-        () =>
-        assertRangeDeletable(caller('member-3', 'moderator'), [notice], session), // prettier-ignore
+        () => assertRangeDeletable(caller('member-3', 'moderator'), [notice], session), // prettier-ignore
       ).not.toThrow()
     }
   })
@@ -101,18 +85,20 @@ describe('assertRangeDeletable', () => {
   test('rejects a range containing a processing message', () => {
     const range = [message({}), message({ status: 'processing' })]
 
-    expect(() =>
-      assertRangeDeletable(caller('owner-1', 'admin'), range, session),
-    ).toThrow()
+    expect(() => assertRangeDeletable(caller('owner-1', 'admin'), range, session))
+      .toThrow()
   })
 })
 
 test('deletes from the position of an anchored note in the transcript', async () => {
   const { ctx, db, rows } = skillsDatabase()
-  const sessionId = await db.insert('sessions', {
+  const sessionId = (await db.insert('sessions', {
     ownerId: ctx.userId,
     lastMessagePreview: 'Removed tail',
-  })
+  })) as Id<'sessions'>
+  const initial = await createInitialSegment(ctx, sessionId)
+  await db.patch(sessionId, initial)
+  const segmentId = initial.tailSegmentId
   await db.insert('userSessions', {
     sessionId,
     userId: ctx.userId,
@@ -122,7 +108,7 @@ test('deletes from the position of an anchored note in the transcript', async ()
   for (const time of [1, 2, 3, 4]) {
     const _id = await db.insert('messages', {
       ...message({ _creationTime: time }),
-      sessionId,
+      segmentId,
       selectedVersion: 1,
     })
     ids.push(_id)
@@ -142,13 +128,14 @@ test('deletes from the position of an anchored note in the transcript', async ()
   })
   await db.insert('messageContents', {
     messageId: earlier,
+    segmentId,
     version: 1,
     segmentIndex: 0,
     parts: [
       { type: 'tool-shell', toolCallId: 'shell', input: { cmd: 'pwd' } },
     ],
   })
-  await deleteMessagesFrom(ctx, { messageId: note as Id<'messages'> })
+  await deleteMessagesFrom(ctx, { sessionId, messageId: note as Id<'messages'> })
   expect(rows('messages').map((row) => row._id)).toEqual([earlier])
   expect(await db.get(intervening)).toBeNull()
   expect((await db.get(sessionId))?.lastMessagePreview).toBe('$ pwd')
@@ -222,7 +209,12 @@ describe('part addresses', () => {
 async function multiStepRange() {
   const { ctx, db, rows } = skillsDatabase()
   ctx.role = 'user'
-  const sessionId = await db.insert('sessions', { ownerId: 'other-owner' })
+  const sessionId = (await db.insert('sessions', {
+    ownerId: 'other-owner',
+  })) as Id<'sessions'>
+  const initial = await createInitialSegment(ctx, sessionId)
+  await db.patch(sessionId, initial)
+  const segmentId = initial.tailSegmentId
   await db.insert('userSessions', {
     sessionId,
     userId: ctx.userId,
@@ -231,7 +223,7 @@ async function multiStepRange() {
   const insert = (position: string) =>
     db.insert('messages', {
       ...message({}),
-      sessionId,
+      segmentId,
       selectedVersion: 1,
       position,
     })
@@ -239,13 +231,16 @@ async function multiStepRange() {
   const anchor = (await insert('b')) as Id<'messages'>
   const later = await insert('c')
   const segments = []
-  for (const [segmentIndex, parts] of [
-    [0, [step, text('prefix')]],
-    [3, [text('middle'), text('last')]],
-  ] as const) {
+  for (
+    const [segmentIndex, parts] of [
+      [0, [step, text('prefix')]],
+      [3, [text('middle'), text('last')]],
+    ] as const
+  ) {
     segments.push(
       await db.insert('messageContents', {
         messageId: anchor,
+        segmentId,
         version: 1,
         segmentIndex,
         parts,
@@ -253,6 +248,7 @@ async function multiStepRange() {
     )
   }
   const start = (segmentIndex: number, partIndex: number, value: string) => ({
+    sessionId,
     messageId: anchor,
     from: {
       addresses: [{ segmentIndex, partIndex }],
@@ -298,16 +294,19 @@ test.each([
   'protected tail',
 ])('rejects %s before trimming the anchor', async (condition) => {
   const f = await multiStepRange()
-  if (condition === 'changed version')
+  if (condition === 'changed version') {
     await f.db.patch(f.anchor, { selectedVersion: 2 })
-  if (condition === 'active stream')
+  }
+  if (condition === 'active stream') {
     await f.db.insert('streams', {
       sessionId: f.sessionId,
       command: { kind: 'chat' },
       leaseExpiresAt: Date.now() + 60000,
     })
-  if (condition === 'protected tail')
+  }
+  if (condition === 'protected tail') {
     await f.db.patch(f.later, { sender: { type: 'user', id: 'other' } })
+  }
   const value = condition === 'changed part' ? 'replaced' : 'middle'
   await expect(
     deleteMessagesFrom(f.ctx, f.start(3, 0, value)),
@@ -323,13 +322,16 @@ test.each(['protected', 'other session', 'missing'])(
   'group deletion rejects a %s member before removing any messages',
   async (condition) => {
     const f = await multiStepRange()
-    if (condition === 'protected')
+    if (condition === 'protected') {
       await f.db.patch(f.later, { sender: { type: 'user', id: 'other' } })
-    if (condition === 'other session')
-      await f.db.patch(f.later, { sessionId: 'another-session' })
+    }
+    if (condition === 'other session') {
+      await f.db.patch(f.later, { segmentId: 'another-segment' })
+    }
     const member = condition === 'missing' ? 'missing' : f.later
     await expect(
       deleteMessage(f.ctx, {
+        sessionId: f.sessionId,
         messageId: f.anchor,
         groupMembers: [member as Id<'messages'>],
       }),

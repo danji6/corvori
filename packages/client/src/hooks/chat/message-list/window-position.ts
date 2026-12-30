@@ -1,21 +1,10 @@
-import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
+import { resolveScrollViewport, type ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import type { PageDirection } from '@/lib/chat/page-content'
-import {
-  type WindowScrollAnchor,
-  captureWindowScrollAnchor,
-  resolveWindowScrollAnchor,
-  scrollAnchorElement,
-} from '@/lib/chat/window-scroll-anchor'
+import { captureWindowScrollAnchor, resolveWindowScrollAnchor, scrollAnchorElement, type WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { scrollDebug } from '@/lib/scroll-debug'
 import { trackUntilSettled } from '@/lib/scroll-settle'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 type WindowPosition = {
   direction: PageDirection
@@ -25,12 +14,15 @@ type WindowPosition = {
 /** Compensates page layout changes before paint, including virtualizer measurements. */
 function watchLayout(root: HTMLElement, compensate: () => number | null) {
   let raf = 0
+
   const tick = () => {
     compensate()
     raf = requestAnimationFrame(tick)
   }
+
   const resize = new ResizeObserver(() => compensate())
   resize.observe(root)
+
   const mutations = new MutationObserver(() => compensate())
   mutations.observe(root, {
     childList: true,
@@ -38,7 +30,9 @@ function watchLayout(root: HTMLElement, compensate: () => number | null) {
     attributes: true,
     attributeFilter: ['style'],
   })
+
   raf = requestAnimationFrame(tick)
+
   return () => {
     cancelAnimationFrame(raf)
     resize.disconnect()
@@ -47,13 +41,9 @@ function watchLayout(root: HTMLElement, compensate: () => number | null) {
 }
 
 /** Holds the same visible content throughout a bounded pagination operation. */
-export function useWindowPosition({
-  scroller,
-  virtuaRef,
-  rowsRef,
-  docScrollRef,
-  topPadding,
-}: ScrollDeps) {
+export function useWindowPosition(deps: ScrollDeps) {
+  const { scroller, virtuaRef, rowsRef, topPadding } = deps
+  const viewport = resolveScrollViewport(deps)
   const { coordinator, holdPosition, setShiftInProgress } = scroller
   const anchorRef = useRef<WindowScrollAnchor | null>(null)
   const currentRef = useRef<() => boolean>(() => false)
@@ -91,7 +81,7 @@ export function useWindowPosition({
 
     const top = retained.top - pageShiftRef.current
 
-    const item = document.querySelector<HTMLElement>(
+    const item = viewport.query<HTMLElement>(
       `[data-row-key="${CSS.escape(row.key)}"]`,
     )
     if (!item) {
@@ -100,61 +90,61 @@ export function useWindowPosition({
     }
 
     const node = scrollAnchorElement(item)
-    const requestedY = window.scrollY + node.getBoundingClientRect().top - top
-    const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight) // prettier-ignore
+    const scrollTop = viewport.getScrollTop()
+    const viewportTop = viewport.getViewportTop()
+    const requestedY = scrollTop + (node.getBoundingClientRect().top - viewportTop) - top
+    const maxY = Math.max(0, viewport.getScrollHeight() - viewport.getClientHeight()) // prettier-ignore
     const targetY = Math.max(0, Math.min(requestedY, maxY))
-    const delta = targetY - window.scrollY
-    if (Math.abs(delta) > 1) window.scrollTo({ top: targetY })
+    const delta = targetY - scrollTop
+    if (Math.abs(delta) > 1) viewport.scrollTo({ top: targetY })
 
-    return targetY - window.scrollY
-  }, [rowsRef, virtuaRef])
+    return targetY - viewport.getScrollTop()
+  }, [rowsRef, virtuaRef, viewport])
 
-  const start = useCallback(
-    (direction: PageDirection) => {
-      stop()
-      const container = docScrollRef.current
-      if (!container) return
-      coordinator.interrupt()
-      holdPosition()
-      currentRef.current = coordinator.checkpoint()
-      const anchors = captureWindowScrollAnchor(
-        container,
-        rowsRef.current,
-        getNavPaddingPx(topPadding),
-        window.innerHeight,
-      )
-      anchorRef.current = anchors
-      pageShiftRef.current = 0
-      scrollDebug('position.start', () => ({
-        direction,
-        anchors: anchorRef.current?.map(({ row, top }) => ({
-          key: row.key,
-          kind: row.kind,
-          top,
-        })),
-      }))
-      slidePendingRef.current = true
-      setPosition({ direction, anchors })
-      setShiftInProgress(true)
-      watchRef.current = watchLayout(container, compensate)
-    },
-    [
-      stop,
-      docScrollRef,
-      coordinator,
-      holdPosition,
-      rowsRef,
-      topPadding,
-      setShiftInProgress,
-      compensate,
-    ],
-  )
+  const start = useCallback((direction: PageDirection) => {
+    stop()
+    const container = viewport.getContainer()
+    if (!container) return
+    coordinator.interrupt()
+    holdPosition()
+    currentRef.current = coordinator.checkpoint()
+    const anchors = captureWindowScrollAnchor(
+      container,
+      rowsRef.current,
+      getNavPaddingPx(topPadding),
+      viewport.getClientHeight(),
+      viewport.getViewportTop(),
+    )
+    anchorRef.current = anchors
+    pageShiftRef.current = 0
+    scrollDebug('position.start', () => ({
+      direction,
+      anchors: anchorRef.current?.map(({ row, top }) => ({
+        key: row.key,
+        kind: row.kind,
+        top,
+      })),
+    }))
+    slidePendingRef.current = true
+    setPosition({ direction, anchors })
+    setShiftInProgress(true)
+    watchRef.current = watchLayout(container, compensate)
+  }, [
+    stop,
+    viewport,
+    coordinator,
+    holdPosition,
+    rowsRef,
+    topPadding,
+    setShiftInProgress,
+    compensate,
+  ])
 
   const finish = useCallback(() => {
     slidePendingRef.current = false
     const page = pendingPageRef.current
     pendingPageRef.current = null
-    pageShiftRef.current = page ? window.innerHeight * 0.9 * page : 0
+    pageShiftRef.current = page ? viewport.getClientHeight() * 0.9 * page : 0
     compensate()
     settleRef.current?.()
     settleRef.current = trackUntilSettled(compensate, {
@@ -176,7 +166,7 @@ export function useWindowPosition({
         setPosition(null)
       },
     })
-  }, [compensate, rowsRef])
+  }, [compensate, rowsRef, viewport])
 
   // React commits and virtualizer remeasurements both need compensation.
   useLayoutEffect(() => {

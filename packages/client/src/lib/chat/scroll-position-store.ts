@@ -11,6 +11,8 @@ const MAX_ENTRIES = 100
 
 export type SavedScroll = {
   anchorId: string
+  /** CoW-stable message position fallback if anchorId was replaced and GC'd. */
+  position?: string
   creationTime: number
   segmentIndex?: number
   /** Stable key of the exact row, for sub-message alignment. */
@@ -44,7 +46,7 @@ export function setSavedScroll(
 ): void {
   const entry: SavedScroll = { ...position, updatedAt: Date.now() }
   store(userId).update((current) =>
-    boundedEntryPatch(current, sessionId, entry, MAX_ENTRIES),
+    boundedEntryPatch(current, sessionId, entry, MAX_ENTRIES)
   )
 }
 

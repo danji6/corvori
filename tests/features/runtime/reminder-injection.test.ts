@@ -71,21 +71,20 @@ function makeCtx({
             table === 'sessionState'
               ? state.row
               : table === 'settings'
-                ? settings
-                : null,
+              ? settings
+              : null,
           // Reminder rows are keyed by scope; the index names them apart
           order: () => ({
             collect: async () =>
               (index === 'by_agentId_scope_order'
                 ? reminders
-                : libraryReminders
-              ).map((item, order) => ({
-                _id: `reminders_${item.id}`,
-                ownerId: 'user_1',
-                order,
-                key: item.id,
-                item,
-              })),
+                : libraryReminders).map((item, order) => ({
+                  _id: `reminders_${item.id}`,
+                  ownerId: 'user_1',
+                  order,
+                  key: item.id,
+                  item,
+                })),
           }),
         }),
       }),
@@ -107,6 +106,8 @@ function baseSession(overrides: Record<string, unknown> = {}) {
   return {
     _id: 'session_1',
     activeAgentId: 'agent_1',
+    tailSegmentId: 'seg_1',
+    segments: [{ segmentId: 'seg_1' }],
     ...overrides,
   }
 }
@@ -124,7 +125,7 @@ describe('injectDueReminders', () => {
 
     const message = inserts.find((entry) => entry.table === 'messages')
     expect(message?.doc).toMatchObject({
-      sessionId: 'session_1',
+      segmentId: 'seg_1',
       sender: { type: 'agent', id: 'agent_1' },
       role: 'system',
       status: 'done',

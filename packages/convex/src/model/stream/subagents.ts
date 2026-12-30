@@ -55,7 +55,13 @@ export async function _suspendStep(
   const pending = pendingTaskParts(parts).filter(part => !('scriptId' in part))
   if (!session.parent && pending.length > 0) {
     parts = await dispatchTasks(ctx, stream, session, parts, pending)
-    await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+    await patchSegmentParts(
+      ctx,
+      stream.sessionId,
+      stream.state.processingMessageId,
+      row,
+      parts,
+    )
   }
 
   if (!session.parent && hasPendingQuestions(parts)) {
@@ -73,7 +79,13 @@ export async function _suspendStep(
           }
           : part
       )
-      await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+      await patchSegmentParts(
+        ctx,
+        stream.sessionId,
+        stream.state.processingMessageId,
+        row,
+        parts,
+      )
     }
   }
 

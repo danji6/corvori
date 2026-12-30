@@ -270,7 +270,7 @@ describe('insertReplyQuote', () => {
     senderName: string | null = 'Quoted',
   ): Doc<'messages'> => ({
     ...stored({ type: 'user', id: USER }, 'user'),
-    replyTo: { sender: quoted, senderName, text },
+    replyQuotes: [{ sender: quoted, senderName, text }],
   })
 
   const message = (): UIMessage => ({
@@ -303,8 +303,7 @@ describe('insertReplyQuote', () => {
     const second = reply({ type: 'user', id: USER }, 'Second excerpt', 'Ren')
     const parts = insertReplyQuote(message(), {
       ...first,
-      replyTo: undefined,
-      replyQuotes: [first.replyTo!, second.replyTo!],
+      replyQuotes: [first.replyQuotes![0], second.replyQuotes![0]],
     })
 
     expect(texts(parts)).toEqual([
@@ -358,7 +357,20 @@ test('keeps old provider history and the frozen prompt across a profile rename',
   const { ctx, rows } = skillsDatabase()
   const sessionId = 'session' as Id<'sessions'>
   const sender = { type: 'user', id: ctx.userId } as const
-  rows('sessions').push({ _id: sessionId, ownerId: ctx.userId })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  rows('sessions').push({
+    _id: sessionId,
+    ownerId: ctx.userId,
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   rows('userSessions').push({ _id: 'owner', sessionId, userId: ctx.userId })
   const cache = {
     _id: 'cache',
@@ -374,15 +386,18 @@ test('keeps old provider history and the frozen prompt across a profile rename',
     name: 'First name',
   })
   const fields = { sessionId, sender, role: 'user', status: 'done' } as const
-  const send = async (text: string, replyTo?: Doc<'messages'>['replyTo']) => {
-    const { messageId } = await insertMessage(ctx, { ...fields, replyTo }, [
+  const send = async (
+    text: string,
+    replyQuotes?: Doc<'messages'>['replyQuotes'],
+  ) => {
+    const { messageId } = await insertMessage(ctx, { ...fields, replyQuotes }, [
       { type: 'text', text },
     ])
     return withParts(ctx, (await ctx.db.get(messageId))!)
   }
   const first = await send('hello')
   const oldQuote = await quoteMessage(ctx, sessionId, first._id)
-  const reply = await send('old reply', oldQuote)
+  const reply = await send('old reply', [oldQuote])
   const stream = {
     sessionId,
     state: { phase: 'streaming', processingMessageId: 'output' },
@@ -407,7 +422,7 @@ test('keeps old provider history and the frozen prompt across a profile rename',
 
   const newQuote = await quoteMessage(ctx, sessionId, first._id)
   expect(newQuote).toEqual(oldQuote)
-  const newReply = await send('new reply', newQuote)
+  const newReply = await send('new reply', [newQuote])
   const updated = JSON.stringify(await history([first, reply, newReply]))
   expect(updated).toContain('Current name: new reply')
   const privateHistory = JSON.stringify(await history([first, newReply], false))

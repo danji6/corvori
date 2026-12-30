@@ -14,10 +14,15 @@ export type Grant = NonNullable<FunctionReturnType<typeof api.sessions.browserAc
 
 type Send = (input: ViewerInput) => void
 type Controls = { state: BrowserState; send: Send; active: boolean }
+type ScopedBrowserState = { key?: string; value?: BrowserState }
 
 export function useBrowser(grant?: Grant) {
   const ticket = useAction(api.actions.sessions.browserTicket)
-  const [state, setState] = useState<BrowserState>()
+  const grantKey = grant
+    ? `${grant.sessionId}:${grant.userId}:${grant.access}`
+    : undefined
+  const [scopedState, setScopedState] = useState<ScopedBrowserState>({})
+  const state = scopedState.key === grantKey ? scopedState.value : undefined
   const [epoch, setEpoch] = useState(0)
   const element = useRef<HTMLImageElement | null>(null)
   const frame = useRef<string | undefined>(undefined)
@@ -45,7 +50,10 @@ export function useBrowser(grant?: Grant) {
   const sessionId = grant?.sessionId
 
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !grantKey) {
+      clearFrame()
+      return
+    }
     let previous: BrowserState | undefined
     const connection = connectBrowser({
       ticket: () => ticket({ sessionId }),
@@ -55,7 +63,7 @@ export function useBrowser(grant?: Grant) {
           || next.revision !== previous?.revision
         ) clearFrame()
         previous = next
-        setState(next)
+        setScopedState({ key: grantKey, value: next })
       },
       frame: blob => {
         if (frame.current) URL.revokeObjectURL(frame.current)
@@ -65,7 +73,7 @@ export function useBrowser(grant?: Grant) {
       offline: () => {
         clearFrame()
         previous = undefined
-        setState(undefined)
+        setScopedState({ key: grantKey, value: undefined })
         setEpoch(n => n + 1)
       },
     })
@@ -75,7 +83,7 @@ export function useBrowser(grant?: Grant) {
       client.current = null
       clearFrame()
     }
-  }, [ticket, sessionId, clearFrame])
+  }, [ticket, sessionId, grantKey, clearFrame])
 
   return { state, epoch, send, image, clearFrame }
 }
@@ -139,9 +147,16 @@ export function BrowserPanel({ grant, state, tab, send, image, clearFrame }: Pan
   const ready = state.selected === tab.id
   const active = ready && grant.access === 'control'
   const addressState = ready ? state : { ...state, url: tab.url, native: undefined }
-  const pending = ready ? state.pending : undefined // dprint-ignore
-  const showSurface = ready && !state.setup && !state.crashed && !state.navigationError && !state.sleeping
+  const pending = ready ? state.pending : undefined
+
+  const showSurface = ready
+    && !state.setup
+    && !state.crashed
+    && !state.navigationError
+    && !state.sleeping
+
   useViewportResize(viewportRef, active, tab.id, state, send)
+
   return (
     <section aria-label='Live browser' className='flex min-h-0 flex-1 flex-col gap-2 p-3'>
       <AddressBar key={tab.id} state={addressState} active={active} send={send} />
@@ -208,7 +223,7 @@ export function AddressBar(
     <form
       className={state
         ? 'flex min-w-0 shrink-0 items-center gap-1'
-        : 'w-full max-w-md'}
+        : 'w-full'}
       onSubmit={event => {
         event.preventDefault()
         const address = (draft ?? state?.url ?? '').trim()

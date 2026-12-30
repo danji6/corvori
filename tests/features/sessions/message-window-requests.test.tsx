@@ -2,20 +2,12 @@ import { AccountScope } from '@/hooks/account-scope'
 import { useMessageWindow } from '@/hooks/chat/message-window'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import {
-  MESSAGE_PAGE_BUDGET_BYTES,
-  MESSAGE_SPLIT_BUDGET_BYTES,
-  MESSAGE_WINDOW_BUDGET_BYTES,
-  MESSAGE_WINDOW_MAX_ROWS,
-} from '@cv/core/const'
+import { MESSAGE_PAGE_BUDGET_BYTES, MESSAGE_SPLIT_BUDGET_BYTES, MESSAGE_WINDOW_BUDGET_BYTES, MESSAGE_WINDOW_MAX_ROWS } from '@cv/core/const'
 import { afterEach, expect, test } from 'bun:test'
 import { ConvexProvider } from 'convex/react'
-import { StrictMode, act, useLayoutEffect } from 'react'
-import { type Root, createRoot } from 'react-dom/client'
-import {
-  messageWindowClient,
-  readMessageWindow,
-} from '~/tests/helpers/message-window-client'
+import { act, StrictMode, useLayoutEffect } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { messageWindowClient, readMessageWindow } from '~/tests/helpers/message-window-client'
 import { setupReactDom } from '~/tests/setup/dom'
 
 setupReactDom()
@@ -31,6 +23,7 @@ const makeMessage = (time: number, count = 1): WindowMessage => ({
   role: 'assistant',
   status: 'done',
   sessionId,
+  segmentId: 'seg_1' as Id<'messageSegments'>,
   sender: { type: 'agent', id: 'agent' as Id<'agents'> },
   senderName: null,
   segments: Array.from({ length: count }, (_, segmentIndex) => ({
@@ -48,8 +41,7 @@ const initialHistory = () => [
   ...Array.from({ length: 12 }, (_, i) => makeMessage(i + 2)),
 ]
 let history = initialHistory()
-const createSource = () =>
-  messageWindowClient((args) => readMessageWindow(history, args))
+const createSource = () => messageWindowClient((args) => readMessageWindow(history, args))
 let source = createSource()
 
 afterEach(() => {
@@ -76,7 +68,7 @@ async function mount() {
     root!.render(
       <StrictMode>
         <ConvexProvider client={source.client}>
-          <AccountScope userId="viewer">
+          <AccountScope userId='viewer'>
             <Harness />
           </AccountScope>
         </ConvexProvider>
@@ -184,9 +176,7 @@ test('keeps a retried turn visible when its first loaded segment belonged to the
 
 test('loads both ways from an unloaded seek without replacing the sought range', async () => {
   await mount()
-  await act(async () =>
-    view.controls.anchorAround({ _id: 'm1', segmentIndex: 2 }),
-  )
+  await act(async () => view.controls.anchorAround({ _id: 'm1', segmentIndex: 2 }))
   expect(
     source.calls.find(({ anchor }) => anchor && 'messageId' in anchor),
   ).toMatchObject({
@@ -216,9 +206,7 @@ test('ignores an older response that arrives after a history jump', async () => 
     view.controls.extendOlder()
   })
   expect(view.meta.isLoadingOlder).toBe(true)
-  await act(async () =>
-    view.controls.anchorAround({ _id: 'm1', segmentIndex: 0 }),
-  )
+  await act(async () => view.controls.anchorAround({ _id: 'm1', segmentIndex: 0 }))
   expect(view.meta.navigationRevision).toBe(1)
   expect(view.meta.isLoadingOlder).toBe(false)
   await act(async () => source.resolve())

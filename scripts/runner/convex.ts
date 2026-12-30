@@ -92,6 +92,7 @@ export function convexBackendEnvironment(config: RunnerConfig) {
   return {
     DISABLE_BEACON: process.env.DISABLE_BEACON ?? 'true',
     DOCUMENT_RETENTION_DELAY: config.convexDocumentRetentionDelay,
+    MAX_BYTES_WRITTEN_PER_SECOND: config.convexMaxBytesWrittenPerSecond,
   }
 }
 

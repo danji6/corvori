@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
+import { messagePosition } from '@cv/core/message-position'
 import { describe, expect, test } from 'bun:test'
 
 type ContentRow = { _id: string; segmentIndex: number; parts: unknown[] }
@@ -14,11 +15,40 @@ type HistoryFixture = {
   segmentsByMessage: Record<string, Record<number, ContentRow[]>>
 }
 
+const pos = (id: string, time: number) =>
+  messagePosition({ _id: id, _creationTime: time })
+
+function normalizeMessage(
+  message: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    segmentId: 'seg_1',
+    position: pos(String(message._id), Number(message._creationTime ?? 0)),
+    ...(message.summaryBoundaryCreationTime !== undefined && {
+      summaryBoundaryPosition: (message.summaryBoundaryPosition as string | undefined)
+        ?? pos('~boundary', Number(message.summaryBoundaryCreationTime)),
+    }),
+    ...message,
+  }
+}
+
 function historyCtx(fixture: HistoryFixture) {
   const { stream, current, doneMessages, summary } = fixture
   stream.generation ??= 0
+  if (
+    stream.contextBoundaryPosition === undefined
+    && stream.contextBoundaryCreationTime !== undefined
+  ) {
+    stream.contextBoundaryPosition = pos(
+      '~boundary',
+      Number(stream.contextBoundaryCreationTime),
+    )
+  }
   const state = stream.state as { phase?: string }
   state.phase ??= 'streaming'
+  const normCurrent = current ? normalizeMessage(current) : null
+  const normDone = doneMessages.map(normalizeMessage)
+  const normSummary = summary ? normalizeMessage(summary) : null
 
   const resultFor = (
     table: string,
@@ -28,6 +58,52 @@ function historyCtx(fixture: HistoryFixture) {
     const predicates: Array<(row: Record<string, unknown>) => boolean> = []
     const matches = (row: Record<string, unknown>) =>
       predicates.every((predicate) => predicate(row))
+    const inRange = (row: Record<string, unknown>) => {
+      const p = String(row.position ?? '')
+      if (captured.gt !== undefined && !(p > String(captured.gt))) return false
+      if (captured.gte !== undefined && !(p >= String(captured.gte))) return false
+      if (captured.lt !== undefined && !(p < String(captured.lt))) return false
+      if (captured.lte !== undefined && !(p <= String(captured.lte))) return false
+      return true
+    }
+    const candidates = () => {
+      if (table === 'sessionSegments') {
+        return [
+          {
+            _id: 'ss_1',
+            sessionId: stream.sessionId,
+            segmentId: 'seg_1',
+            order: 0,
+          },
+        ]
+      }
+      if (table === 'messages' && index === 'by_segmentId_type_status_position') {
+        return normSummary
+            && normSummary.type === captured.type
+            && inRange(normSummary)
+            && matches(normSummary)
+          ? [normSummary]
+          : []
+      }
+      if (
+        table === 'messages'
+        && index === 'by_segmentId_status_contextEligible_position'
+      ) {
+        const list = [
+          ...normDone,
+          ...(normSummary?.contextEligible
+              && !normDone.some((row) => row._id === normSummary._id)
+            ? [normSummary]
+            : []),
+        ]
+        return list.filter((row) => inRange(row) && matches(row))
+      }
+      if (table === 'messageContents') {
+        const byMessage = fixture.segmentsByMessage[captured.messageId as string]
+        return byMessage?.[captured.version as number] ?? []
+      }
+      return []
+    }
     const obj = {
       filter: (fn?: (q: unknown) => unknown) => {
         if (fn) {
@@ -41,55 +117,18 @@ function historyCtx(fixture: HistoryFixture) {
                 and: (...values: boolean[]) => values.every(Boolean),
                 or: (...values: boolean[]) => values.some(Boolean),
               }),
-            ),
+            )
           )
         }
         return obj
       },
       order: () => obj,
-      first: async () =>
-        table === 'messages' && index === 'by_sessionId_type_status'
-          ? summary?.type === captured.type &&
-            summary &&
-            (summary._creationTime as number) > (captured.gt as number) &&
-            (summary._creationTime as number) <=
-              ((captured.lte as number | undefined) ?? Infinity) &&
-            matches(summary)
-            ? summary
-            : null
-          : null,
-      collect: async () => {
-        if (
-          table === 'messages' &&
-          index === 'by_sessionId_status_contextEligible'
-        ) {
-          const creationTime = (message: Record<string, unknown>) =>
-            message._creationTime as number
-          const candidates = [
-            ...doneMessages,
-            ...(summary?.contextEligible && !doneMessages.includes(summary)
-              ? [summary]
-              : []),
-          ]
-          return candidates.filter(
-            (message) =>
-              creationTime(message) >
-                ((captured.gt as number | undefined) ?? -Infinity) &&
-              creationTime(message) >=
-                ((captured.gte as number | undefined) ?? -Infinity) &&
-              creationTime(message) <=
-                ((captured.lte as number | undefined) ?? Infinity) &&
-              matches(message),
-          )
-        }
-        if (table === 'messageContents') {
-          const byMessage =
-            fixture.segmentsByMessage[captured.messageId as string]
-          return byMessage?.[captured.version as number] ?? []
-        }
-        return []
-      },
+      first: async () => candidates()[0] ?? null,
+      collect: async () => candidates(),
       unique: async () => null,
+      async *[Symbol.asyncIterator]() {
+        yield* candidates()
+      },
     }
     return obj
   }
@@ -98,11 +137,19 @@ function historyCtx(fixture: HistoryFixture) {
     db: {
       get: async (id: string) => {
         if (id === stream._id) return stream
+        if (id === stream.sessionId) {
+          return {
+            _id: stream.sessionId,
+            tailSegmentId: 'seg_1',
+            segments: [{ segmentId: 'seg_1' }],
+          }
+        }
         if (
-          id ===
-          (stream.state as { processingMessageId?: string }).processingMessageId
-        )
-          return current
+          id
+          === (stream.state as { processingMessageId?: string }).processingMessageId
+        ) {
+          return normCurrent
+        }
         return null
       },
       query: (table: string) => ({
@@ -119,6 +166,10 @@ function historyCtx(fixture: HistoryFixture) {
             },
             gt: (_field: string, value: unknown) => {
               captured.gt = value
+              return q
+            },
+            lt: (_field: string, value: unknown) => {
+              captured.lt = value
               return q
             },
             lte: (_field: string, value: unknown) => {

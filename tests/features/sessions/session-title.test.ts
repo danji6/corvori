@@ -24,6 +24,7 @@ test.each([undefined, 'Return a short title in Italian.', ''])(
           withIndex: () => ({
             unique: async () =>
               titleSystemPrompt === undefined ? null : { titleSystemPrompt },
+            collect: async () => [],
             order: () => ({ take: async () => [] }),
           }),
         }),
@@ -102,7 +103,20 @@ function titleFixture(baseURL?: string) {
     by_messageId_version_segment: ['messageId', 'version', 'segmentIndex'],
   })
   const { ctx, db, rows } = fixture
-  rows('sessions').push({ _id: sessionId, ownerId: 'owner' })
+  const segmentId = 'seg_1' as Id<'messageSegments'>
+  rows('sessions').push({
+    _id: sessionId,
+    ownerId: 'owner',
+    tailSegmentId: segmentId,
+    segments: [{ segmentId }],
+  })
+  rows('messageSegments').push({ _id: segmentId, originSessionId: sessionId })
+  rows('sessionSegments').push({
+    _id: 'ss_1',
+    sessionId,
+    segmentId,
+    order: 0,
+  })
   rows('users').push({ _id: 'member', subject: 'member' })
   rows('userSessions').push({ _id: 'membership', sessionId, userId: 'member' })
   if (baseURL) {
@@ -170,17 +184,20 @@ function addMessage(
   parts: unknown[][],
 ) {
   const messages = fixture.rows('messages')
+  const index = messages.length
   messages.push({
     _id: role,
     role,
-    sessionId,
+    segmentId: 'seg_1',
+    position: String(index).padStart(4, '0'),
     selectedVersion: 2,
-    _creationTime: messages.length,
+    _creationTime: index,
   })
   fixture.rows('messageContents').push(
     ...parts.map((parts, segmentIndex) => ({
       _id: `${role}-${segmentIndex}`,
       messageId: role,
+      segmentId: 'seg_1',
       version: 2,
       segmentIndex,
       parts,

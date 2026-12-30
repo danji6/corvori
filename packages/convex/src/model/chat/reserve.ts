@@ -8,7 +8,7 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import { assertAgentAvailable } from '../skills/access'
 import { scheduleStream } from '../stream/execution'
-import { latestHistoryAnchor } from '../stream/historyBoundary'
+import { latestHistoryAnchor, MIN_POSITION } from '../stream/historyBoundary'
 import { STREAM_LEASE_MS } from '../stream/lifecycle'
 import { interruptRun } from '../tasks/outcomes'
 
@@ -27,9 +27,8 @@ export async function reserveStream(ctx: MutationCtx, args: ReserveStreamArgs) {
 
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', args.sessionId).eq('agentId', args.agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', args.sessionId).eq('agentId', args.agentId))
     .unique()
   if (!link) error('Active agent is not linked', 409)
 
@@ -44,13 +43,12 @@ export async function reserveStream(ctx: MutationCtx, args: ReserveStreamArgs) {
   const delayMs = args.delayMs ?? 0
 
   // Snapshot plan mode for regular invocations
-  const command =
-    args.command.kind === 'invoke'
-      ? {
-          ...args.command,
-          mode: session?.mode === 'plan' ? session.mode : undefined,
-        }
-      : args.command
+  const command = args.command.kind === 'invoke'
+    ? {
+      ...args.command,
+      mode: session?.mode === 'plan' ? session.mode : undefined,
+    }
+    : args.command
 
   const streamId = await ctx.db.insert('streams', {
     generation: 0,
@@ -59,6 +57,7 @@ export async function reserveStream(ctx: MutationCtx, args: ReserveStreamArgs) {
     agentId: args.agentId,
     invokedBy: args.invokedBy,
     contextBoundaryMessageId: boundary?._id,
+    contextBoundaryPosition: boundary?.position,
     contextBoundaryCreationTime: boundary?._creationTime,
     command,
     state: { phase: 'reserved' },
@@ -108,8 +107,7 @@ export async function reserveOrDebounceTurn(
   if (activeStream?.taskRunId) await interruptRun(ctx, activeStream)
   const debounceMs = session.settings?.agentDebounceMs ?? 0
   const nextAgentId = targetAgentId ?? session.activeAgentId
-  const willStream =
-    Boolean(activeStream) || (!silent && Boolean(nextAgentId))
+  const willStream = Boolean(activeStream) || (!silent && Boolean(nextAgentId))
 
   if (!silent && nextAgentId && !activeStream) {
     if (targetAgentId && session.activeAgentId !== targetAgentId) {
@@ -158,13 +156,14 @@ async function retargetDebouncedStream(
 ) {
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', session._id).eq('agentId', targetAgentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', session._id).eq('agentId', targetAgentId))
     .unique()
   if (!link) return
+
   const agent = await ctx.db.get(targetAgentId)
   if (!agent) return
+
   await assertAgentAvailable(ctx, agent._id)
   if (session.activeAgentId !== targetAgentId) {
     await ctx.db.patch(session._id, { activeAgentId: targetAgentId })
@@ -178,10 +177,10 @@ function canDebounceInvoke(
 ): stream is Doc<'streams'> {
   if (!stream || stream.state.processingMessageId) return false
   return (
-    (stream.state.phase === 'pending' ||
-      stream.state.phase === 'awaiting_attachments') &&
-    stream.command.kind === 'invoke' &&
-    !stream.command.preserveContextBoundary
+    (stream.state.phase === 'pending'
+      || stream.state.phase === 'awaiting_attachments')
+    && stream.command.kind === 'invoke'
+    && !stream.command.preserveContextBoundary
   )
 }
 
@@ -200,6 +199,7 @@ export async function rescheduleStream(
 
   await ctx.db.patch(stream._id, {
     contextBoundaryMessageId: boundaryId,
+    contextBoundaryPosition: boundary?.position,
     contextBoundaryCreationTime: boundary?._creationTime,
   })
 }
@@ -224,9 +224,8 @@ export async function reserveResumableStream(
 
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', args.sessionId).eq('agentId', args.agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', args.sessionId).eq('agentId', args.agentId))
     .unique()
   if (!link) error('Original agent is not linked', 409)
 
@@ -267,6 +266,7 @@ export async function reserveResumableStream(
       processingContentId: active?._id,
     },
     contextBoundaryMessageId: boundary?._id,
+    contextBoundaryPosition: boundary?.position ?? MIN_POSITION,
     contextBoundaryCreationTime: boundary?._creationTime ?? 0,
     command: {
       kind: 'invoke',
@@ -290,9 +290,8 @@ export async function reserveRetryStream(
 
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', args.sessionId).eq('agentId', args.agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', args.sessionId).eq('agentId', args.agentId))
     .unique()
   if (!link) error('Original agent is not linked', 409)
 
@@ -309,6 +308,7 @@ export async function reserveRetryStream(
   const retryPreviousVersion = message.selectedVersion
   // Append a fresh version to regenerate into
   const { contentId } = await addVersion(ctx, {
+    sessionId: args.sessionId,
     message,
   })
   await ctx.db.patch(args.messageId, {
@@ -327,6 +327,7 @@ export async function reserveRetryStream(
       processingContentId: contentId,
     },
     contextBoundaryMessageId: boundary?._id,
+    contextBoundaryPosition: boundary?.position ?? MIN_POSITION,
     contextBoundaryCreationTime: boundary?._creationTime ?? 0,
     command: { kind: 'retry', previousVersion: retryPreviousVersion },
     attempt: 0,

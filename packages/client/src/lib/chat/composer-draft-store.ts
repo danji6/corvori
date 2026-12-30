@@ -15,7 +15,6 @@ const SAVE_DEBOUNCE_MS = 300
 
 type DraftContents = {
   document?: JSONContent
-  replyTo?: ReplyTarget
   replyQuotes?: readonly ReplyTarget[]
 }
 
@@ -29,10 +28,9 @@ export function updateComposerDraft(userId: string, key: string, patch: DraftCon
   composerDraftStore(userId).update(key, (current) => {
     const next = { ...current, ...patch }
     const unchanged = next.document === current?.document
-      && next.replyTo === current?.replyTo
       && next.replyQuotes === current?.replyQuotes
     if (unchanged) return current
-    return next.document || next.replyTo || next.replyQuotes ? next : undefined
+    return next.document || next.replyQuotes ? next : undefined
   })
 }
 
@@ -86,9 +84,9 @@ export function useComposerDraft(key: string | undefined): ComposerDraft {
       moveTo: (destination, document) => {
         debouncedSave.cancel()
         const draft = key ? store.read(key) : undefined
-        const { replyTo, replyQuotes } = draft ?? {}
-        const next = document || replyTo || replyQuotes
-          ? { document, replyTo, replyQuotes }
+        const { replyQuotes } = draft ?? {}
+        const next = document || replyQuotes
+          ? { document, replyQuotes }
           : undefined
         store.write(destination, next)
         if (key && key !== destination) store.clear(key)

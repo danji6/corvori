@@ -3,6 +3,7 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { TrackStreamOutputArgs } from '../../validators/streams'
 import { allVersionParts } from '../messageContents'
+import { isStorageBlobShared } from '../storageBlobRefs'
 import { cancelScheduledExecution, ownsExecution } from './execution'
 import { expireStream } from './expiry'
 import { discardStream } from './lifecycleTerminal'
@@ -47,9 +48,10 @@ export async function cleanUpOffloadedOutputs(
   }
 
   for (const row of rows) {
-    if (!validByMessage.get(row.messageId)?.has(row.storageId)) {
-      await ctx.storage.delete(row.storageId).catch(() => {})
-    }
+    if (
+      !validByMessage.get(row.messageId)?.has(row.storageId)
+      && !(await isStorageBlobShared(ctx, row.storageId))
+    ) await ctx.storage.delete(row.storageId).catch(() => {})
     await ctx.db.delete(row._id)
   }
 }
@@ -94,9 +96,10 @@ export async function pruneOrphanedOutputs(
       )
       validByMessage.set(row.messageId, valid)
     }
-    if (!valid.has(row.storageId)) {
-      await ctx.storage.delete(row.storageId).catch(() => {})
-    }
+    if (
+      !valid.has(row.storageId)
+      && !(await isStorageBlobShared(ctx, row.storageId))
+    ) await ctx.storage.delete(row.storageId).catch(() => {})
     await ctx.db.delete(row._id)
   }
 

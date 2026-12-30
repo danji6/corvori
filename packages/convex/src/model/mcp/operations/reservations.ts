@@ -5,10 +5,7 @@ import type { McpPathBindingArgs, McpReserveArgs } from '@cv/convex/validators/m
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpOperationTimeouts } from '@cv/core/types/mcp-operation'
 
-import {
-  getProcessingSegmentRow,
-  patchSegmentParts,
-} from '../../messageContents'
+import { getProcessingSegmentRow, patchSegmentParts } from '../../messageContents'
 import type { RunningStream } from '../../stream/types'
 import { assignName, findName } from '../brokerNames'
 import { _getExecution } from '../servers'
@@ -23,14 +20,14 @@ export async function bindPaths(ctx: MutationCtx, args: McpPathBindingArgs) {
   if (!row || row.messageId !== args.messageId) {
     error('MCP output message changed', 409)
   }
+
   const bindings = row.pathApprovalBindings ?? []
-  const bound = bindings.find(({ toolCallId }) =>
-    toolCallId === args.toolCallId
-  )
+  const bound = bindings.find(({ toolCallId }) => toolCallId === args.toolCallId)
   if (bound && bound.fingerprint !== args.fingerprint) {
     error('Paths changed after approval. Submit a new tool call.', 409)
   }
   if (bound || !args.create) return
+  
   await ctx.db.patch(row._id, {
     pathApprovalBindings: [...bindings, {
       toolCallId: args.toolCallId,
@@ -49,14 +46,14 @@ export async function reserve(ctx: MutationCtx, args: McpReserveArgs) {
 
   const previous = await ctx.db
     .query('mcpOperations')
-    .withIndex('by_contentId_toolCallId', (q) =>
-      q.eq('contentId', row._id).eq('toolCallId', args.toolCallId),
-    )
+    .withIndex('by_contentId_toolCallId',
+      (q) => q.eq('contentId', row._id).eq('toolCallId', args.toolCallId))
     .unique()
   if (previous) {
     assertSameInvocation(previous, args)
-    if (previous.scope.key !== args.key)
+    if (previous.scope.key !== args.key) {
       error('MCP operation connection was replaced; previous outcome may be unknown', 409) // prettier-ignore
+    }
     return previous
   }
 
@@ -88,9 +85,8 @@ async function authorize(
 ) {
   const waiting = await ctx.db
     .query('mcpOperations')
-    .withIndex('by_streamId_delivered', (q) =>
-      q.eq('streamId', stream._id).eq('delivered', false),
-    )
+    .withIndex('by_streamId_delivered',
+      (q) => q.eq('streamId', stream._id).eq('delivered', false))
     .take(64)
   if (waiting.length >= 64) {
     error('MCP pending-operation capacity reached for this turn', 409)
@@ -129,20 +125,18 @@ async function authorize(
   if (args.catalogToolId) {
     const target = await ctx.db.get(args.catalogToolId)
     if (
-      !target ||
-      target.catalogId !== live.server.catalogId ||
-      target.name !== args.toolName
-    ) {
-      error('MCP catalog target is stale; search again', 409)
-    }
+      !target
+      || target.catalogId !== live.server.catalogId
+      || target.name !== args.toolName
+    ) error('MCP catalog target is stale; search again', 409)
 
     const input = JSON.parse(args.input ?? '{}')
     const binding = await findName(ctx, stream.sessionId, 'tool', input.tool)
-    const matchesTarget =
-      binding?.target === target._id &&
-      JSON.stringify(input.arguments) === args.args
-    if (!matchesTarget || args.name !== ToolNames.CALL_MCP_TOOL_NAME)
+    const matchesTarget = binding?.target === target._id
+      && JSON.stringify(input.arguments) === args.args
+    if (!matchesTarget || args.name !== ToolNames.CALL_MCP_TOOL_NAME) {
       error('MCP broker invocation target changed', 409)
+    }
   }
 
   if (live.readOnly && tool?.allowInReadOnly === false) {
@@ -192,24 +186,25 @@ async function checkpoint(
 ) {
   const parts = [...row.parts]
   const index = parts.findIndex(
-    (part) =>
-      (part as { toolCallId?: string })?.toolCallId === operation.toolCallId,
+    (part) => (part as { toolCallId?: string })?.toolCallId === operation.toolCallId,
   )
   if (index < 0) parts.push(operationPart(operation))
   else parts[index] = operationPart(operation, parts[index])
-  await patchSegmentParts(ctx, row.messageId, row, parts)
+  await patchSegmentParts(ctx, operation.sessionId, row.messageId, row, parts)
 }
 
 function assertProtocolIdentity(args: McpReserveArgs) {
-  const methodIdentityChanged =
-    args.name !== ToolNames.MCP_PROTOCOL_TOOL_NAME ||
-    args.toolName !== args.protocolMethod
-  if (methodIdentityChanged)
+  const methodIdentityChanged = args.name !== ToolNames.MCP_PROTOCOL_TOOL_NAME
+    || args.toolName !== args.protocolMethod
+  if (methodIdentityChanged) {
     error('MCP protocol operation identity changed', 409)
+  }
   const request = JSON.parse(args.args)
-  if (request.method !== args.protocolMethod)
+  if (request.method !== args.protocolMethod) {
     error('MCP protocol operation arguments changed', 409)
+  }
   const mixedBrokerIdentity = args.catalogToolId || args.input
-  if (mixedBrokerIdentity)
+  if (mixedBrokerIdentity) {
     error('MCP protocol operation arguments changed', 409)
+  }
 }

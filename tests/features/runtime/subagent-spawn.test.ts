@@ -48,6 +48,8 @@ describe('_suspendStep', () => {
     expect(inserts.map(({ table }) => table)).toEqual([
       'sessions',
       'sessionTaskDirectories',
+      'messageSegments',
+      'sessionSegments',
       'userSessions',
       'sessionMembers',
       'sessionAgents',

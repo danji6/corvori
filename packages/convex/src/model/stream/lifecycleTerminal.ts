@@ -21,6 +21,8 @@ import { createPlanLinkPart, getBySession as getPlan } from '../plans'
 import { cancelStreamEvaluations, releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { removeForSession as removeSessionCache } from '../session/cache'
+import { hasMessageBeyond } from '../session/segmentReader'
+import { getSessionSegments } from '../session/segments'
 import { settleRun, settleStoppedRun } from '../tasks/outcomes'
 import { releaseCells } from '../workspaceExec/lifecycle'
 import { clearStreamDeltasForStream } from './deltas'
@@ -83,13 +85,14 @@ export async function completeStream(
 
   if (row && message) {
     await finalizeTurn(ctx, {
+      sessionId: stream.sessionId,
       message,
       row,
       parts,
       metadata: row.metadata,
     })
     if (stream.command.kind !== 'compact') {
-      await ensureMessageMentions(ctx, message, stream.agentId)
+      await ensureMessageMentions(ctx, stream.sessionId, message, stream.agentId)
     }
   } else {
     await ctx.db.patch(processingMessageId, { status: 'done' })
@@ -111,6 +114,7 @@ export async function completeStream(
   }
 
   await reserveSegmentEvaluation(ctx, {
+    sessionId: stream.sessionId,
     messageId: processingMessageId,
     invokerId: stream.invokedBy,
     parts,
@@ -246,13 +250,12 @@ export async function isLatestRetry(
 ) {
   if (stream.command.kind !== 'retry' || !message) return false
 
-  const newer = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .gt('_creationTime', message._creationTime))
-    .first()
+  const slices = await getSessionSegments(ctx, stream.sessionId)
+  const newer = await hasMessageBeyond(ctx, slices, {
+    direction: 'newer',
+    boundary: message.position,
+    boundaryInclusive: false,
+  })
 
   return !newer
 }
@@ -282,6 +285,7 @@ export async function failStream(
         error: message,
       })
       await reserveSegmentEvaluation(ctx, {
+        sessionId: stream.sessionId,
         messageId: row.messageId,
         invokerId: stream.invokedBy,
         parts,
@@ -357,7 +361,13 @@ export async function _finalizeStopped(
 
   let previewParts = parts
   if (!restored && row && message) {
-    const segments = await finalizeTurn(ctx, { message, row, parts, metadata })
+    const segments = await finalizeTurn(ctx, {
+      sessionId: stream.sessionId,
+      message,
+      row,
+      parts,
+      metadata,
+    })
     previewParts = segments.flatMap((segment) => segment.parts)
   } else if (!restored) {
     await ctx.db.patch(processingMessageId, {
@@ -376,6 +386,7 @@ export async function _finalizeStopped(
 
   if (!restored) {
     await reserveSegmentEvaluation(ctx, {
+      sessionId: stream.sessionId,
       messageId: processingMessageId,
       invokerId: stream.invokedBy,
       parts,
@@ -411,6 +422,7 @@ export async function demoteFailedSummary(
     type: undefined,
     ...(stream.command.thresholdResume && {
       contextEligible: false,
+      summaryBoundaryPosition: undefined,
       summaryBoundaryCreationTime: undefined,
     }),
   })
@@ -451,6 +463,7 @@ export async function discardStream(ctx: MutationCtx, streamId: Id<'streams'>) {
 /** Ensures segments with `@mentions` have persisted metadata on completion. */
 async function ensureMessageMentions(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   message: Doc<'messages'>,
   agentId: Id<'agents'>,
 ) {
@@ -460,7 +473,7 @@ async function ensureMessageMentions(
     if (!extractMentionableText(segment.parts).includes('@')) continue
     const resolved = await resolveMentionsInParts(
       ctx,
-      message.sessionId,
+      sessionId,
       segment.parts,
       { excludeAgentId: agentId, allowTurnTrigger: false },
     )

@@ -17,6 +17,7 @@ import { AgentSettings } from './entities/agent/agent-settings'
 import { UserSettings } from './entities/user/user-settings'
 import { ScriptManager } from './messages/editor/menu/script-manager'
 import { ChatSearchProvider } from './search'
+import { SideChatProvider } from './side-chats/side-chat-context'
 
 const TasksPage = lazy(() => import('./tasks/tasks-page'))
 
@@ -51,59 +52,61 @@ export function Chat(props: ChatProps) {
   return (
     <CodeAppearanceContext.Provider value={codeAppearance}>
       <ChatSearchProvider>
-        <ChatSidebars
-          data-slot='chat-area'
-          className={cn('relative flex min-h-dvh flex-row', props.className)}
-          style={style}
-        >
-          {tasksOpen
-            ? (
-              <Suspense fallback={<p>Loading tasks…</p>}>
-                <TasksPage />
-              </Suspense>
-            )
-            : activeSessionId
-            ? (
-              <ChatSession
-                sessionId={activeSessionId}
-                pendingMessage={firstMessage ?? null}
-                onPendingStarted={() =>
-                  setFirstMessages((current) => {
-                    if (current[activeSessionId] !== firstMessage) {
-                      return current
-                    }
-                    const next = { ...current }
-                    delete next[activeSessionId]
-                    return next
-                  })}
-                activeAgentName={activeAgentName}
-                activeAgentDisplay={activeAgentDisplay}
-                onInitialPositionSettled={markSessionSettled}
-                width={props.width}
-                onError={props.onError}
-              />
-            )
-            : (
-              <EmptyChat
-                onFirstMessage={(message, sessionId) =>
-                  setFirstMessages((current) => ({
-                    ...current,
-                    [sessionId]: message,
-                  }))}
-                activeAgentName={activeAgentName}
-                activeAgentDisplay={activeAgentDisplay}
-                {...props}
-              />
-            )}
-          <AgentSettings />
-          <UserSettings />
-          <DialogErrorBoundary>
-            <ScriptManager />
-          </DialogErrorBoundary>
-          <DialogErrorBoundary>
-            <DraftRestoreDialog />
-          </DialogErrorBoundary>
-        </ChatSidebars>
+        <SideChatProvider>
+          <ChatSidebars
+            data-slot='chat-area'
+            className={cn('relative flex min-h-dvh flex-row', props.className)}
+            style={style}
+          >
+            {tasksOpen
+              ? (
+                <Suspense fallback={<p>Loading tasks…</p>}>
+                  <TasksPage />
+                </Suspense>
+              )
+              : activeSessionId
+              ? (
+                <ChatSession
+                  sessionId={activeSessionId}
+                  pendingMessage={firstMessage ?? null}
+                  onPendingStarted={() =>
+                    setFirstMessages((current) => {
+                      if (current[activeSessionId] !== firstMessage) {
+                        return current
+                      }
+                      const next = { ...current }
+                      delete next[activeSessionId]
+                      return next
+                    })}
+                  activeAgentName={activeAgentName}
+                  activeAgentDisplay={activeAgentDisplay}
+                  onInitialPositionSettled={markSessionSettled}
+                  width={props.width}
+                  onError={props.onError}
+                />
+              )
+              : (
+                <EmptyChat
+                  onFirstMessage={(message, sessionId) =>
+                    setFirstMessages((current) => ({
+                      ...current,
+                      [sessionId]: message,
+                    }))}
+                  activeAgentName={activeAgentName}
+                  activeAgentDisplay={activeAgentDisplay}
+                  {...props}
+                />
+              )}
+            <AgentSettings />
+            <UserSettings />
+            <DialogErrorBoundary>
+              <ScriptManager />
+            </DialogErrorBoundary>
+            <DialogErrorBoundary>
+              <DraftRestoreDialog />
+            </DialogErrorBoundary>
+          </ChatSidebars>
+        </SideChatProvider>
       </ChatSearchProvider>
     </CodeAppearanceContext.Provider>
   )

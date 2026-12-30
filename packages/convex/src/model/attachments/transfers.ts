@@ -9,11 +9,8 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { sharedSessionId } from '../../lib/subagent'
-import type {
-  attachmentTransferCall,
-  attachmentTransferResult,
-} from '../../validators/attachmentTransfers'
 import type { AttachmentImageDimensions } from '../../validators/attachments'
+import type { attachmentTransferCall, attachmentTransferResult } from '../../validators/attachmentTransfers'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { requireEnabled, requireMember } from '../session/memberships'
@@ -45,13 +42,15 @@ async function activeTransfer(
   kind: Call['kind'],
 ) {
   const stream = await ctx.db.get(execution.streamId)
-  if (!ownsExecution(stream, execution))
+  if (!ownsExecution(stream, execution)) {
     error('Attachment transfer is no longer active', 409)
+  }
 
   const session = await ctx.db.get(stream.sessionId)
   const agent = await ctx.db.get(stream.agentId)
-  if (!session || !agent?.tools?.includes('process_attachments'))
+  if (!session || !agent?.tools?.includes('process_attachments')) {
     error(`Tool is no longer enabled: ${kind}`, 403)
+  }
 
   const rootId = sharedSessionId(session)
   const { session: root } = await requireMember(ctx, rootId, stream.invokedBy)
@@ -62,8 +61,9 @@ async function activeTransfer(
       ? session.contextLock
       : undefined,
   })
-  if (root.mode === 'plan' || session.mode === 'plan')
+  if (root.mode === 'plan' || session.mode === 'plan') {
     error('Attachment processing is unavailable in plan mode', 409)
+  }
 
   const content = await getProcessingSegmentRow(ctx, stream)
   if (!content) error('Attachment transfer has no active response', 409)
@@ -75,9 +75,8 @@ export async function begin(ctx: MutationCtx, call: Call) {
   const { stream, rootId, content } = await activeTransfer(ctx, call, call.kind)
   const previous = await ctx.db
     .query('attachmentTransfers')
-    .withIndex('by_contentId_callId', (q) =>
-      q.eq('contentId', content._id).eq('callId', call.callId),
-    )
+    .withIndex('by_contentId_callId',
+      (q) => q.eq('contentId', content._id).eq('callId', call.callId))
     .unique()
 
   if (previous) {
@@ -92,13 +91,14 @@ export async function begin(ctx: MutationCtx, call: Call) {
       error('Attachment transfer target changed. Submit a new tool call.', 409)
     }
     if (
-      !previous.result &&
-      (previous.cleaned || previous.expiresAt <= Date.now())
+      !previous.result
+      && (previous.cleaned || previous.expiresAt <= Date.now())
     ) {
       error('Attachment transfer expired', 409)
     }
-    if (!previous.result && previous.generation !== call.generation)
+    if (!previous.result && previous.generation !== call.generation) {
       await ctx.db.patch(previous._id, { generation: call.generation })
+    }
     return previous
   }
 
@@ -120,16 +120,16 @@ export async function requireActive(
 ) {
   const row = await ctx.db.get(id)
 
-  const inactive =
-    !row ||
-    (!row.result && (row.cleaned || row.expiresAt <= Date.now())) ||
-    row.streamId !== execution.streamId ||
-    row.generation !== execution.generation
+  const inactive = !row
+    || (!row.result && (row.cleaned || row.expiresAt <= Date.now()))
+    || row.streamId !== execution.streamId
+    || row.generation !== execution.generation
   if (inactive) error('Attachment transfer is no longer active', 409)
 
   const context = await activeTransfer(ctx, execution, row.kind)
-  if (context.content._id !== row.contentId || context.rootId !== row.rootId)
+  if (context.content._id !== row.contentId || context.rootId !== row.rootId) {
     error('Attachment transfer response changed', 409)
+  }
 
   return { row, ...context }
 }
@@ -164,8 +164,9 @@ export async function advanceCopyPath(
   },
 ) {
   const { row } = await requireActive(ctx, args.id, args)
-  if (row.kind !== ToolNames.COPY_ATTACHMENT_TOOL_NAME)
+  if (row.kind !== ToolNames.COPY_ATTACHMENT_TOOL_NAME) {
     error('Invalid attachment transfer', 409)
+  }
   if (row.result || row.path !== args.previousPath) return row
 
   await ctx.db.patch(row._id, { path: args.nextPath })
@@ -217,10 +218,16 @@ export async function finishPublish(
   }
 
   await recordResult(ctx, row, result)
-  await patchSegmentParts(ctx, stream.state.processingMessageId, content, [
-    ...content.parts,
-    publishedPart(result),
-  ])
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    content,
+    [
+      ...content.parts,
+      publishedPart(result),
+    ],
+  )
 
   return result
 }
@@ -300,10 +307,11 @@ export async function abandonTransfer(
 ) {
   const row = await ctx.db.get(id)
   if (
-    row?.streamId !== execution.streamId ||
-    row.generation !== execution.generation
-  )
+    row?.streamId !== execution.streamId
+    || row.generation !== execution.generation
+  ) {
     return
+  }
   await expireTransfer(ctx, row)
 }
 
@@ -331,22 +339,21 @@ export async function expireStreamTransfers(
 export async function sweep(ctx: MutationCtx) {
   const rows = await ctx.db
     .query('attachmentTransfers')
-    .withIndex('by_cleaned_expiresAt', (q) =>
-      q.eq('cleaned', undefined).lte('expiresAt', Date.now()),
-    )
+    .withIndex('by_cleaned_expiresAt',
+      (q) => q.eq('cleaned', undefined).lte('expiresAt', Date.now()))
     .take(100)
-  for (const row of rows)
+  for (const row of rows) {
     await ctx.scheduler.runAfter(
       0,
       internal.actions.sessions._cleanAttachmentTransfer,
       { id: row._id },
     )
+  }
 
   const cleaned = await ctx.db
     .query('attachmentTransfers')
-    .withIndex('by_cleaned_expiresAt', (q) =>
-      q.eq('cleaned', true).lte('expiresAt', Date.now() - 24 * 60 * 60 * 1000),
-    )
+    .withIndex('by_cleaned_expiresAt',
+      (q) => q.eq('cleaned', true).lte('expiresAt', Date.now() - 24 * 60 * 60 * 1000))
     .take(100)
   for (const row of cleaned) await ctx.db.delete(row._id)
 }

@@ -146,7 +146,7 @@ export async function finishPathRecheck(
     }
   }
 
-  await patchSegmentParts(ctx, args.messageId, row, parts)
+  await patchSegmentParts(ctx, stream.sessionId, args.messageId, row, parts)
   if (stream.execApprovalPending) await publishReview(ctx, stream, row, parts)
   if (stream.state.phase === 'awaiting_approval') {
     const session = await ctx.db.get(stream.sessionId)

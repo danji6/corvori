@@ -84,6 +84,8 @@ function fixture({
     _id: 'session_1',
     ownerId: 'user_1',
     activeAgentId: 'agent_bob',
+    tailSegmentId: 'seg_1',
+    segments: [{ segmentId: 'seg_1' }],
     ...(yieldConfirmMs !== undefined && { settings: { yieldConfirmMs } }),
   }
   const content: Row = {
@@ -99,7 +101,13 @@ function fixture({
     docs: [
       stream,
       session,
-      { _id: 'message_1', _creationTime: 2, selectedVersion: 1 },
+      {
+        _id: 'message_1',
+        _creationTime: 2,
+        segmentId: 'seg_1',
+        position: '000000000000002!message_1!2',
+        selectedVersion: 1,
+      },
       { _id: 'user_1', role: 'user' },
       ...AGENTS,
       ...(changeSet ? [changeSet] : []),

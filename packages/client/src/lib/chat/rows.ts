@@ -202,11 +202,22 @@ export function hasFooterContent(
   )
 }
 
+/** CoW-stable UI identity: survives optimistic sends (`clientSendId`) and CoW `_id` swaps (`position`). */
+export function stableMessageKey(
+  id: string,
+  meta?: Pick<MessageRecord, 'clientSendId' | 'position'>,
+): string {
+  if (meta?.clientSendId !== undefined) return `send:${meta.clientSendId}`
+  if (meta?.position) return `pos:${meta.position}`
+  return id
+}
+
 /** The full-width row for a context reset or a join/leave notice. */
 function dividerRow(id: string, meta: MessageRecord | undefined): MessageRow {
+  const keyId = stableMessageKey(id, meta)
   return meta?.type === 'presence'
-    ? { kind: 'presence', key: `presence:${id}`, messageId: id }
-    : { kind: 'context-reset', key: `reset:${id}`, messageId: id }
+    ? { kind: 'presence', key: `presence:${keyId}`, messageId: id }
+    : { kind: 'context-reset', key: `reset:${keyId}`, messageId: id }
 }
 
 function lastTextGroup(
@@ -266,14 +277,14 @@ export function buildRows(
     }
 
     const clientSendId = meta?.clientSendId
-    const renderId = clientSendId === undefined ? id : `send:${clientSendId}`
+    const renderId = stableMessageKey(id, meta)
 
     // Hidden messages render as a single compact chip (styled by type).
     if (isHiddenMessage(meta)) {
       const grouped = groupBySender && previousSenderKey !== null
       rows.push({
         kind: 'hidden',
-        key: `hid:${id}`,
+        key: `hid:${renderId}`,
         messageId: id,
         placement: 'standalone',
         ...(grouped && { grouped }),
@@ -336,7 +347,7 @@ export function buildRows(
       first = false
     }
 
-    if (meta?.replyTo || meta?.replyQuotes?.length) {
+    if (meta?.replyQuotes?.length) {
       rows.push({
         kind: 'reply',
         key: firstKey(`r:${renderId}`),

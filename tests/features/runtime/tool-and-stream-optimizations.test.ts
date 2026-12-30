@@ -459,7 +459,19 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
   test.each([false, true])('B16: settles each step in one RPC (truncated=%p)',
     async (truncated) => {
       const { db, rows, ctx } = skillsDatabase()
-      rows('sessions').push({ _id: 'session', ownerId: 'owner' })
+      rows('sessions').push({
+        _id: 'session',
+        ownerId: 'owner',
+        tailSegmentId: 'seg_1',
+        segments: [{ segmentId: 'seg_1' }],
+      })
+      rows('messageSegments').push({ _id: 'seg_1', originSessionId: 'session' })
+      rows('sessionSegments').push({
+        _id: 'ss_1',
+        sessionId: 'session',
+        segmentId: 'seg_1',
+        order: 0,
+      })
       rows('sessionMembers').push({
         _id: 'member-1',
         sessionId: 'session',
@@ -487,7 +499,8 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
       rows('messages').push({
         _id: 'reply',
         _creationTime: 1,
-        sessionId: 'session',
+        segmentId: 'seg_1',
+        position: '000000000000001!reply!2',
         sender: { type: 'agent', id: 'agent' },
         role: 'assistant',
         status: 'processing',
@@ -495,6 +508,7 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
       })
       rows('messageContents').push({
         _id: 'reply-content',
+        segmentId: 'seg_1',
         messageId: 'reply',
         version: 1,
         segmentIndex: 0,

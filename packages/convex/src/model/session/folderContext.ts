@@ -28,13 +28,14 @@ export async function withFolderWorkspace(ctx: QueryCtx, session: Session) {
   }
 }
 
-/** Follows sub-agent ancestry and retains every transition lock on that path. */
+/** Follows sub-agent and side-chat ancestry, retaining every transition lock on that path. */
 async function readSessionTrail(ctx: QueryCtx, session: Session) {
   const trail = [session]
   const seen = new Set([session._id])
   let current = session
-  while (current.parent) {
-    const parent = await ctx.db.get(current.parent.sessionId)
+  while (current.parent || current.sideChat) {
+    const parentId = current.parent?.sessionId ?? current.sideChat!.parentSessionId
+    const parent = await ctx.db.get(parentId)
     if (!parent || parent.ownerId !== session.ownerId) error('Not found', 404)
     if (seen.has(parent._id)) error('Invalid session hierarchy', 409)
     seen.add(parent._id)
@@ -60,8 +61,7 @@ export async function requireFolder(
 ) {
   const trail = await readFolderTrail(ctx, id, ownerId)
   const locked = trail.some(
-    (folder) =>
-      transitionActive(folder.contextLock) && folder.contextLock !== token,
+    (folder) => transitionActive(folder.contextLock) && folder.contextLock !== token,
   )
   if (locked) error('Folder sources are being updated', 409)
   return { ...trail.at(-1)!, workspace: folderWorkspace(trail[0]!) }

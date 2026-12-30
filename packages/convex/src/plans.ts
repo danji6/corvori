@@ -21,7 +21,7 @@ export const update = authMutation({
     if (currentPresentationId !== review.presentationId) {
       error('This plan has changed. Reopen it and try again.', 409)
     }
-    await Presentations.editReview(ctx, { ...review, content })
+    await Presentations.editReview(ctx, { sessionId, ...review, content })
   },
 })
 
@@ -31,7 +31,10 @@ export const remove = authMutation({
 })
 
 export const review = authQuery({
-  args: { presentationId: v.id('planPresentations') },
+  args: {
+    sessionId: v.id('sessions'),
+    presentationId: v.id('planPresentations'),
+  },
   handler: Presentations.getReview,
 })
 
@@ -41,7 +44,7 @@ export const editReview = authMutation({
 })
 
 export const approveReview = authMutation({
-  args: V.planRevisionValidator.fields,
+  args: V.planReviewRevisionValidator.fields,
   handler: Presentations.approveReview,
 })
 

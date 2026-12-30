@@ -1,3 +1,4 @@
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import type { SourceMessagePart } from '@/lib/chat/combine'
 import { readTextPreview } from '@/lib/text-file-preview'
@@ -20,6 +21,7 @@ export function useToolOutput(
   messageId: string,
   { autoLoad = false } = {},
 ) {
+  const sessionId = useActiveSessionId()
   const outputRef = (part as { outputRef?: string }).outputRef
   const sourceMessageId = (part as SourceMessagePart).sourceMessageId ?? messageId // prettier-ignore
   const [attempt, setAttempt] = useState(0)
@@ -30,8 +32,9 @@ export function useToolOutput(
 
   const storageUrl = useQuery(
     api.chat.getToolOutputUrl,
-    active
+    active && sessionId
       ? {
+        sessionId: sessionId as Id<'sessions'>,
         messageId: sourceMessageId as Id<'messages'>,
         toolCallId: part.toolCallId,
       }

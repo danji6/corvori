@@ -25,21 +25,25 @@ export function captureWindowScrollAnchor(
   rows: readonly MessageRow[],
   topInset: number,
   viewportHeight: number,
+  viewportTop = 0,
 ): WindowScrollAnchor {
   const byKey = new Map(rows.map((row) => [row.key, row]))
   const anchors: RowAnchor[] = []
-  for (const item of container.querySelectorAll<HTMLElement>(
-    '[data-row-key]',
-  )) {
+
+  for (const item of container.querySelectorAll<HTMLElement>('[data-row-key]')) {
     const row = byKey.get(item.dataset.rowKey ?? '')
     if (!row) continue
     const rect = scrollAnchorElement(item).getBoundingClientRect()
-    const visible = rect.bottom > topInset && rect.top < viewportHeight
-    if (visible && rect.height > 0) anchors.push({ row, top: rect.top })
+    const relativeTop = rect.top - viewportTop
+    const relativeBottom = rect.bottom - viewportTop
+    const visible = relativeBottom > topInset && relativeTop < viewportHeight
+    if (visible && rect.height > 0) anchors.push({ row, top: relativeTop })
   }
+
   const body = anchors.filter(
     ({ row }) => row.kind !== 'header' && row.kind !== 'footer',
   )
+
   return body.length ? body : anchors
 }
 
@@ -58,17 +62,19 @@ export function resolveWindowScrollAnchor(
 function sameContent(before: MessageRow, after: MessageRow): boolean {
   if (before.kind === 'work' && after.kind === 'work') {
     const source = workForMessage(after, before.messageId)
+      ?? (after.work.id === before.work.id ? after.work : undefined)
     if (!before.work.toolCallIds.length) return before.work.id === after.work.id
     return before.work.toolCallIds.some((id) => source?.toolCallIds.includes(id))
   }
-  if (before.messageId !== after.messageId || before.kind !== after.kind) {
-    return false
-  }
+  if (before.kind !== after.kind) return false
+  // Row keys are CoW-stable (keyed by clientSendId or immutable message position).
+  if (before.key === after.key) return true
+  if (before.messageId !== after.messageId) return false
   if (before.kind === 'group' && after.kind === 'group') {
     return (
       before.segmentIndex === after.segmentIndex
       && before.groupIndex === after.groupIndex
     )
   }
-  return before.key === after.key
+  return false
 }

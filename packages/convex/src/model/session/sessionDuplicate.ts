@@ -1,20 +1,18 @@
-import { replyQuotesFor } from '@cv/core/reply-quote'
-
 import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import { type AuthMutationCtx } from '../../functions'
-import * as Attachments from '../attachments/files'
-import { replaceReplyQuotes } from '../chat/quoteLinks'
-import { remapReplyQuote } from '../chat/replies'
-import { insertMessage, withParts } from '../messageContents'
-import { finalizeMessageParts, notACommandChip } from '../messages'
-import { copyPresentationParts } from '../planPresentationParts'
+import type { CreateSideChatArgs } from '../../validators/sessions'
+import { insertSideChatNote } from '../chat/notes'
+import { sendMessage } from '../chat/send'
+import { withParts } from '../messageContents'
 import { getBySession as getPlan, upsert as upsertPlan } from '../plans'
-import { contextNoteMatchesVersion, portableContextExtra } from '../stream/contextNotes'
-import { duplicateAuthorProfiles } from './authorProfileLifecycle'
+import { duplicateSessionProfiles } from './authorProfileLifecycle'
 import { assertSessionsIdle, sessionFamilies } from './folderTransitionSessions'
 import { getActiveStream, grantMembership, requireOwner } from './memberships'
 import { previewForMessage } from './messagePreviews'
+import { canReadSegmentMessage, findFirstMessage } from './segmentReader'
+import { branchSegments, positionInSlice, sessionSlices } from './segments'
+import { copySessionCache } from './sessionCacheCopy'
 import { getState, patchState } from './state'
 
 export type SessionCopyOptions = {
@@ -25,12 +23,16 @@ export type SessionCopyOptions = {
   title?: string
   /** Suffix appended when title is omitted (defaults to '(copy)'). */
   titleSuffix?: string
+  /** Leave title unset so auto-titling generates one from new messages. */
+  omitTitle?: boolean
   /** Hide the created session from the left sidebar (e.g. for side chats). */
   hidden?: boolean
   /** Allow copying from a settled cutoff during an active stream (no file copy). */
   allowBusy?: boolean
   /** Persist branchedFrom lineage metadata on the new session. */
   recordBranchOrigin?: boolean
+  /** Link the created session as an active side chat of this root session. */
+  sideChatParentId?: Id<'sessions'>
   /** Carry over the source session's current plan (defaults to true). */
   copyPlan?: boolean
   /** Carry over the source session's environment variables (defaults to true). */
@@ -40,13 +42,11 @@ export type SessionCopyOptions = {
 type CopyFilesOption = { token: string }
 
 /**
- * Deep copies a conversation (or a prefix up to a cutoff message) into a fresh
- * session owned by the caller.
+ * Zero-copy O(1) session duplication / branching / side-chat creation.
  *
- * Blobs are shared by reference with the source, which is safe because
- * attachment removal is refcount-aware. Large offloaded tool outputs keep
- * pointing at the source's blob and fall back to their preview if the source
- * deletes them.
+ * Shares ancestor message segments via `branchSegments` (raising freeze
+ * watermarks on shared slices) and allocates a fresh writable tail segment for
+ * the new session without duplicating any messages, contents, or attachments.
  */
 export async function copySession(
   ctx: AuthMutationCtx,
@@ -60,16 +60,17 @@ export async function copySession(
     files,
     options.allowBusy ?? false,
   )
-  const cutoff = await resolveCutoffMessage(ctx, sessionId, options.upToMessageId)
-  const transcript = await loadMessagesToCopy(ctx, sessionId, cutoff)
+  const cutoff = await resolveCutoffMessage(ctx, session, options.upToMessageId)
   const now = Date.now()
-  const newTitle = resolveCopyTitle(session, options.title, options.titleSuffix)
-  const previews = resolvePreviews(
-    session,
-    cutoff,
-    transcript.copied,
-    transcript.partsByMessage,
-  )
+  const newTitle = options.omitTitle
+    ? undefined
+    : resolveCopyTitle(session, options.title, options.titleSuffix)
+  const previews = options.omitTitle
+    ? {}
+    : await resolvePreviews(ctx, session, cutoff)
+  const branchRootId = options.recordBranchOrigin || options.sideChatParentId
+    ? (session.branchRootId ?? session._id)
+    : undefined
 
   const newSessionId = await ctx.db.insert('sessions', {
     ownerId: ctx.userId,
@@ -77,12 +78,25 @@ export async function copySession(
     ...(options.recordBranchOrigin && cutoff && {
       branchedFrom: { sessionId, messageId: cutoff._id },
     }),
-    folderId: session.folderId,
+    ...(branchRootId && { branchRootId }),
+    ...(options.sideChatParentId && {
+      sideChat: {
+        parentSessionId: options.sideChatParentId,
+      },
+    }),
+    // Active side chats inherit folder/workspace authority dynamically from their parent.
+    ...(options.sideChatParentId ? {} : { folderId: session.folderId }),
     title: newTitle,
     activeAgentId: session.activeAgentId,
     ...(session.model ? { model: session.model } : {}),
     reasoningEffort: session.reasoningEffort,
     mode: session.mode,
+    ...(session.lastExecResultNumber !== undefined && {
+      lastExecResultNumber: session.lastExecResultNumber,
+    }),
+    ...(session.lastShellJobNumber !== undefined && {
+      lastShellJobNumber: session.lastShellJobNumber,
+    }),
     // A copy starts enabled even when its source was disabled
     settings: session.settings
       ? { ...session.settings, disabled: undefined }
@@ -91,14 +105,22 @@ export async function copySession(
     ...previews,
   })
 
-  await copySessionResources(ctx, sessionId, newSessionId, options)
-  const attachments = await copyReferencedAttachments(
+  const { segments, tailSegmentId } = await branchSegments(
     ctx,
-    sessionId,
+    session,
     newSessionId,
-    transcript.referencedAttachmentIds,
+    cutoff,
   )
-  const remapSender = await duplicateAuthorProfiles(ctx, sessionId, newSessionId)
+  await ctx.db.patch(newSessionId, { segments, tailSegmentId })
+
+  await copySessionResources(ctx, sessionId, newSessionId, options)
+  await copySessionCache(ctx, {
+    sourceId: sessionId,
+    targetId: newSessionId,
+    cutoff,
+    activeAgentId: session.activeAgentId,
+  })
+  await duplicateSessionProfiles(ctx, sessionId, newSessionId)
 
   await grantMembership(ctx, {
     sessionId: newSessionId,
@@ -110,14 +132,23 @@ export async function copySession(
     title: newTitle,
   })
 
-  await copyTranscriptMessages(ctx, {
-    newSessionId,
-    copied: transcript.copied,
-    partsByMessage: transcript.partsByMessage,
-    attachmentMap: attachments.attachmentMap,
-    attachmentsByMessage: attachments.attachmentsByMessage,
-    remapSender,
-  })
+  if (options.sideChatParentId) {
+    const notePosition = await insertSideChatNote(ctx, {
+      sessionId: newSessionId,
+      agentId: session.activeAgentId,
+      userId: ctx.userId,
+      phase: 'started',
+    })
+    const branchPosition = notePosition ?? cutoff?.position
+    if (branchPosition !== undefined) {
+      await ctx.db.patch(newSessionId, {
+        sideChat: {
+          parentSessionId: options.sideChatParentId,
+          branchPosition,
+        },
+      })
+    }
+  }
 
   if (files) {
     const operationId = await ctx.db.insert('sessionFileOperations', {
@@ -163,6 +194,78 @@ export async function branch(
   )
 }
 
+/** Branches a hidden side chat (even while busy) and optionally sends its first prompt. */
+export async function createSideChat(
+  ctx: AuthMutationCtx,
+  args: CreateSideChatArgs,
+) {
+  const { session } = await requireOwner(ctx, args.sessionId, ctx.userId)
+  const rootParentId = session.sideChat?.parentSessionId ?? session._id
+  const upToMessageId = args.upToMessageId
+    ?? (await findLatestBranchableMessage(ctx, session))?._id
+
+  const { sessionId: newSessionId } = await copySession(ctx, {
+    sessionId: args.sessionId,
+    upToMessageId,
+    omitTitle: true,
+    hidden: true,
+    allowBusy: true,
+    recordBranchOrigin: Boolean(upToMessageId),
+    sideChatParentId: rootParentId,
+  })
+
+  const prompt = args.prompt?.trim()
+  if (prompt) {
+    await sendMessage(ctx, { sessionId: newSessionId, content: prompt })
+  }
+
+  return { sessionId: newSessionId, parentSessionId: rootParentId }
+}
+
+/** Finds the earliest in-flight processing message position visible in `session`. */
+async function earliestProcessingPosition(
+  ctx: AuthMutationCtx,
+  session: Doc<'sessions'>,
+): Promise<string | undefined> {
+  const slices = await sessionSlices(ctx, session)
+  let earliest: string | undefined
+  for (const slice of slices) {
+    const docs = await ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_status',
+        (q) => q.eq('segmentId', slice.segmentId).eq('status', 'processing'))
+      .collect()
+    for (const doc of docs) {
+      if (!positionInSlice(doc.position, slice)) continue
+      if (earliest === undefined || doc.position < earliest) {
+        earliest = doc.position
+      }
+    }
+  }
+  return earliest
+}
+
+/** Finds the latest settled visible message strictly before any processing turn. */
+async function findLatestBranchableMessage(
+  ctx: AuthMutationCtx,
+  session: Doc<'sessions'>,
+) {
+  const [slices, processingPos] = await Promise.all([
+    sessionSlices(ctx, session),
+    earliestProcessingPosition(ctx, session),
+  ])
+  return findFirstMessage(ctx, slices, {
+    order: 'desc',
+    bounds: processingPos !== undefined
+      ? { upper: processingPos, upperInclusive: false }
+      : undefined,
+    predicate: (message) =>
+      message.status !== 'processing'
+      && message.type !== 'command'
+      && !message.hidden,
+  })
+}
+
 async function assertCopyAllowed(
   ctx: AuthMutationCtx,
   sessionId: Id<'sessions'>,
@@ -189,12 +292,12 @@ async function assertCopyAllowed(
 
 async function resolveCutoffMessage(
   ctx: AuthMutationCtx,
-  sessionId: Id<'sessions'>,
+  session: Doc<'sessions'>,
   upToMessageId: Id<'messages'> | undefined,
 ) {
   if (!upToMessageId) return undefined
   const cutoff = await ctx.db.get(upToMessageId)
-  if (!cutoff || cutoff.sessionId !== sessionId) {
+  if (!cutoff || !(await canReadSegmentMessage(ctx, session, cutoff))) {
     error('Message not found', 404)
   }
   if (cutoff.type === 'command' || cutoff.hidden) {
@@ -202,6 +305,10 @@ async function resolveCutoffMessage(
   }
   if (cutoff.status === 'processing') {
     error('Wait for this message to finish before branching', 409)
+  }
+  const processingPos = await earliestProcessingPosition(ctx, session)
+  if (processingPos !== undefined && processingPos <= cutoff.position) {
+    error('Wait for the active turn to finish before branching from a later message', 409)
   }
   return cutoff
 }
@@ -217,42 +324,10 @@ function resolveCopyTitle(
   return titleSuffix ? `${base} ${titleSuffix}` : base
 }
 
-async function loadMessagesToCopy(
+async function resolvePreviews(
   ctx: AuthMutationCtx,
-  sessionId: Id<'sessions'>,
-  cutoff: Doc<'messages'> | undefined,
-) {
-  const messages = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_position', (q) =>
-      cutoff
-        ? q.eq('sessionId', sessionId).lte('position', cutoff.position)
-        : q.eq('sessionId', sessionId))
-    .filter(notACommandChip)
-    .order('asc')
-    .collect()
-
-  const copied: Doc<'messages'>[] = []
-  const partsByMessage = new Map<Id<'messages'>, unknown[]>()
-  const referencedAttachmentIds = new Set<string>()
-  for (const message of messages) {
-    if (message.status === 'processing') continue
-    if (!(await contextNoteMatchesVersion(ctx, message))) continue
-    copied.push(message)
-    const { parts } = await withParts(ctx, message)
-    partsByMessage.set(message._id, parts)
-    for (const id of Attachments.referencedAttachmentIds(parts)) {
-      referencedAttachmentIds.add(id)
-    }
-  }
-  return { copied, partsByMessage, referencedAttachmentIds }
-}
-
-function resolvePreviews(
   session: Doc<'sessions'>,
   cutoff: Doc<'messages'> | undefined,
-  copied: Doc<'messages'>[],
-  partsByMessage: Map<Id<'messages'>, unknown[]>,
 ) {
   if (!cutoff) {
     return {
@@ -261,16 +336,27 @@ function resolvePreviews(
     }
   }
 
-  let firstMessagePreview: string | undefined
+  const slices = await sessionSlices(ctx, session)
+  const bounds = { upper: cutoff.position, upperInclusive: true }
   let lastMessagePreview: string | undefined
-  for (const message of copied) {
-    const parts = partsByMessage.get(message._id) ?? []
-    const preview = previewForMessage(message, parts)
-    if (!preview) continue
-    if (firstMessagePreview === undefined) firstMessagePreview = preview
-    lastMessagePreview = preview
+  await findFirstMessage(ctx, slices, {
+    order: 'desc',
+    bounds,
+    predicate: async (message) => {
+      if (message.status === 'processing' || message.type === 'command') {
+        return false
+      }
+      const preview = previewForMessage(message, (await withParts(ctx, message)).parts)
+      if (!preview) return false
+      lastMessagePreview = preview
+      return true
+    },
+  })
+
+  return {
+    firstMessagePreview: lastMessagePreview ? session.firstMessagePreview : undefined,
+    lastMessagePreview,
   }
-  return { firstMessagePreview, lastMessagePreview }
 }
 
 async function copySessionResources(
@@ -305,118 +391,6 @@ async function copySessionResources(
     const state = await getState(ctx, sourceId)
     if (state?.environment) {
       await patchState(ctx, targetId, { environment: state.environment })
-    }
-  }
-}
-
-async function copyReferencedAttachments(
-  ctx: AuthMutationCtx,
-  sourceId: Id<'sessions'>,
-  targetId: Id<'sessions'>,
-  referencedAttachmentIds: Set<string>,
-) {
-  const oldAttachments = await ctx.db
-    .query('attachments')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sourceId))
-    .collect()
-
-  const attachmentMap = new Map<Id<'attachments'>, Id<'attachments'>>()
-  const attachmentsByMessage = new Map<Id<'messages'>, Id<'attachments'>[]>()
-
-  for (const attachment of oldAttachments) {
-    if (!referencedAttachmentIds.has(attachment._id)) continue
-    const copyId = await ctx.db.insert('attachments', {
-      fileId: attachment.fileId,
-      storageId: attachment.storageId,
-      previewStorageId: attachment.previewStorageId,
-      uploaderId: attachment.uploaderId,
-      sessionId: targetId,
-      filename: attachment.filename,
-      mediaType: attachment.mediaType,
-    })
-    attachmentMap.set(attachment._id, copyId)
-    if (attachment.messageId) {
-      const existing = attachmentsByMessage.get(attachment.messageId) ?? []
-      existing.push(copyId)
-      attachmentsByMessage.set(attachment.messageId, existing)
-    }
-  }
-
-  return { attachmentMap, attachmentsByMessage }
-}
-
-type CopyTranscriptArgs = {
-  newSessionId: Id<'sessions'>
-  copied: Doc<'messages'>[]
-  partsByMessage: Map<Id<'messages'>, unknown[]>
-  attachmentMap: Map<Id<'attachments'>, Id<'attachments'>>
-  attachmentsByMessage: Map<Id<'messages'>, Id<'attachments'>[]>
-  remapSender: Awaited<ReturnType<typeof duplicateAuthorProfiles>>
-}
-
-async function copyTranscriptMessages(
-  ctx: AuthMutationCtx,
-  {
-    newSessionId,
-    copied,
-    partsByMessage,
-    attachmentMap,
-    attachmentsByMessage,
-    remapSender,
-  }: CopyTranscriptArgs,
-) {
-  const messageIdMap = new Map<Id<'messages'>, Id<'messages'>>()
-
-  for (const message of copied) {
-    const parts = Attachments.remapPartAttachmentIds(
-      partsByMessage.get(message._id) ?? [],
-      attachmentMap,
-    )
-    const extra = portableContextExtra(message)
-    const plans = await copyPresentationParts(ctx, message, newSessionId, parts)
-    const { messageId } = await insertMessage(
-      ctx,
-      {
-        sessionId: newSessionId,
-        sender: remapSender(message.sender),
-        senderName: message.senderName,
-        role: message.role,
-        type: message.type,
-        status: 'done',
-        skipLinkPreviews: true,
-        hidden: message.hidden,
-        extra: extra && 'event' in extra && extra.participant
-          ? { ...extra, participant: remapSender(extra.participant) }
-          : extra,
-        metadata: message.metadata,
-      },
-      finalizeMessageParts(plans.parts),
-    )
-    for (const id of plans.copied) await ctx.db.patch(id, { messageId })
-    messageIdMap.set(message._id, messageId)
-  }
-
-  for (const message of copied) {
-    const quotes = replyQuotesFor(message)
-    if (!quotes.length) continue
-    const mapped = await Promise.all(
-      quotes.map(async (quote) => ({
-        ...(await remapReplyQuote(ctx, quote, messageIdMap)),
-        sender: remapSender(quote.sender),
-      })),
-    )
-    await replaceReplyQuotes(
-      ctx,
-      { _id: messageIdMap.get(message._id)!, sessionId: newSessionId },
-      mapped,
-    )
-  }
-
-  for (const [oldId, newId] of messageIdMap) {
-    const copyIds = attachmentsByMessage.get(oldId)
-    if (!copyIds) continue
-    for (const copyId of copyIds) {
-      await ctx.db.patch(copyId, { messageId: newId })
     }
   }
 }

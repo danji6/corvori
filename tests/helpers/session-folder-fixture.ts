@@ -1,8 +1,5 @@
 import type { begin } from '@cv/convex/model/session/folderTransitions'
-import type {
-  FolderCommand,
-  FolderTransitionArgs,
-} from '@cv/convex/validators/folders'
+import type { FolderCommand, FolderTransitionArgs } from '@cv/convex/validators/folders'
 
 export type Row = Record<string, unknown>
 
@@ -40,8 +37,28 @@ export function setup() {
       },
     ],
     sessions: [
-      { _id: 's', ownerId: 'owner', folderId: 'a' },
-      { _id: 'child', ownerId: 'owner', parent: { sessionId: 's' } },
+      {
+        _id: 's',
+        ownerId: 'owner',
+        folderId: 'a',
+        tailSegmentId: 'seg_s',
+        segments: [{ segmentId: 'seg_s' }],
+      },
+      {
+        _id: 'child',
+        ownerId: 'owner',
+        parent: { sessionId: 's' },
+        tailSegmentId: 'seg_child',
+        segments: [{ segmentId: 'seg_child' }],
+      },
+    ],
+    messageSegments: [
+      { _id: 'seg_s', originSessionId: 's' },
+      { _id: 'seg_child', originSessionId: 'child' },
+    ],
+    sessionSegments: [
+      { _id: 'ss_s', sessionId: 's', segmentId: 'seg_s', order: 0 },
+      { _id: 'ss_child', sessionId: 'child', segmentId: 'seg_child', order: 0 },
     ],
     userSessions: [
       {
@@ -78,7 +95,13 @@ export function setup() {
       },
     ],
     messages: [
-      { _id: 'msg', sessionId: 's', status: 'done', content: 'Preserve me' },
+      {
+        _id: 'msg',
+        segmentId: 'seg_s',
+        position: '000000000000001!msg!2',
+        status: 'done',
+        content: 'Preserve me',
+      },
     ],
   }
   const row = (id: string) =>
@@ -95,8 +118,9 @@ export function setup() {
       Object.assign(row(id), patch)
     },
     delete: async (id: string) => {
-      for (const key in tables)
+      for (const key in tables) {
         tables[key] = tables[key]!.filter((item) => item._id !== id)
+      }
     },
     insert: async (table: string, fields: Row) => {
       const id = `${table}-${tables[table]?.length ?? 0}`
@@ -116,8 +140,7 @@ export function setup() {
       }
       const result = {
         withIndex: (_name: string, fn?: (query: typeof q) => unknown) => {
-          sortField =
-            _name === 'by_owner_pinned_order' ? 'pinnedAt' : 'position'
+          sortField = _name === 'by_owner_pinned_order' ? 'pinnedAt' : 'position'
           fn?.(q)
           return result
         },
@@ -134,12 +157,12 @@ export function setup() {
             .filter((item) =>
               equal.every(
                 ([field, expected]) => value(item, field) === expected,
-              ),
+              )
             )
             .sort(
               (a, b) =>
-                sortDirection *
-                (Number(a[sortField] ?? 0) - Number(b[sortField] ?? 0)),
+                sortDirection
+                * (Number(a[sortField] ?? 0) - Number(b[sortField] ?? 0)),
             ),
         take: async (count: number) => (await result.collect()).slice(0, count),
         unique: async () => (await result.collect())[0] ?? null,
@@ -167,16 +190,16 @@ export function commitArgs(
   input: FolderTransitionArgs,
   prepared: Awaited<ReturnType<typeof begin>>,
 ) {
-  if (prepared.kind !== 'prepared')
+  if (prepared.kind !== 'prepared') {
     throw new Error('Expected a prepared transition')
+  }
   return { subject: input.subject, token: input.token, plan: prepared.plan }
 }
 
 export function cancelArgs(input: FolderTransitionArgs) {
   const command = input.command
-  const target =
-    command.kind === 'move-session'
-      ? { kind: 'session' as const, id: command.sessionId }
-      : { kind: 'folder' as const, id: command.folderId }
+  const target = command.kind === 'move-session'
+    ? { kind: 'session' as const, id: command.sessionId }
+    : { kind: 'folder' as const, id: command.folderId }
   return { subject: input.subject, token: input.token, target }
 }

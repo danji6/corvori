@@ -80,10 +80,16 @@ export async function requestMentionYield(
       state: 'pending',
     }
 
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, [
-    ...row.parts,
-    part,
-  ])
+  await patchSegmentParts(
+    ctx,
+    stream.sessionId,
+    stream.state.processingMessageId,
+    row,
+    [
+      ...row.parts,
+      part,
+    ],
+  )
 
   if (immediate) {
     await completeImmediateYield(ctx, stream, target._id)

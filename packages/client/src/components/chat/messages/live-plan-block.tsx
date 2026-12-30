@@ -2,6 +2,7 @@ import { MarkdownRenderer } from '@/components/markdown/renderer'
 import { FileTextIcon } from '@/components/ui/icons'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { useMathMode } from '@/hooks/chat'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useIsAdmin } from '@/hooks/chat/tools'
 import { extractErrorMessage } from '@/lib/errors'
 import { toastError } from '@/lib/notifications'
@@ -21,14 +22,21 @@ type Draft = { revision: number; initial: string; content: string }
 type LivePlanBlockProps = PlanMenuTarget & { id: Id<'planPresentations'> }
 
 export function LivePlanBlock({ id, ...target }: LivePlanBlockProps) {
-  const plan = useQuery(api.plans.review, { presentationId: id })
-  const edit = useMutation(api.plans.editReview)
-  const approve = useMutation(api.plans.approveReview)
+  const sessionId = useActiveSessionId()
   const isAdmin = useIsAdmin()
   const math = useMathMode()
   const [draft, setDraft] = useState<Draft>()
   const [submitting, setSubmitting] = useState(false)
   const [saveError, setSaveError] = useState<string>()
+
+  const edit = useMutation(api.plans.editReview)
+  const approve = useMutation(api.plans.approveReview)
+  const plan = useQuery(
+    api.plans.review,
+    sessionId
+      ? { sessionId: sessionId as Id<'sessions'>, presentationId: id }
+      : 'skip',
+  )
 
   function startEditing() {
     if (!plan?.canEdit) return
@@ -37,11 +45,16 @@ export function LivePlanBlock({ id, ...target }: LivePlanBlockProps) {
   }
 
   async function save() {
-    if (!draft || submitting) return
+    if (!draft || submitting || !sessionId) return
     setSubmitting(true)
     setSaveError(undefined)
     try {
-      await edit({ presentationId: id, revision: draft.revision, content: draft.content })
+      await edit({
+        sessionId: sessionId as Id<'sessions'>,
+        presentationId: id,
+        revision: draft.revision,
+        content: draft.content,
+      })
       setDraft(undefined)
     } catch (error) {
       setSaveError(extractErrorMessage(error, 'Could not save the plan.'))
@@ -51,10 +64,14 @@ export function LivePlanBlock({ id, ...target }: LivePlanBlockProps) {
   }
 
   async function submitApproval() {
-    if (!plan?.canApprove || draft || submitting) return
+    if (!plan?.canApprove || draft || submitting || !sessionId) return
     setSubmitting(true)
     try {
-      await approve({ presentationId: id, revision: plan.revision })
+      await approve({
+        sessionId: sessionId as Id<'sessions'>,
+        presentationId: id,
+        revision: plan.revision,
+      })
     } catch (error) {
       toastError(error)
     } finally {

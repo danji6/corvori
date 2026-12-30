@@ -82,7 +82,7 @@ describe('message rows', () => {
       first: { sender: { type: 'user', id: 'user_1' } },
       reply: {
         sender: { type: 'user', id: 'user_1' },
-        replyTo: { sender: { type: 'agent', id: 'agent_1' }, text: 'quoted' },
+        replyQuotes: [{ sender: { type: 'agent', id: 'agent_1' }, text: 'quoted' }],
       },
     }
     const kinds = (groupBySender: boolean) =>

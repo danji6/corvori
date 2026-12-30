@@ -49,21 +49,22 @@ type StreamOutput = {
 
 type StreamBoundary = {
   contextBoundaryMessageId?: Id<'messages'>
+  contextBoundaryPosition?: string
   contextBoundaryCreationTime?: number
 }
 
 type ScheduleOptions =
   | {
-      kind?: 'pending'
-      delayMs?: number
-      fireAt?: number
-      resetAttempt?: boolean
-    }
+    kind?: 'pending'
+    delayMs?: number
+    fireAt?: number
+    resetAttempt?: boolean
+  }
   | {
-      kind: 'retrying'
-      retryAt: number
-      retryError: string
-    }
+    kind: 'retrying'
+    retryAt: number
+    retryError: string
+  }
 
 export function startsFreshResponse(stream: Doc<'streams'>) {
   if (stream.state.processingMessageId || isHistoricalTurn(stream.command)) {
@@ -102,8 +103,9 @@ export async function scheduleStream(
 ) {
   const stream = await ctx.db.get(streamId)
   if (!stream) error('Cannot schedule a missing stream', 409)
-  if (stream.state.phase === 'stopping')
+  if (stream.state.phase === 'stopping') {
     error('Cannot schedule a stopping stream', 409)
+  }
 
   await cancelScheduledExecution(ctx, stream)
 
@@ -118,10 +120,9 @@ export async function scheduleStream(
     if (deferred) return
   }
   const args = { streamId, generation }
-  const next =
-    options.kind === 'retrying'
-      ? await scheduleRetryState(ctx, stream, args, options)
-      : await schedulePendingState(ctx, stream, args, options)
+  const next = options.kind === 'retrying'
+    ? await scheduleRetryState(ctx, stream, args, options)
+    : await schedulePendingState(ctx, stream, args, options)
 
   await ctx.db.patch(streamId, { generation, ...next })
 }

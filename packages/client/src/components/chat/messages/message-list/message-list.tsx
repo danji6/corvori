@@ -18,6 +18,7 @@ import { hasMessageTarget } from '@/lib/chat/message-path'
 import { findPartRow, type MessageRow, omitReplyRow } from '@/lib/chat/rows'
 import { getSavedScroll } from '@/lib/chat/scroll-position-store'
 import { isOngoingStream } from '@/lib/chat/stream'
+import { createScrollViewport } from '@/lib/scroll-viewport'
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
@@ -40,6 +41,9 @@ export type MessageListProps = Omit<React.ComponentProps<'div'>, 'ref'> & {
   ref?: React.Ref<MessageListHandle>
   innerStyle?: React.CSSProperties
   showBackgrounds: boolean
+  scrollMode?: 'window' | 'element'
+  scrollbar?: boolean
+  onScrollbarNavigate?: () => void
   topPadding?: number
   bottomPadding?: number
   /** Extra dock padding that should be ignored for sticky bottom state. */
@@ -50,6 +54,7 @@ export type MessageListProps = Omit<React.ComponentProps<'div'>, 'ref'> & {
     event?: Event,
     autoScrolling?: boolean,
     extraBottomInset?: number,
+    scrollElement?: HTMLElement | null,
   ) => void
   onScrollSettle?: () => void
   onInitialPositionSettled?: () => void
@@ -63,6 +68,9 @@ export function MessageList({
   className,
   innerStyle,
   showBackgrounds,
+  scrollMode: viewportScrollMode = 'window',
+  scrollbar = false,
+  onScrollbarNavigate,
   topPadding,
   bottomPadding,
   extraBottomInset,
@@ -83,11 +91,17 @@ export function MessageList({
   const editingId = edit?.editingMessageId ?? null
   const editingAddress = edit?.editingAddress ?? undefined
   const replyQuoteRemoved = edit?.replyQuoteRemoved
+  const messageStore = useMessageStore()
+  const profile = useUserProfile()
+  const status = useChatStatus()
+  const invokedBy = useStreamInvokedBy()
+  const processingMessageId = useStreamProcessingMessageId()
+
   const rows = useMemo(() => {
     if (!editingId || !replyQuoteRemoved) return messageRows
     return omitReplyRow(messageRows, editingId)
   }, [editingId, messageRows, replyQuoteRemoved])
-  const messageStore = useMessageStore()
+
   const editingRowIndex = useMemo(() => {
     if (!editingId) return -1
     const message = messageStore.getMessage(editingId)
@@ -96,10 +110,6 @@ export function MessageList({
     const row = findPartRow(rows, message, record, editingAddress)
     return row ? rows.indexOf(row) : -1
   }, [editingAddress, editingId, rows, messageStore])
-  const profile = useUserProfile()
-  const status = useChatStatus()
-  const invokedBy = useStreamInvokedBy()
-  const processingMessageId = useStreamProcessingMessageId()
 
   const windowMeta = useWindowMetadata()
   const {
@@ -107,7 +117,7 @@ export function MessageList({
     canLoadOlder,
     canLoadNewer,
     isAtLiveTail,
-  } = windowMeta // prettier-ignore
+  } = windowMeta
 
   const {
     extendOlder,
@@ -115,7 +125,7 @@ export function MessageList({
     returnToLatest,
     returnToOldest,
     anchorAround,
-  } = useWindowControls() // prettier-ignore
+  } = useWindowControls()
 
   const shellSender = useRunningShellSender()
   const activityMessageId = processingMessageId
@@ -177,31 +187,33 @@ export function MessageList({
   const activeSessionId = useActiveSessionId()
   const activeSession = useActiveSession()
   const sessionId = activeSession?._id ?? activeSessionId ?? undefined
+
   const initialAlignBottom = useMemo(() => {
     if (
-      typeof window !== 'undefined'
+      viewportScrollMode === 'window'
+      && typeof window !== 'undefined'
       && hasMessageTarget(new URLSearchParams(window.location.search))
-    ) {
-      return false
-    }
+    ) return false
     const saved = sessionId ? getSavedScroll(userId, sessionId) : undefined
     return !saved || saved.following
-  }, [sessionId, userId])
+  }, [sessionId, userId, viewportScrollMode])
+
   const streamOngoing = isOngoingStream(status)
   const autoScroll = scrollMode === 'follow' || followOverride
-
   const isEditing = !!editingId
 
   const releaseFollowOverride = useCallback(() => {
     setFollowOverride(false)
   }, [])
 
-  const reportScroll = useCallback(
-    (event?: Event, autoScrolling = false) => {
-      onScrollChange?.(event, autoScrolling, extraBottomInset)
-    },
-    [extraBottomInset, onScrollChange],
-  )
+  const scrollElRef = useRef<HTMLElement | null>(null)
+  const reportScroll = useCallback((event?: Event, autoScrolling = false) => {
+    const fallbackEl = viewportScrollMode === 'element'
+      ? scrollElRef.current
+      : undefined
+    onScrollChange?.(event, autoScrolling, extraBottomInset, fallbackEl)
+  }, [extraBottomInset, onScrollChange, viewportScrollMode])
+
   const handlePositionChange = useCallback(
     (autoScrolling: boolean) => reportScroll(undefined, autoScrolling),
     [reportScroll],
@@ -215,7 +227,7 @@ export function MessageList({
     onFollowRelease: releaseFollowOverride,
     onPositionChange: handlePositionChange,
     bottomInset: bottomPadding ?? 0,
-    mode: 'window',
+    mode: viewportScrollMode,
   })
   const {
     coordinator,
@@ -232,6 +244,10 @@ export function MessageList({
   } = scroller
 
   useLayoutEffect(() => {
+    scrollElRef.current = scrollRef.current
+  })
+
+  useLayoutEffect(() => {
     coordinator.resumeFollow()
     return () => coordinator.cancel()
   }, [coordinator, sessionId])
@@ -245,10 +261,19 @@ export function MessageList({
 
   const virtuaRef = useRef<WindowVirtualizerHandle>(null)
 
+  const viewport = useMemo(
+    () => createScrollViewport(viewportScrollMode),
+    [viewportScrollMode],
+  )
+
   const docScrollRef = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    docScrollRef.current = document.documentElement
-  }, [])
+    const el = viewportScrollMode === 'element'
+      ? scrollRef.current
+      : document.documentElement
+    docScrollRef.current = el
+    viewport.setElement(el)
+  }, [viewportScrollMode, scrollRef, viewport])
 
   const rowsRef = useRef(rows)
   useLayoutEffect(() => {
@@ -264,6 +289,7 @@ export function MessageList({
     rowsRef,
     metaRef,
     docScrollRef,
+    viewport,
     topPadding: topPad,
   }
 
@@ -356,13 +382,15 @@ export function MessageList({
 
   useEffect(() => {
     if (!onScrollChange) return
-    window.addEventListener('scroll', handleScrollChange, { passive: true })
+    const removeScroll = viewport.addScrollListener(handleScrollChange, {
+      passive: true,
+    })
     window.addEventListener('resize', handleScrollChange, { passive: true })
     return () => {
-      window.removeEventListener('scroll', handleScrollChange)
+      removeScroll()
       window.removeEventListener('resize', handleScrollChange)
     }
-  }, [onScrollChange, handleScrollChange])
+  }, [onScrollChange, handleScrollChange, viewport])
 
   useEffect(() => {
     handleScrollChange()
@@ -385,6 +413,7 @@ export function MessageList({
     scrollRef,
     scrollUntilCondition,
     topPadding: topPad,
+    viewportTop: viewport.getViewportTop,
   })
 
   useLayoutEffect(() => {
@@ -453,7 +482,9 @@ export function MessageList({
     ],
   )
 
-  const navigationSession = desktop && !isEmpty ? activeSession?._id : undefined
+  const navigationSession = viewportScrollMode === 'window' && desktop && !isEmpty
+    ? activeSession?._id
+    : undefined
   const overlayInset = useMemo(
     () => ({ top: getNavPaddingPx(topPad), bottom: bottomPadding ?? 0 }),
     [topPad, bottomPadding],
@@ -464,7 +495,9 @@ export function MessageList({
       data-slot='message-list'
       data-navigation={navigationSession ? '' : undefined}
       data-message-backgrounds={showBackgrounds ? '' : undefined}
-      mode='window'
+      mode={viewportScrollMode}
+      scrollbar={scrollbar && viewportScrollMode === 'element'}
+      onScrollbarNavigate={onScrollbarNavigate}
       className={className}
       scrollRef={scrollRef as React.RefObject<HTMLDivElement>}
       bottomPadding={bottomPadding}
@@ -488,6 +521,7 @@ export function MessageList({
             revealed={revealed}
             contentReady={contentReady}
             isEmpty={isEmpty}
+            scrollMode={viewportScrollMode}
             overlayInset={overlayInset}
             emptyStyle={innerStyle}
             messages={{
@@ -495,6 +529,8 @@ export function MessageList({
               editingRowIndex,
               showBackgrounds,
               initialAlignBottom: initialAlignBottom && !revealed,
+              scrollMode: viewportScrollMode,
+              scrollContainerRef: scrollRef,
               hasHeaderContainer,
               innerStyle,
               topPadding,

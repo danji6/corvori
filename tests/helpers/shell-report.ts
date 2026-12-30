@@ -31,7 +31,10 @@ export function fakeCtx({
   const scheduled: Array<{ args: unknown[] }> = []
   const cancelled: unknown[] = []
   const byId = new Map<string, Row>(
-    [...docs, ...shellJobs, ...shellReferences].map((row) => [row._id, row]),
+    [...docs, ...shellJobs, ...shellReferences, ...messages].map((row) => [
+      row._id,
+      row,
+    ]),
   )
   const jobs = [...shellJobs]
 
@@ -41,8 +44,7 @@ export function fakeCtx({
       path
         .split('.')
         .reduce<unknown>(
-          (acc, key) =>
-            acc && typeof acc === 'object' ? (acc as Row)[key] : undefined,
+          (acc, key) => acc && typeof acc === 'object' ? (acc as Row)[key] : undefined,
           row,
         ),
     eq: (a: unknown, b: unknown) => a === b,
@@ -52,19 +54,43 @@ export function fakeCtx({
 
   const makeQuery = (table: string) => {
     const captured: Array<[string, unknown]> = []
+    const bounds: Array<
+      { op: 'gt' | 'gte' | 'lt' | 'lte'; field: string; value: unknown }
+    > = []
     const predicates: Array<(q: ReturnType<typeof filterFor>) => boolean> = []
     const q = {
       eq: (field: string, value: unknown) => {
         captured.push([field, value])
         return q
       },
-      gt: () => q,
-      lt: () => q,
-      gte: () => q,
-      lte: () => q,
+      gt: (field: string, value: unknown) => {
+        bounds.push({ op: 'gt', field, value })
+        return q
+      },
+      lt: (field: string, value: unknown) => {
+        bounds.push({ op: 'lt', field, value })
+        return q
+      },
+      gte: (field: string, value: unknown) => {
+        bounds.push({ op: 'gte', field, value })
+        return q
+      },
+      lte: (field: string, value: unknown) => {
+        bounds.push({ op: 'lte', field, value })
+        return q
+      },
     }
-    const value = (field: string) =>
-      captured.find(([name]) => name === field)?.[1]
+    const value = (field: string) => captured.find(([name]) => name === field)?.[1]
+
+    const matchesBounds = (row: Row) =>
+      bounds.every(({ op, field, value: expected }) => {
+        const actual = row[field]
+        if (actual === undefined || expected === undefined) return true
+        if (op === 'gt') return (actual as string) > (expected as string)
+        if (op === 'gte') return (actual as string) >= (expected as string)
+        if (op === 'lt') return (actual as string) < (expected as string)
+        return (actual as string) <= (expected as string)
+      })
 
     const chain = {
       withIndex: (_name: string, fn?: (query: typeof q) => unknown) => {
@@ -85,8 +111,8 @@ export function fakeCtx({
           const jobId = value('jobId')
           matched = jobs.filter(
             (row) =>
-              row.sessionId === value('sessionId') &&
-              (jobId === undefined || row.jobId === jobId),
+              row.sessionId === value('sessionId')
+              && (jobId === undefined || row.jobId === jobId),
           )
         } else if (table === 'shellReferences') {
           matched = shellReferences.filter((row) =>
@@ -96,9 +122,28 @@ export function fakeCtx({
           matched = sessionAgents
         } else if (table === 'streams') {
           matched = streamsBySession[String(value('sessionId'))] ?? []
+        } else if (table === 'sessionSegments') {
+          const sessionId = value('sessionId')
+          const doc = sessionId ? byId.get(String(sessionId)) : undefined
+          if (doc && Array.isArray(doc.segments)) {
+            matched = doc.segments.map((slice, order) => ({
+              _id: `ss_${doc._id}_${order}`,
+              sessionId: doc._id,
+              order,
+              ...(slice as Record<string, unknown>),
+            }))
+          } else if (sessionId === 'session_1') {
+            matched = [
+              { _id: 'ss_1', sessionId: 'session_1', segmentId: 'seg_1', order: 0 },
+            ]
+          }
         } else if (table === 'messages') {
-          matched = messages.filter(
-            (row) => row.sessionId === value('sessionId'),
+          const segId = value('segmentId')
+          const sessId = value('sessionId')
+          matched = messages.filter((row) =>
+            segId !== undefined
+              ? (row.segmentId ?? 'seg_1') === segId
+              : row.sessionId === sessId
           )
           const senderType = value('sender.type')
           if (senderType !== undefined) {
@@ -106,18 +151,25 @@ export function fakeCtx({
               (row) => (row.sender as Row | undefined)?.type === senderType,
             )
           }
-          matched.sort(
-            (a, b) => Number(a._creationTime) - Number(b._creationTime),
+          matched = matched.filter(matchesBounds)
+          matched.sort((a, b) =>
+            a.position && b.position
+              ? String(a.position) < String(b.position)
+                ? -1
+                : String(a.position) > String(b.position)
+                ? 1
+                : 0
+              : Number(a._creationTime) - Number(b._creationTime)
           )
         } else if (table === 'sessions') {
           matched = docs.filter(
             (row) =>
-              (row.parent as Row | undefined)?.sessionId ===
-              value('parent.sessionId'),
+              (row.parent as Row | undefined)?.sessionId
+              === value('parent.sessionId'),
           )
         }
         return matched.filter((row) =>
-          predicates.every((predicate) => predicate(filterFor(row))),
+          predicates.every((predicate) => predicate(filterFor(row)))
         )
       },
     }
@@ -167,6 +219,8 @@ export const session = {
   ownerId: owner,
   activeAgentId: 'agent_coder',
   workspace: { workspaceId: 'ws_1', label: 'ws' },
+  tailSegmentId: 'seg_1',
+  segments: [{ segmentId: 'seg_1' }],
 }
 
 export const agentLink = {

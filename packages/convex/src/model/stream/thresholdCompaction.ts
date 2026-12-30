@@ -22,6 +22,8 @@ import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { getSavedModel } from '../provider/providers'
 import { cancel as cancelEvent, consume as consumeEvent } from '../scheduledEvents'
+import { applyPositionRange } from '../session/segmentReader'
+import { clipSlices, getSessionSegments } from '../session/segments'
 import { patchState } from '../session/state'
 import { hasPendingShellWait } from '../shell/waits'
 import { ownsExecution, scheduleStream } from './execution'
@@ -134,37 +136,50 @@ async function findCompactionBoundary(
   { message, hasOutput }: CompactionOutput,
 ) {
   const { floor } = await resolveHistoryBoundary(ctx, stream)
-  if (hasOutput && message._creationTime > floor) {
+  if (hasOutput && message.position > floor) {
     const inputBoundary = stream.contextBoundaryMessageId
     if (
       inputBoundary
-      && (stream.contextBoundaryCreationTime ?? 0) > message._creationTime
+      && stream.contextBoundaryPosition
+      && stream.contextBoundaryPosition > message.position
     ) {
       return (await ctx.db.get(inputBoundary)) ?? message
     }
     return message
   }
 
-  const upper = stream.contextBoundaryCreationTime
+  const upper = stream.contextBoundaryPosition
   if (upper === undefined || upper <= floor) return null
 
-  return ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('status', 'done')
-        .eq('contextEligible', true)
-        .gt('_creationTime', floor)
-        .lte('_creationTime', upper))
-    .filter((q) =>
-      q.and(
-        q.eq(q.field('role'), 'assistant'),
-        q.neq(q.field('type'), 'summary'),
-      )
-    )
-    .order('desc')
-    .first()
+  const slices = await getSessionSegments(ctx, stream.sessionId)
+  const clipped = [
+    ...clipSlices(slices, {
+      lower: floor,
+      lowerInclusive: false,
+      upper,
+      upperInclusive: true,
+    }),
+  ].reverse()
+
+  for (const slice of clipped) {
+    const query = ctx.db
+      .query('messages')
+      .withIndex('by_segmentId_status_contextEligible_position',
+        (q) =>
+          applyPositionRange(
+            q
+              .eq('segmentId', slice.segmentId)
+              .eq('status', 'done')
+              .eq('contextEligible', true),
+            slice,
+          ))
+      .order('desc')
+
+    for await (const row of query) {
+      if (row.role === 'assistant' && row.type !== 'summary') return row
+    }
+  }
+  return null
 }
 
 type CompactionSnapshot = NonNullable<Awaited<ReturnType<typeof compactionSnapshot>>>
@@ -189,11 +204,13 @@ export async function startStepCompaction(
     },
     state: { phase: 'reserved', ...output },
     contextBoundaryMessageId: boundary._id,
+    contextBoundaryPosition: boundary.position,
     contextBoundaryCreationTime: boundary._creationTime,
     providerContinuity: undefined,
   })
   await ctx.db.patch(output.processingMessageId, {
     type: 'summary',
+    summaryBoundaryPosition: boundary.position,
     summaryBoundaryCreationTime: boundary._creationTime,
   })
   await scheduleStream(ctx, stream._id, { resetAttempt: true })
@@ -207,8 +224,12 @@ async function announceStepCompaction(
 ) {
   const event = await scheduledCompactForStream(ctx, stream)
   if (manual) {
-    if (event) await cancelEvent(ctx, event, 'Replaced by /compact')
-    if (manual.messageId) await markCommandChip(ctx, manual.messageId, 'ran')
+    if (event) {
+      await cancelEvent(ctx, event, 'Replaced by /compact')
+    }
+    if (manual.messageId) {
+      await markCommandChip(ctx, manual.messageId, 'ran', undefined, stream.sessionId)
+    }
     return
   }
   if (event) {
@@ -242,12 +263,14 @@ async function prepareSummaryOutput(
 
   const parts = finalizeMessageParts(row.parts)
   await finalizeTurn(ctx, {
+    sessionId: stream.sessionId,
     message,
     row,
     parts,
     metadata: row.metadata,
   })
   await reserveSegmentEvaluation(ctx, {
+    sessionId: stream.sessionId,
     messageId: message._id,
     invokerId: invokedBy,
     parts,
@@ -257,7 +280,7 @@ async function prepareSummaryOutput(
   const output = await insertMessage(
     ctx,
     {
-      sessionId: message.sessionId,
+      sessionId: stream.sessionId,
       sender: message.sender,
       role: 'assistant',
       status: 'processing',
@@ -292,9 +315,9 @@ async function clearPreparedRecall(
 async function detachContextNotes(ctx: MutationCtx, message: Doc<'messages'>) {
   const notes = await ctx.db
     .query('messages')
-    .withIndex('by_sessionId_contextAnchor', (q) =>
+    .withIndex('by_segmentId_contextAnchor', (q) =>
       q
-        .eq('sessionId', message.sessionId)
+        .eq('segmentId', message.segmentId)
         .eq('extra.anchorMessageId', message._id))
     .collect()
   for (const note of notes) {

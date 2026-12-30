@@ -1,6 +1,6 @@
 import { managedHomePath } from '@cv/core/skills/home-path'
-import { createReadStream, createWriteStream, realpathSync } from 'node:fs'
-import { chmod, lstat, mkdir, opendir, realpath, stat } from 'node:fs/promises'
+import { constants as fsConstants, createReadStream, createWriteStream, realpathSync } from 'node:fs'
+import { chmod, copyFile, lstat, mkdir, opendir, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
@@ -31,8 +31,9 @@ export function dataRoot() {
 }
 
 export function identifier(value: string) {
-  if (!/^[a-zA-Z0-9_-]+$/.test(value))
+  if (!/^[a-zA-Z0-9_-]+$/.test(value)) {
     throw new Error('Invalid storage identity')
+  }
   return value
 }
 
@@ -56,8 +57,9 @@ export function restorePath(stored: string) {
   if (path.isAbsolute(stored)) return stored
   const root = dataRoot()
   const target = path.resolve(root, stored)
-  if (!inside(root, target))
+  if (!inside(root, target)) {
     throw new Error('Stored path escapes server storage')
+  }
   return target
 }
 
@@ -90,9 +92,9 @@ export function operationRoot(id: string) {
 export function inside(root: string, target: string) {
   const relative = path.relative(root, target)
   return (
-    !path.isAbsolute(relative) &&
-    relative !== '..' &&
-    !relative.startsWith(`..${path.sep}`)
+    !path.isAbsolute(relative)
+    && relative !== '..'
+    && !relative.startsWith(`..${path.sep}`)
   )
 }
 
@@ -103,8 +105,9 @@ export async function assertPlainPath(target: string) {
   for (const part of parts) {
     current = path.join(current, part)
     try {
-      if ((await lstat(current)).isSymbolicLink())
+      if ((await lstat(current)).isSymbolicLink()) {
         throw new Error(`Symlink is not supported: ${current}`)
+      }
     } catch (error) {
       if (!isMissing(error)) throw error
     }
@@ -131,13 +134,13 @@ export async function resolveHome(
 
   const root = await realpath(requested)
   await assertPlainPath(root)
-  if (!(await stat(root)).isDirectory())
+  if (!(await stat(root)).isDirectory()) {
     throw new Error('Personal home must be a directory')
+  }
 
-  const insideData =
-    override &&
-    inside(dataRoot(), root) &&
-    root !== managedHome(ownerId, agentId)
+  const insideData = override
+    && inside(dataRoot(), root)
+    && root !== managedHome(ownerId, agentId)
   if (insideData) throw new Error('Custom homes cannot overlap server storage')
 
   return root
@@ -145,8 +148,9 @@ export async function resolveHome(
 
 /** Copies one entry at a time, with bounded memory and no replacement of targets. */
 export async function copyTree(source: string, target: string) {
-  if (inside(path.resolve(source), path.resolve(target)))
+  if (inside(path.resolve(source), path.resolve(target))) {
     throw new Error('Copy destination must not be inside its source directory')
+  }
 
   await assertPlainPath(source)
   await assertPlainPath(target)
@@ -163,16 +167,49 @@ export async function copyTree(source: string, target: string) {
     await chmod(target, (info.mode & 0o777) | 0o700)
   } else if (info.isFile()) {
     await mkdir(path.dirname(target), { recursive: true })
-    await pipeline(
-      createReadStream(source),
-      createWriteStream(target, {
-        flags: 'wx',
-        mode: (info.mode & 0o777) | 0o600,
-      }),
-    )
+    await copyRegularFile(source, target, (info.mode & 0o777) | 0o600)
   } else {
     throw new Error(
       `Only regular files and directories can be copied: ${source}`,
     )
   }
+}
+
+const REFLINK_FALLBACK_CODES = new Set([
+  'ENOTSUP',
+  'EOPNOTSUPP',
+  'EXDEV',
+  'EINVAL',
+  'ENOSYS',
+  'EPERM',
+  'ENOTTY',
+])
+
+/** Clones a regular file via CoW reflink when supported, falling back to streaming copy. */
+async function copyRegularFile(source: string, target: string, mode: number) {
+  try {
+    await copyFile(
+      source,
+      target,
+      fsConstants.COPYFILE_EXCL | fsConstants.COPYFILE_FICLONE_FORCE,
+    )
+    await chmod(target, mode)
+    return
+  } catch (error) {
+    if (!isReflinkFallbackError(error)) throw error
+  }
+
+  await pipeline(
+    createReadStream(source),
+    createWriteStream(target, { flags: 'wx', mode }),
+  )
+}
+
+function isReflinkFallbackError(error: unknown): boolean {
+  return (
+    error instanceof Error
+    && 'code' in error
+    && typeof error.code === 'string'
+    && REFLINK_FALLBACK_CODES.has(error.code)
+  )
 }

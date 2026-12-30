@@ -1,5 +1,5 @@
 import { useMessageStore } from '@/hooks/chat/messages'
-import { useActiveSession } from '@/hooks/chat/session'
+import { useActiveSession, useActiveSessionId } from '@/hooks/chat/session'
 import { useStreamStore } from '@/hooks/chat/stream'
 import { flattenWindowPages } from '@/lib/chat/message-window-pages'
 import { attachmentPartSelection, type PartAddress } from '@/lib/chat/parts'
@@ -14,9 +14,7 @@ import { useMutation } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { useCallback } from 'react'
 
-type WindowMessage = FunctionReturnType<
-  typeof api.chat.messagesWindow
->['page'][number]
+type WindowMessage = FunctionReturnType<typeof api.chat.messagesWindow>['page'][number]
 
 export function useAbortStream() {
   const session = useActiveSession()
@@ -53,18 +51,24 @@ export function useAbortStream() {
 }
 
 export function useDeleteMessage() {
+  const sessionId = useActiveSessionId()
   const messageStore = useMessageStore()
   const deleteMutation = useMutation(
     api.chat.deleteMessage,
-  ).withOptimisticUpdate((store, { messageId, groupMembers = [] }) => {
+  ).withOptimisticUpdate((store, { sessionId, messageId, groupMembers = [] }) => {
     const selected = new Set([messageId, ...groupMembers])
-    updateMessagePages(store,
-      (page) => page.filter((message) => !selected.has(message._id)))
+    updateMessagePages(
+      store,
+      sessionId,
+      (page) => page.filter((message) => !selected.has(message._id)),
+    )
   })
 
   return useCallback(
     async (id: string, groupMembers?: string[]) => {
+      if (!sessionId) return
       await deleteMutation({
+        sessionId: sessionId as Id<'sessions'>,
         messageId: id as Id<'messages'>,
         groupMembers: groupMembers as Id<'messages'>[] | undefined,
       })
@@ -72,15 +76,18 @@ export function useDeleteMessage() {
         messageStore.evict(member)
       }
     },
-    [deleteMutation, messageStore],
+    [deleteMutation, messageStore, sessionId],
   )
 }
 
 export function useDeleteMessagesFrom() {
+  const sessionId = useActiveSessionId()
   const deleteMutation = useMutation(
     api.chat.deleteMessagesFrom,
-  ).withOptimisticUpdate((store, { messageId, from }) => {
-    const queries = store.getAllQueries(api.chat.messagesWindow)
+  ).withOptimisticUpdate((store, { sessionId, messageId, from }) => {
+    const queries = store
+      .getAllQueries(api.chat.messagesWindow)
+      .filter((query) => query.args.sessionId === sessionId)
     const owner = queries.find(({ value }) =>
       value?.page.some(
         (message) =>
@@ -94,17 +101,13 @@ export function useDeleteMessagesFrom() {
             )),
       )
     )
-    const anchor = owner?.value?.page.find(
-      (message) => message._id === messageId,
-    )
+    const anchor = owner?.value?.page.find((message) => message._id === messageId)
     if (!owner || !anchor) return
     const start = from?.addresses[0]
     const remove = partRemovalFilter([], start)
 
     for (const query of queries) {
-      if (!query.value || query.args.sessionId !== owner.args.sessionId) {
-        continue
-      }
+      if (!query.value) continue
       const previous = query.value.page
       const last = previous.at(-1)
       if (!last || last.position < anchor.position) continue
@@ -131,24 +134,35 @@ export function useDeleteMessagesFrom() {
   })
 
   return useCallback(
-    (id: string, from?: DeleteMessagesFromArgs['from']) =>
-      deleteMutation({ messageId: id as Id<'messages'>, from }),
-    [deleteMutation],
+    async (id: string, from?: DeleteMessagesFromArgs['from']) => {
+      if (!sessionId) return
+      return deleteMutation({
+        sessionId: sessionId as Id<'sessions'>,
+        messageId: id as Id<'messages'>,
+        from,
+      })
+    },
+    [deleteMutation, sessionId],
   )
 }
 
 export function useEditMessage() {
+  const sessionId = useActiveSessionId()
   const messageStore = useMessageStore()
+
   const editMutation = useMutation(api.chat.editMessage).withOptimisticUpdate(
-    (store, { messageId, content }) => {
+    (store, { sessionId, messageId, content }) => {
       if (content === undefined) return
       if (!content.trim()) {
-        updateMessagePages(store,
-          (page) => page.filter((message) => message._id !== messageId))
+        updateMessagePages(
+          store,
+          sessionId,
+          (page) => page.filter((message) => message._id !== messageId),
+        )
         return
       }
 
-      updateMessagePages(store, (page) =>
+      updateMessagePages(store, sessionId, (page) =>
         page.map((message) => {
           if (message._id !== messageId) return message
           const parts = [{ type: 'text', text: content }]
@@ -182,31 +196,36 @@ export function useEditMessage() {
 
   return useCallback(
     async (id: string, content?: string, removeReplyQuote?: true) => {
+      if (!sessionId) return
       const deleted = await editMutation({
+        sessionId: sessionId as Id<'sessions'>,
         messageId: id as Id<'messages'>,
         content,
         removeReplyQuote,
       })
       if (deleted) messageStore.evict(id)
     },
-    [editMutation, messageStore],
+    [editMutation, messageStore, sessionId],
   )
 }
 
 export function useEditMessagePart() {
+  const sessionId = useActiveSessionId()
   const messageStore = useMessageStore()
-  const editMutation = useMutation(
-    api.chat.editMessagePart,
-  ).withOptimisticUpdate(
-    (store, { messageId, segmentIndex, partIndex, text }) => {
+
+  const editMutation = useMutation(api.chat.editMessagePart).withOptimisticUpdate(
+    (store, { sessionId, messageId, segmentIndex, partIndex, text }) => {
       if (!text.trim()) {
         removeMessagePartsFromPages(store, {
+          sessionId,
           messageId,
           addresses: [{ segmentIndex, partIndex }],
         })
         return
       }
-      updateMessagePages(store,
+      updateMessagePages(
+        store,
+        sessionId,
         (page) =>
           page.map((message) =>
             message._id === messageId
@@ -226,105 +245,120 @@ export function useEditMessagePart() {
                 ),
               }
               : message
-          ))
+          ),
+      )
     },
   )
 
-  return useCallback(
-    async (
-      id: string,
-      address: PartAddress,
-      text: string,
-      removeReplyQuote?: true,
-    ) => {
-      const deleted = await editMutation({
-        messageId: id as Id<'messages'>,
-        segmentIndex: address.segmentIndex,
-        partIndex: address.partIndex,
-        text,
-        removeReplyQuote,
-      })
-      if (deleted) messageStore.evict(id)
-    },
-    [editMutation, messageStore],
-  )
+  return useCallback(async (
+    id: string,
+    address: PartAddress,
+    text: string,
+    removeReplyQuote?: true,
+  ) => {
+    if (!sessionId) return
+    const result = await editMutation({
+      sessionId: sessionId as Id<'sessions'>,
+      messageId: id as Id<'messages'>,
+      segmentIndex: address.segmentIndex,
+      partIndex: address.partIndex,
+      text,
+      removeReplyQuote,
+    })
+    if (result.deleted) messageStore.evict(id)
+  }, [editMutation, messageStore, sessionId])
 }
 
 export function useDeleteMessageParts() {
+  const sessionId = useActiveSessionId()
   const messageStore = useMessageStore()
-  const deleteMutation = useMutation(
-    api.chat.deleteMessageParts,
-  ).withOptimisticUpdate(removeMessagePartsFromPages)
+  const deleteMutation = useMutation(api.chat.deleteMessageParts)
+    .withOptimisticUpdate(removeMessagePartsFromPages)
 
-  return useCallback(
-    async (args: DeleteMessagePartsArgs) => {
-      if (await deleteMutation(args)) messageStore.evict(args.messageId)
-    },
-    [deleteMutation, messageStore],
-  )
+  return useCallback(async (args: Omit<DeleteMessagePartsArgs, 'sessionId'>) => {
+    if (!sessionId) return
+    if (
+      await deleteMutation({
+        ...args,
+        sessionId: sessionId as Id<'sessions'>,
+      })
+    ) messageStore.evict(args.messageId)
+  }, [deleteMutation, messageStore, sessionId])
 }
 
 export function useDeleteMessageAttachment() {
+  const sessionId = useActiveSessionId()
   const messageStore = useMessageStore()
-  const remove = useMutation(
-    api.chat.deleteMessageAttachment,
-  ).withOptimisticUpdate((store, args) => {
-    removeMessagePartsFromPages(store, {
-      messageId: args.messageId,
-      ...attachmentPartSelection(args),
+  const remove = useMutation(api.chat.deleteMessageAttachment)
+    .withOptimisticUpdate((store, args) => {
+      removeMessagePartsFromPages(store, {
+        sessionId: args.sessionId,
+        messageId: args.messageId,
+        ...attachmentPartSelection(args),
+      })
     })
-  })
 
-  return useCallback(
-    async (args: DeleteMessageAttachmentArgs) => {
-      if (await remove(args)) messageStore.evict(args.messageId)
-    },
-    [messageStore, remove],
-  )
+  return useCallback(async (args: Omit<DeleteMessageAttachmentArgs, 'sessionId'>) => {
+    if (!sessionId) return
+    if (
+      await remove({
+        ...args,
+        sessionId: sessionId as Id<'sessions'>,
+      })
+    ) messageStore.evict(args.messageId)
+  }, [messageStore, remove, sessionId])
 }
 
 export function useDeleteWorkGroup() {
+  const sessionId = useActiveSessionId()
   const messageStore = useMessageStore()
-  const remove = useMutation(api.chat.deleteWorkGroup).withOptimisticUpdate(
-    removeWorkGroupFromPages,
-  )
+  const remove = useMutation(api.chat.deleteWorkGroup)
+    .withOptimisticUpdate(removeWorkGroupFromPages)
 
-  return useCallback(
-    async (args: DeleteWorkGroupArgs) => {
-      for (const id of await remove(args)) messageStore.evict(id)
-    },
-    [messageStore, remove],
-  )
+  return useCallback(async (args: Omit<DeleteWorkGroupArgs, 'sessionId'>) => {
+    if (!sessionId) return
+    const deleted = await remove({
+      ...args,
+      sessionId: sessionId as Id<'sessions'>,
+    })
+    for (const id of deleted) messageStore.evict(id)
+  }, [messageStore, remove, sessionId])
 }
 
 export function useRetryMessage() {
+  const sessionId = useActiveSessionId()
   const retry = useMutation(api.chat.retryMessage)
 
-  return useCallback(
-    (id: string) => {
-      retry({ messageId: id as Id<'messages'> }).catch(console.error)
-    },
-    [retry],
-  )
+  return useCallback((id: string) => {
+    if (!sessionId) return
+    retry({
+      sessionId: sessionId as Id<'sessions'>,
+      messageId: id as Id<'messages'>,
+    }).catch(console.error)
+  }, [retry, sessionId])
 }
 
 export function useSelectMessageVersion() {
+  const sessionId = useActiveSessionId()
   const select = useMutation(api.chat.selectMessageVersion)
 
-  return useCallback(
-    (id: string, version: number) => {
-      select({ messageId: id as Id<'messages'>, version }).catch(console.error)
-    },
-    [select],
-  )
+  return useCallback((id: string, version: number) => {
+    if (!sessionId) return
+    select({
+      sessionId: sessionId as Id<'sessions'>,
+      messageId: id as Id<'messages'>,
+      version,
+    }).catch(console.error)
+  }, [select, sessionId])
 }
 
 function removeMessagePartsFromPages(
   store: OptimisticLocalStore,
-  { messageId, addresses, from, expected }: DeleteMessagePartsArgs,
+  { sessionId, messageId, addresses, from, expected }: DeleteMessagePartsArgs,
 ) {
   const remove = partRemovalFilter(addresses, from)
-  updateMessagePages(store, (page) =>
+
+  updateMessagePages(store, sessionId, (page) =>
     page.flatMap((message) => {
       if (message._id !== messageId) return [message]
       if (
@@ -342,9 +376,11 @@ function removeMessagePartsFromPages(
 
 function removeWorkGroupFromPages(
   store: OptimisticLocalStore,
-  { selections }: DeleteWorkGroupArgs,
+  { sessionId, selections }: DeleteWorkGroupArgs,
 ) {
-  const pages = store.getAllQueries(api.chat.messagesWindow)
+  const pages = store
+    .getAllQueries(api.chat.messagesWindow)
+    .filter((query) => query.args.sessionId === sessionId)
     .flatMap(({ value }) => value ?? [])
   const messages = new Map(
     flattenWindowPages(pages).map((message) => [message._id, message]),
@@ -367,7 +403,7 @@ function removeWorkGroupFromPages(
     removals.set(messageId, partRemovalFilter(addresses))
   }
 
-  updateMessagePages(store, (page) => page.flatMap((message) => {
+  updateMessagePages(store, sessionId, (page) => page.flatMap((message) => {
     const remove = removals.get(message._id)
     return remove
       ? retainedMessageParts(message, remove, message.hasNewerSegments)
@@ -381,40 +417,38 @@ function retainedMessageParts(
   hasNewerSegments: boolean,
 ): WindowMessage[] {
   const segments = message.segments.flatMap((segment) => {
-    const parts = segment.parts.filter(
-      (_, i) => !remove(segment.segmentIndex, i),
-    )
+    const parts = segment.parts.filter((_, i) => !remove(segment.segmentIndex, i))
     if (!parts.length) return []
     if (parts.length === segment.parts.length) return [segment]
-    return [
-      {
-        ...segment,
-        parts,
-        sizeBytes: serializedSize(parts) + serializedSize(segment.linkPreviews),
-      },
-    ]
+    return [{
+      ...segment,
+      parts,
+      sizeBytes: serializedSize(parts) + serializedSize(segment.linkPreviews),
+    }]
   })
+
   if (!segments.length) return []
   if (
     !message.hasOlderSegments
     && !hasNewerSegments
     && !segments.some((s) => s.parts.some(isMessageContent))
   ) return []
-  return [
-    {
-      ...message,
-      segments,
-      hasNewerSegments,
-      sizeBytes: segments.reduce((sum, s) => sum + s.sizeBytes, 0),
-    },
-  ]
+
+  return [{
+    ...message,
+    segments,
+    hasNewerSegments,
+    sizeBytes: segments.reduce((sum, s) => sum + s.sizeBytes, 0),
+  }]
 }
 
 function updateMessagePages(
   store: OptimisticLocalStore,
+  sessionId: Id<'sessions'>,
   updatePage: (page: WindowMessage[]) => WindowMessage[],
 ) {
   for (const query of store.getAllQueries(api.chat.messagesWindow)) {
+    if (query.args.sessionId !== sessionId) continue
     const value = query.value
     if (!value) continue
     const page = updatePage(value.page)

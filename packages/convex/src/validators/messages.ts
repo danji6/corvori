@@ -37,6 +37,7 @@ export const messageTypeValidator = v.union(
   v.literal('command'),
   v.literal('mode'),
   v.literal('presence'),
+  v.literal('sideChat'),
 )
 
 export const messageStatusValidator = v.union(
@@ -118,6 +119,17 @@ export const presenceExtraValidator = v.object({
   name: v.string(),
 })
 
+export const sideChatPhaseValidator = v.union(
+  v.literal('started'),
+  v.literal('promoted'),
+)
+export type SideChatPhase = Infer<typeof sideChatPhaseValidator>
+
+/** Marks a side-chat lifecycle boundary in conversation history. */
+export const sideChatExtraValidator = v.object({
+  phase: sideChatPhaseValidator,
+})
+
 /** Addresses one part within a message's selected version. */
 export const partAddressValidator = v.object({
   segmentIndex: v.number(),
@@ -140,6 +152,8 @@ export const replyQuoteValidator = v.object({
     v.object({
       id: v.id('messages'),
       creationTime: v.number(),
+      /** CoW-stable message position for resolving quotes after segment splits. */
+      position: v.optional(v.string()),
       /** The quoted text block; absent for message-wide or older replies. */
       part: v.optional(partAddressValidator),
     }),
@@ -165,8 +179,9 @@ export type ReplyReference = Infer<typeof replyReferenceValidator>
 /** Indexed links for quotes in multi-reference messages. */
 export const messageQuoteLinkSchema = v.object({
   messageId: v.id('messages'),
-  sessionId: v.id('sessions'),
+  segmentId: v.id('messageSegments'),
   sourceId: v.optional(v.id('messages')),
+  sourcePosition: v.optional(v.string()),
   sender: messageSenderValidator,
 })
 
@@ -176,6 +191,7 @@ export const messageExtraValidator = v.union(
   skillsExtraValidator,
   modeExtraValidator,
   presenceExtraValidator,
+  sideChatExtraValidator,
   commandExtraValidator,
   shellReportExtraValidator,
 )
@@ -244,12 +260,6 @@ export const sendMessageArgsValidator = v.object({
   passive: v.optional(v.boolean()),
   /** Disambiguation hints from the composer's `@mention` picker. */
   mentions: v.optional(v.array(messageMentionHintValidator)),
-  /** The message this one replies to, quoted above its content. */
-  replyToId: v.optional(v.id('messages')),
-  /** A selected text block; absent for message-wide replies. */
-  replyToPart: v.optional(partAddressValidator),
-  /** Highlighted text from one or more blocks in the quoted message. */
-  replyToSelection: v.optional(replySelectionValidator),
   replyReferences: v.optional(v.array(replyReferenceValidator)),
   attachments: v.optional(
     v.array(
@@ -311,11 +321,14 @@ export const messagesWindowArgsValidator = v.object({
       upper: v.optional(messageWindowEdge),
     }),
   ),
+  /** Exclude messages at or before this position (e.g. side-chat branch context). */
+  afterPosition: v.optional(v.string()),
 })
 
 export type MessageWindowArgs = Infer<typeof messagesWindowArgsValidator>
 
 export const editMessageArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   content: v.optional(v.string()),
   removeReplyQuote: v.optional(v.literal(true)),
@@ -324,6 +337,7 @@ export const editMessageArgsValidator = v.object({
 export type EditMessageArgs = Infer<typeof editMessageArgsValidator>
 
 export const editMessagePartArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   segmentIndex: v.number(),
   partIndex: v.number(),
@@ -346,6 +360,7 @@ const addressedPartSelectionValidator = v.object({
 })
 
 export const deleteMessagesFromArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   from: v.optional(addressedPartSelectionValidator),
 })
@@ -353,6 +368,7 @@ export const deleteMessagesFromArgsValidator = v.object({
 export type DeleteMessagesFromArgs = Infer<typeof deleteMessagesFromArgsValidator>
 
 export const deleteMessagePartsArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   addresses: v.array(partAddressValidator),
   expected: v.optional(partSelectionValidator),
@@ -362,6 +378,7 @@ export const deleteMessagePartsArgsValidator = v.object({
 export type DeleteMessagePartsArgs = Infer<typeof deleteMessagePartsArgsValidator>
 
 export const deleteWorkGroupArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   selections: v.array(
     v.object({
       messageId: v.id('messages'),
@@ -373,6 +390,7 @@ export const deleteWorkGroupArgsValidator = v.object({
 export type DeleteWorkGroupArgs = Infer<typeof deleteWorkGroupArgsValidator>
 
 export const deleteMessageAttachmentArgsValidator = v.object({
+  sessionId: v.id('sessions'),
   messageId: v.id('messages'),
   address: partAddressValidator,
   expectedVersion: v.number(),
@@ -421,7 +439,7 @@ export type AnswerQuestionsArgs = Infer<typeof answerQuestionsArgsValidator>
 
 /** A session message and metadata for its selected content version. */
 export const messageSchema = v.object({
-  sessionId: v.id('sessions'),
+  segmentId: v.id('messageSegments'),
   /** Correlates a client send with its confirmed transcript rows. */
   clientSendId: v.optional(v.string()),
   /** Sortable key for this message's place in the session transcript. */
@@ -437,9 +455,10 @@ export const messageSchema = v.object({
   hidden: v.optional(v.boolean()),
   /** Extra payload keyed by `type` (see MessageExtra). */
   extra: v.optional(messageExtraValidator),
-  replyTo: v.optional(replyQuoteValidator),
   replyQuotes: v.optional(v.array(replyQuoteValidator)),
-  /** Last transcript row represented by a completed summary. */
+  /** Last transcript row represented by a completed summary (position key). */
+  summaryBoundaryPosition: v.optional(v.string()),
+  /** Legacy summary boundary kept optional for existing summary rows. */
   summaryBoundaryCreationTime: v.optional(v.number()),
   selectedVersion: v.number(),
   versionCount: v.number(),
@@ -462,7 +481,7 @@ export const messageContentSchema = v.object({
   promptEvaluationId: v.optional(v.id('promptEvaluations')),
   messageId: v.id('messages'),
   /** Denormalized for the search index filter. */
-  sessionId: v.id('sessions'),
+  segmentId: v.id('messageSegments'),
   /** The version of this message, starting from 1. */
   version: v.number(),
   /** This segment's index, starting from 0. Gaps allowed after part deletion. */

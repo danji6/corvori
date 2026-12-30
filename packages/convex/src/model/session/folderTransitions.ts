@@ -4,70 +4,30 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { requireRole } from '../../functions'
-import type {
-  FolderCommand,
-  FolderCommitArgs,
-  FolderCommitPlan,
-  FolderLockTarget,
-  FolderTransitionArgs,
-} from '../../validators/folders'
-import {
-  getSessionWithWorkspace,
-  requireFolder,
-  workspaceKey,
-} from './folderContext'
-import {
-  commitMove,
-  describeMove,
-  finishMove,
-  validateMove,
-} from './folderMoves'
-import {
-  assertSessionsUnlocked,
-  assertTransitionActive,
-  ownsTransition,
-  transitionUser,
-} from './folderTransitionLocks'
-import {
-  assertSessionsIdle,
-  invalidateWorkspaces,
-  placeSession,
-  sessionFamilies,
-} from './folderTransitionSessions'
-import {
-  branchSessions,
-  folderWorkspace,
-  getFolderBranch,
-  readFolderTrail,
-} from './folderTree'
+import type { FolderCommand, FolderCommitArgs, FolderCommitPlan, FolderLockTarget, FolderTransitionArgs } from '../../validators/folders'
+import { getSessionWithWorkspace, requireFolder, workspaceKey } from './folderContext'
+import { commitMove, describeMove, finishMove, validateMove } from './folderMoves'
+import { assertSessionsUnlocked, assertTransitionActive, ownsTransition, transitionUser } from './folderTransitionLocks'
+import { assertSessionsIdle, invalidateWorkspaces, placeSession, sessionFamilies } from './folderTransitionSessions'
+import { branchSessions, folderWorkspace, getFolderBranch, readFolderTrail } from './folderTree'
 import { requireMember } from './memberships'
-import {
-  assertNoSharedSessions,
-  clearSharedFolder,
-  moveSharedSession,
-} from './personalFolders'
+import { assertNoSharedSessions, clearSharedFolder, moveSharedSession } from './personalFolders'
 import { removeFolderName } from './searchNames'
 import type { Session } from './types'
 
-type Command<K extends FolderCommand['kind']> = Extract<
-  FolderCommand,
-  { kind: K }
->
+type Command<K extends FolderCommand['kind']> = Extract<FolderCommand, { kind: K }>
 
-type Plan<K extends FolderCommitPlan['kind']> = Extract<
-  FolderCommitPlan,
-  { kind: K }
->
+type Plan<K extends FolderCommitPlan['kind']> = Extract<FolderCommitPlan, { kind: K }>
 
 type Preparation =
   | { kind: 'completed'; organizationRevision?: number }
   | {
-      kind: 'prepared'
-      plan: FolderCommitPlan
-      target: FolderLockTarget
-      sessionIds: Id<'sessions'>[]
-      needsSidecar: boolean
-    }
+    kind: 'prepared'
+    plan: FolderCommitPlan
+    target: FolderLockTarget
+    sessionIds: Id<'sessions'>[]
+    needsSidecar: boolean
+  }
 
 type FolderUpdate = Command<'update-sources' | 'delete-folder'>
 
@@ -104,12 +64,14 @@ async function beginBranchMove(
 ) {
   const move = await describeMove(ctx, command, user._id)
   await validateMove(ctx, move, user.role)
-  const needsReview =
-    move.needsConfirmation && command.confirmationKey !== move.confirmationKey
-  if (needsReview)
+  const needsReview = move.needsConfirmation
+    && command.confirmationKey !== move.confirmationKey
+  if (needsReview) {
     error('Review the workspace access change before moving this folder', 409)
-  if (!move.changesWorkspace)
+  }
+  if (!move.changesWorkspace) {
     return completed(await commitMove(ctx, move, command.parentId))
+  }
   return lockFolder(
     ctx,
     command,
@@ -136,20 +98,24 @@ async function beginSessionMove(
     userId,
   )
   if (session.parent) error('Sub-agent sessions follow their parent', 409)
+  if (session.sideChat) error('Side chats follow their main chat', 409)
   if (membership.role !== 'owner') {
     await moveSharedSession(ctx, membership, folder, command.unpin)
     return completed()
   }
   if (session.contextLock) error('Session is being moved', 409)
+
   const sourceWorkspaceKey = workspaceKey(session.workspace)
   const targetWorkspaceKey = workspaceKey(folder?.workspace)
   if (sourceWorkspaceKey === targetWorkspaceKey) {
     await placeSession(ctx, session, command.folderId, command.unpin)
     return completed()
   }
+
   const sessions = await sessionFamilies(ctx, [session])
   await assertSessionsIdle(ctx, sessions)
   await ctx.db.patch(session._id, { contextLock: token })
+
   return {
     kind: 'prepared',
     target: { kind: 'session', id: session._id },
@@ -170,8 +136,9 @@ async function updateTarget(
   folder: Awaited<ReturnType<typeof requireFolder>>,
 ) {
   if (command.kind === 'update-sources') {
-    if (folder.parentId)
+    if (folder.parentId) {
       error('Subfolders inherit sources from their root folder', 400)
+    }
     return folderWorkspace({
       ...folder,
       sources: command.sources,
@@ -191,8 +158,7 @@ async function validateBranch(
   token?: string,
 ) {
   for (const entry of branch) {
-    const locked =
-      transitionActive(entry.contextLock) && entry.contextLock !== token
+    const locked = transitionActive(entry.contextLock) && entry.contextLock !== token
     if (locked) error('Folder sources are being updated', 409)
     if (command.kind === 'update-sources' && command.sources.length) {
       await assertNoSharedSessions(ctx, entry._id)
@@ -232,6 +198,7 @@ async function beginFolderUpdate(
 }
 
 type LockFolderCommand = Exclude<FolderCommand, { kind: 'move-session' }>
+
 async function lockFolder(
   ctx: MutationCtx,
   command: LockFolderCommand,
@@ -270,25 +237,29 @@ export async function commit(ctx: MutationCtx, args: FolderCommitArgs) {
   assertTransitionActive(args.token)
   const user = await transitionUser(ctx, args.subject)
   const plan = args.plan
-  if (plan.kind === 'move-session')
+  if (plan.kind === 'move-session') {
     return commitSessionMove(ctx, plan, user._id, args.token)
+  }
 
   const folder = await ctx.db.get(plan.folderId)
-  if (!ownsTransition(folder, user._id, args.token))
+  
+  if (!ownsTransition(folder, user._id, args.token)) {
     error('Folder transition expired', 409)
-
-  if (folder.revision !== plan.sourceRevision)
+  }
+  if (folder.revision !== plan.sourceRevision) {
     error('Folder sources changed; try moving again', 409)
-
-  if (plan.kind === 'move-folder')
+  }
+  if (plan.kind === 'move-folder') {
     return finishMove(ctx, plan, args.token, user._id, user.role)
-  if (plan.kind === 'update-sources') requireRole(user.role, 'admin')
+  }
+  if (plan.kind === 'update-sources') {
+    requireRole(user.role, 'admin')
+  }
 
   const current = await requireFolder(ctx, folder._id, user._id, args.token)
   const target = await updateTarget(ctx, plan, current)
-  const changed =
-    workspaceKey(current.workspace) !== plan.sourceWorkspaceKey ||
-    workspaceKey(target) !== plan.targetWorkspaceKey
+  const changed = workspaceKey(current.workspace) !== plan.sourceWorkspaceKey
+    || workspaceKey(target) !== plan.targetWorkspaceKey
   if (changed) error('Folder sources changed; try moving again', 409)
 
   const branch = await getFolderBranch(ctx, folder)
@@ -304,27 +275,30 @@ async function commitSessionMove(
   token: string,
 ) {
   const session = await ctx.db.get(plan.sessionId)
-  if (!ownsTransition(session, ownerId, token))
+  if (!ownsTransition(session, ownerId, token)) {
     error('Session transition expired', 409)
+  }
 
   const target = plan.folderId
     ? await requireFolder(ctx, plan.folderId, ownerId)
     : null
 
-  const destinationChanged =
-    (target?.revision ?? null) !== plan.targetRevision ||
-    workspaceKey(target?.workspace) !== plan.targetWorkspaceKey
-  if (destinationChanged)
+  const destinationChanged = (target?.revision ?? null) !== plan.targetRevision
+    || workspaceKey(target?.workspace) !== plan.targetWorkspaceKey
+  if (destinationChanged) {
     error('Destination sources changed, try moving again', 409)
+  }
 
   const source = await getSessionWithWorkspace(ctx, session._id)
-  if (workspaceKey(source?.workspace) !== plan.sourceWorkspaceKey)
+  if (workspaceKey(source?.workspace) !== plan.sourceWorkspaceKey) {
     error('Folder sources changed, try moving again', 409)
+  }
 
   await placeSession(ctx, session, plan.folderId, plan.unpin)
   const changesWorkspace = plan.sourceWorkspaceKey !== plan.targetWorkspaceKey
-  if (changesWorkspace)
+  if (changesWorkspace) {
     await invalidateWorkspaces(ctx, await sessionFamilies(ctx, [session]))
+  }
   await ctx.db.patch(session._id, { contextLock: undefined })
 }
 
@@ -358,22 +332,20 @@ async function deleteBranch(
   const targetTrail = folder.parentId
     ? await readFolderTrail(ctx, folder.parentId, folder.ownerId)
     : []
-  const targetLocked = targetTrail.some((entry) =>
-    transitionActive(entry.contextLock),
-  )
+  const targetLocked = targetTrail.some((entry) => transitionActive(entry.contextLock))
   if (targetLocked) error('Folder sources are being updated', 409)
 
   const sourceTrail = await readFolderTrail(ctx, folder._id, folder.ownerId)
 
-  const changesWorkspace =
-    workspaceKey(folderWorkspace(sourceTrail[0]!)) !==
-    workspaceKey(targetTrail[0] ? folderWorkspace(targetTrail[0]) : undefined)
+  const changesWorkspace = workspaceKey(folderWorkspace(sourceTrail[0]!))
+    !== workspaceKey(targetTrail[0] ? folderWorkspace(targetTrail[0]) : undefined)
 
   const roots = await branchSessions(ctx, branch)
   for (const session of roots) await placeSession(ctx, session, folder.parentId)
 
-  if (changesWorkspace)
+  if (changesWorkspace) {
     await invalidateWorkspaces(ctx, await sessionFamilies(ctx, roots))
+  }
 
   for (const entry of [...branch].reverse()) {
     await clearSharedFolder(ctx, entry._id, folder.parentId)
@@ -389,8 +361,7 @@ function sourceAccessRevision(
 ) {
   const accessConfiguration = (items: typeof sources) =>
     items.map(({ id, path, label }) => ({ id, path, label }))
-  const changed =
-    JSON.stringify(accessConfiguration(folder.sources)) !==
-    JSON.stringify(accessConfiguration(sources))
+  const changed = JSON.stringify(accessConfiguration(folder.sources))
+    !== JSON.stringify(accessConfiguration(sources))
   return (folder.accessRevision ?? folder.revision) + Number(changed)
 }

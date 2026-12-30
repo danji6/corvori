@@ -1,4 +1,4 @@
-import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
+import { resolveScrollViewport, type ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { trackUntilSettled } from '@/lib/scroll-settle'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
@@ -11,16 +11,20 @@ type InitialPositionOptions = {
 
 /** Restores a saved anchor or settles at the tail before revealing the list. */
 export function useInitialPosition(
-  { scroller, virtuaRef }: ScrollDeps,
+  deps: ScrollDeps,
   { isLoading, rowCount, restoreScroll, markRevealed }: InitialPositionOptions,
 ) {
+  const { scroller, virtuaRef } = deps
+  const viewport = resolveScrollViewport(deps)
   const { setReady, setImmediate, scrollToBottom, coordinator } = scroller
   const hasInitiallyScrolledRef = useRef(false)
   const initialSettleRef = useRef<(() => void) | null>(null)
+
   // Scroll to the bottom once the session is fully loaded
   useLayoutEffect(() => {
     if (isLoading) return
     setReady(true)
+    
     if (!hasInitiallyScrolledRef.current && rowCount > 0) {
       hasInitiallyScrolledRef.current = true
       // Attempt scroll restore
@@ -30,33 +34,33 @@ export function useInitialPosition(
         markRevealed()
         return
       }
+
       operation.onCancel(() => {
         initialSettleRef.current?.()
         setImmediate(false)
         markRevealed()
       })
+
       // Snap immediately while the freshly mounted list re-measures its rows
       setImmediate(true)
       virtuaRef.current?.scrollToIndex(rowCount - 1, { align: 'end' })
+
       initialSettleRef.current?.()
-      initialSettleRef.current = trackUntilSettled(
-        () => {
-          if (!operation.isCurrent()) return 0
-          // Virtual remeasurement can move the viewport at a fixed height.
-          const { scrollHeight } = document.documentElement
-          const distance = scrollHeight - window.scrollY - window.innerHeight
-          if (distance > 1) scrollToBottom(true)
-          return distance
+      initialSettleRef.current = trackUntilSettled(() => {
+        if (!operation.isCurrent()) return 0
+        // Virtual remeasurement can move the viewport at a fixed height.
+        const distance = viewport.getScrollHeight() - viewport.getScrollTop()
+          - viewport.getClientHeight()
+        if (distance > 1) scrollToBottom(true)
+        return distance
+      }, {
+        onDone: () => {
+          if (!operation.isCurrent()) return
+          operation.finish()
+          setImmediate(false)
+          markRevealed()
         },
-        {
-          onDone: () => {
-            if (!operation.isCurrent()) return
-            operation.finish()
-            setImmediate(false)
-            markRevealed()
-          },
-        },
-      )
+      })
     }
   }, [
     isLoading,
@@ -68,6 +72,7 @@ export function useInitialPosition(
     markRevealed,
     coordinator,
     virtuaRef,
+    viewport,
   ])
 
   useEffect(() => () => initialSettleRef.current?.(), [])

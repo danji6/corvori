@@ -13,6 +13,7 @@ import { findUserBySubject } from '../users'
 import { findLink } from './agents'
 import { getAccess } from './memberships'
 import { indexSession } from './searchIndex'
+import { getSessionSegments, positionInSlice, sessionIncludesSegment } from './segments'
 
 export type LiveSender = Exclude<MessageSender, { type: 'archived' }>
 
@@ -27,7 +28,7 @@ export type AuthorProfile = Pick<Doc<'sessionAuthors'>, 'kind' | 'name' | 'avata
 export function findOverride(
   ctx: QueryCtx,
   sessionId: Id<'sessions'>,
-  sender: LiveSender,
+  sender: MessageSender,
 ) {
   return ctx.db
     .query('sessionProfiles')
@@ -46,13 +47,17 @@ export async function resolveAuthor(
   sender: MessageSender,
 ): Promise<AuthorProfile | null> {
   if (sender.type === 'archived') {
-    const author = await ctx.db.get(sender.id)
-    if (author?.sessionId !== sessionId) return null
-    return {
-      kind: author.kind,
-      name: resolveName(author.name),
-      avatarId: author.avatarId,
-    }
+    const [author, slices, override] = await Promise.all([
+      ctx.db.get(sender.id),
+      getSessionSegments(ctx, sessionId),
+      findOverride(ctx, sessionId, sender),
+    ])
+    if (!author || !sessionIncludesSegment(slices, author.segmentId)) return null
+    const name = resolveName(override?.name ?? author.name)
+    const avatarId = override?.avatarId === null
+      ? undefined
+      : (override?.avatarId ?? author.avatarId)
+    return { kind: author.kind, name, avatarId }
   }
 
   const [override, profile] = await Promise.all([
@@ -133,9 +138,16 @@ export async function getArchivedAuthorKinds(
   ctx: QueryCtx,
   { sessionId, ids }: ArchivedAuthorKindsArgs,
 ): Promise<Record<string, AuthorProfile['kind']>> {
-  const rows = await Promise.all(ids.map((id) => ctx.db.get(id)))
+  const [rows, slices] = await Promise.all([
+    Promise.all(ids.map((id) => ctx.db.get(id))),
+    getSessionSegments(ctx, sessionId),
+  ])
   return Object.fromEntries(
-    rows.flatMap((row) => row?.sessionId === sessionId ? [[row._id, row.kind]] : []),
+    rows.flatMap((row) =>
+      row && sessionIncludesSegment(slices, row.segmentId)
+        ? [[row._id, row.kind]]
+        : []
+    ),
   )
 }
 
@@ -164,32 +176,38 @@ async function isKnownSender(
     : findLink(ctx, { sessionId, agentId: sender.id }))
   if (current) return true
 
-  const [message, reply, quote] = await Promise.all([
-    ctx.db
-      .query('messages')
-      .withIndex('by_sessionId_sender', (q) =>
-        q
-          .eq('sessionId', sessionId)
-          .eq('sender.type', sender.type)
-          .eq('sender.id', sender.id))
-      .first(),
-    ctx.db
-      .query('messages')
-      .withIndex('by_sessionId_quotedSender', (q) =>
-        q
-          .eq('sessionId', sessionId)
-          .eq('replyTo.sender.type', sender.type)
-          .eq('replyTo.sender.id', sender.id))
-      .first(),
-    ctx.db
-      .query('messageQuoteLinks')
-      .withIndex('by_sessionId_sender', (q) =>
-        q.eq('sessionId', sessionId)
-          .eq('sender.type', sender.type)
-          .eq('sender.id', sender.id))
-      .first(),
-  ])
-  return Boolean(message || reply || quote)
+  const slices = await getSessionSegments(ctx, sessionId)
+  for (const slice of slices) {
+    const [messages, quotes] = await Promise.all([
+      ctx.db
+        .query('messages')
+        .withIndex('by_segmentId_sender', (q) =>
+          q
+            .eq('segmentId', slice.segmentId)
+            .eq('sender.type', sender.type)
+            .eq('sender.id', sender.id))
+        .collect(),
+      ctx.db
+        .query('messageQuoteLinks')
+        .withIndex('by_segmentId_sender', (q) =>
+          q.eq('segmentId', slice.segmentId)
+            .eq('sender.type', sender.type)
+            .eq('sender.id', sender.id))
+        .collect(),
+    ])
+
+    if (messages.some((msg) => positionInSlice(msg.position, slice))) return true
+
+    for (const link of quotes) {
+      const msg = await ctx.db.get(link.messageId)
+      if (
+        msg && msg.segmentId === slice.segmentId
+        && positionInSlice(msg.position, slice)
+      ) return true
+    }
+  }
+
+  return false
 }
 
 export async function getEditableProfile(
@@ -235,13 +253,26 @@ export async function listImportedAuthors(
   { sessionId }: Pick<SessionProfileTarget, 'sessionId'>,
 ) {
   if (!(await getAccess(ctx, sessionId, ctx.userId))) return []
-  const authors = await listSessionAuthors(ctx, sessionId)
-  return authors.map(({ _id, kind, name, avatarId }) => ({
-    _id,
-    kind,
-    name,
-    avatarId,
-  }))
+  const [authors, overrides] = await Promise.all([
+    listSessionAuthors(ctx, sessionId),
+    listOverrides(ctx, sessionId),
+  ])
+  const overrideById = new Map(
+    overrides
+      .filter((item) => item.sender.type === 'archived')
+      .map((item) => [item.sender.id, item]),
+  )
+  return authors.map(({ _id, kind, name, avatarId }) => {
+    const override = overrideById.get(_id)
+    return {
+      _id,
+      kind,
+      name: override?.name ?? name,
+      avatarId: override?.avatarId === null
+        ? undefined
+        : (override?.avatarId ?? avatarId),
+    }
+  })
 }
 
 type ProfileReader = QueryCtx & { userId: Id<'users'> }
@@ -258,8 +289,14 @@ async function editableProfile(
       ? access.role === 'owner'
       : (await ctx.db.get(sessionId))?.ownerId === ctx.userId
     if (!isOwner) return null
-    const author = await ctx.db.get(sender.id)
-    return author?.sessionId === sessionId ? { record: author } : null
+    const [author, slices, override] = await Promise.all([
+      ctx.db.get(sender.id),
+      getSessionSegments(ctx, sessionId),
+      findOverride(ctx, sessionId, sender),
+    ])
+    return author && sessionIncludesSegment(slices, author.segmentId)
+      ? { record: override ?? author }
+      : null
   }
   if (sender.type === 'user' && sender.id !== ctx.userId) {
     return null
@@ -348,6 +385,19 @@ export async function confirmProfileAvatar(
 type ProfileRecord = Doc<'sessionProfiles'> | Doc<'sessionAuthors'> | null
 type ProfileFields = Pick<Doc<'sessionProfiles'>, 'name' | 'avatarId'>
 
+async function isArchivedAuthorShared(
+  ctx: QueryCtx,
+  authorId: Id<'sessionAuthors'>,
+): Promise<boolean> {
+  const author = await ctx.db.get(authorId)
+  if (!author) return false
+  const links = await ctx.db
+    .query('sessionSegments')
+    .withIndex('by_segmentId', (q) => q.eq('segmentId', author.segmentId))
+    .collect()
+  return new Set(links.map((link) => link.sessionId)).size > 1
+}
+
 async function saveProfile(
   ctx: MutationCtx,
   { sessionId, sender }: SessionProfileTarget,
@@ -356,11 +406,24 @@ async function saveProfile(
   skipIndex = false,
 ) {
   const hasOverride = fields.name !== undefined || fields.avatarId !== undefined
+
   if (sender.type === 'archived') {
-    await ctx.db.patch(sender.id, {
-      ...fields,
-      avatarId: fields.avatarId ?? undefined,
-    })
+    const existingOverride = await findOverride(ctx, sessionId, sender)
+    const shared = existingOverride !== null
+      || (await isArchivedAuthorShared(ctx, sender.id))
+    if (shared) {
+      if (existingOverride) {
+        if (hasOverride) await ctx.db.patch(existingOverride._id, fields)
+        else await ctx.db.delete(existingOverride._id)
+      } else if (hasOverride) {
+        await ctx.db.insert('sessionProfiles', { sessionId, sender, ...fields })
+      }
+    } else {
+      await ctx.db.patch(sender.id, {
+        ...fields,
+        avatarId: fields.avatarId ?? undefined,
+      })
+    }
   } else if (record) {
     if (hasOverride) await ctx.db.patch(record._id, fields)
     else await ctx.db.delete(record._id)
@@ -383,9 +446,19 @@ export function listOverrides(ctx: QueryCtx, sessionId: Id<'sessions'>) {
     .collect()
 }
 
-export function listSessionAuthors(ctx: QueryCtx, sessionId: Id<'sessions'>) {
-  return ctx.db
-    .query('sessionAuthors')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .collect()
+export async function listSessionAuthors(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+) {
+  const slices = await getSessionSegments(ctx, sessionId)
+  const uniqueSegments = [...new Set(slices.map((slice) => slice.segmentId))]
+  const rows = await Promise.all(
+    uniqueSegments.map((segmentId) =>
+      ctx.db
+        .query('sessionAuthors')
+        .withIndex('by_segmentId', (q) => q.eq('segmentId', segmentId))
+        .collect()
+    ),
+  )
+  return rows.flat()
 }

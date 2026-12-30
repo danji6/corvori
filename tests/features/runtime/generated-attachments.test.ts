@@ -1,16 +1,7 @@
 /// <reference types="bun-types" />
-import {
-  _createGenerated,
-  cleanUpGeneratedAttachments,
-  createReference,
-  removeAttachment,
-  unreferencedAttachmentIds,
-} from '@cv/convex/model/attachments/files'
+import { _createGenerated, cleanUpGeneratedAttachments, createReference, removeAttachment, unreferencedAttachmentIds } from '@cv/convex/model/attachments/files'
 import { readAttachmentImageDimensions } from '@cv/convex/model/attachments/imageDimensions'
-import {
-  isGeneratedFilePart,
-  parseDataUrl,
-} from '@cv/convex/model/stream/generatedFiles'
+import { isGeneratedFilePart, parseDataUrl } from '@cv/convex/model/stream/generatedFiles'
 import { describe, expect, test } from 'bun:test'
 import sharp from 'sharp'
 
@@ -90,8 +81,8 @@ function reconcileCtx(
           const matches = () =>
             rows.filter(
               (row) =>
-                !deleted.has(row._id as string) &&
-                (!field || row[field] === value),
+                !deleted.has(row._id as string)
+                && (!field || row[field] === value),
             )
           return {
             collect: async () => matches(),
@@ -182,13 +173,15 @@ describe('shared attachment lifecycle', () => {
     const inserts: Array<{ table: string; value: Record<string, unknown> }> = []
     const ctx = {
       db: {
-        query: () => ({ withIndex: () => ({ first: async () => null }) }),
+        query: () => ({
+          withIndex: () => ({ first: async () => null, collect: async () => [] }),
+        }),
         get: async (id: string) => {
-          if (id === 'stream1')
+          if (id === 'stream1') {
             return { generation: 0, state: { phase: 'streaming' } }
+          }
           return inserts.find(
-            ({ table }) =>
-              id === (table === 'attachments' ? 'attachment1' : 'file1'),
+            ({ table }) => id === (table === 'attachments' ? 'attachment1' : 'file1'),
           )?.value
         },
         system: {

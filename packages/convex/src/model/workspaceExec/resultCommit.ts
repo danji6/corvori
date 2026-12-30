@@ -23,14 +23,14 @@ export async function reserveExecResults(
   const target = await resultTarget(ctx, args)
   if (target?.part.state !== 'input-available') return false
 
-  const { row } = target
+  const { stream, row } = target
   const reservations = { ...row.execResultReservations?.[cellId] }
   const missing = [...new Set(sequences)].filter(sequence =>
     reservations[sequence] === undefined
   ).sort((a, b) => a - b)
   if (!missing.length) return true
 
-  const first = await allocateNumbers(ctx, row.sessionId, missing.length)
+  const first = await allocateNumbers(ctx, stream.sessionId, missing.length)
   if (first === undefined) return false
   missing.forEach((sequence, index) => {
     reservations[sequence] = first + index
@@ -60,14 +60,14 @@ export async function commitExecResult(
   if (part.state !== 'input-available') return false
 
   assertResultSize(args)
-  const saved = await bindResult(ctx, row, args)
+  const saved = await bindResult(ctx, stream.sessionId, row, args)
   if (!saved && (args.storageId || args.sequence !== undefined)) return false
 
   const next = args.sequence !== undefined && saved
     ? appendStore(part, saved)
     : completeResult(part, args, saved)
   if (next !== part) {
-    await patchSegmentParts(ctx, row.messageId, row,
+    await patchSegmentParts(ctx, stream.sessionId, row.messageId, row,
       row.parts.map(item => item === part ? next : item))
   }
   await renewStreamLease(ctx, stream)
@@ -79,7 +79,7 @@ async function resultTarget(ctx: MutationCtx, args: ExecResultCell) {
   const stream = await ctx.db.get(args.streamId)
   if (!ownsExecution(stream, args)) return
   const row = await getProcessingSegmentRow(ctx, stream)
-  if (row?.sessionId !== stream.sessionId) return
+  if (!row || row.messageId !== stream.state.processingMessageId) return
   const part = (row.parts as ScriptPart[]).find(part =>
     part?.type === ToolNames.EXEC_TOOL_PART_TYPE
     && part.toolCallId === args.toolCallId
@@ -119,6 +119,7 @@ function completeResult(
 
 async function bindResult(
   ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
   row: Doc<'messageContents'>,
   { bytes, storageId, toolCallId, cellId, sequence }: CommitExecResultArgs,
 ) {
@@ -137,12 +138,13 @@ async function bindResult(
   if (!storageId) return
 
   const number = sequence === undefined
-    ? await allocateNumbers(ctx, row.sessionId, 1)
+    ? await allocateNumbers(ctx, sessionId, 1)
     : row.execResultReservations?.[cellId]?.[sequence]
   if (number === undefined) return
 
   await ctx.db.insert('execResults', {
-    sessionId: row.sessionId,
+    sessionId,
+    segmentId: row.segmentId,
     messageId: row.messageId,
     contentId: row._id,
     version: row.version,

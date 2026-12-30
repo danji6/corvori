@@ -3,6 +3,8 @@ import { error } from '@cv/convex/errors'
 import { authQuery } from '@cv/convex/functions'
 import { set as setCredential } from '@cv/convex/model/credentials'
 import { getActiveSegmentRow } from '@cv/convex/model/messageContents'
+import { listMessagesInRange } from '@cv/convex/model/session/segmentReader'
+import { createInitialSegment, sessionSlices } from '@cv/convex/model/session/segments'
 import { modelReference } from '@cv/core/model-reference'
 import { v } from 'convex/values'
 
@@ -48,6 +50,7 @@ export const _session = internalMutation({
       activeAgentId,
       model: { id: model },
     })
+    await ctx.db.patch(sessionId, await createInitialSegment(ctx, sessionId))
     await ctx.db.insert('userSessions', {
       sessionId,
       userId: ownerId,
@@ -70,12 +73,9 @@ export const stopText = authQuery({
   handler: async (ctx, { sessionId }) => {
     const session = await ctx.db.get(sessionId)
     if (session?.ownerId !== ctx.userId) error('Session unavailable')
-    const message = await ctx.db
-      .query('messages')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-      .order('desc')
-      .filter((q) => q.eq(q.field('role'), 'assistant'))
-      .first()
+    const slices = await sessionSlices(ctx, session)
+    const messages = await listMessagesInRange(ctx, slices, { order: 'desc' })
+    const message = messages.find((row) => row.role === 'assistant')
     if (!message) return ''
     const row = await getActiveSegmentRow(ctx, message)
     return (row?.parts ?? [])

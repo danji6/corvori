@@ -1,6 +1,7 @@
 export type MessageIdentity = {
   _id: string
   _creationTime: number
+  position?: string
 }
 
 export type MessagePlacement = {
@@ -15,6 +16,14 @@ function chronologicalKey({ _creationTime, _id }: MessageIdentity) {
   return `${time.getBigUint64(0).toString(16).padStart(16, '0')}!${_id}!`
 }
 
+/** Preserves the original anchor prefix when an anchor was CoW-cloned. */
+function anchorPrefix(anchor: MessageIdentity) {
+  if (anchor.position?.endsWith('!2')) {
+    return anchor.position.slice(0, -1)
+  }
+  return chronologicalKey(anchor)
+}
+
 /** Places related notes and then the compaction chip directly before an anchor. */
 export function messagePosition(
   message: MessageIdentity,
@@ -24,5 +33,5 @@ export function messagePosition(
   if (!placement) return `${key}2`
 
   const slot = placement.kind === 'contextNote' ? '0' : '1'
-  return `${chronologicalKey(placement.anchor)}${slot}!${key}`
+  return `${anchorPrefix(placement.anchor)}${slot}!${key}`
 }

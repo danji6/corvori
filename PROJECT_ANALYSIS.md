@@ -28,6 +28,85 @@ configured integrations. A live harness test can discover its own tools through
 changes, and deployment checks need a user or an external test driver. Record an
 unavailable prerequisite separately from a feature failure.
 
+## Zero-copy session branching
+
+Branching, duplicating, and opening side chats run in $O(1)$ database writes
+without deep-copying message history. Messages, `messageContents`,
+message-attached `attachments`, `messageQuoteLinks`, `planPresentations`, and
+`sessionAuthors` are owned by `messageSegments` rather than directly by a
+single session. Each session carries an ordered list of `{ segmentId,
+afterPosition?, upToPosition?, upToExclusive? }` slices (mirrored in a cold
+`sessionSegments` join table indexed by `by_sessionId_order` and
+`by_segmentId`, plus `tailSegmentId` and `branchRootId` on `sessions`).
+Queries read `sessionSegments` directly so hot session patches never
+invalidate live transcript subscriptions.
+
+Branching freezes shared segments up to the cutoff position
+(`frozenThroughPosition`), appends the shared prefix slices to the new
+session, and gives the new session its own fresh writable tail segment; full
+duplication leaves the source tail writable for future appends past the
+watermark. Mutations on unfrozen messages operate in place. Edits, retries, version switches, or partial part/attachment removals targeting
+a frozen message transparently copy-on-write that single message (plus its
+anchored `slot 0` context notes, `slot 1` compaction chips, `execResults`,
+`changeSets`, `shellReferences`, `planPresentations`, and `mcpOperations`) into
+a private 1-message override segment at the same immutable `position`, splitting
+the shared slice around it and retaining shared storage blobs via
+`storageBlobRefs`; subsequent edits to that override mutate in place. Single-
+message deletions and `deleteMessagesFrom` truncations split or clip slices in
+$O(1)$ with zero row copies (preserving `slot 0` context notes and dropping
+empty bounded prefix slices). Client row keys, scroll anchors, version
+transitions, and cross-message pointers (`seek`, reply quotes, `SavedScroll`)
+resolve through immutable `messages.position` so CoW `_id` swaps stay seamless.
+
+History boundaries, compaction summaries (`summaryBoundaryPosition`), and
+streams (`contextBoundaryPosition`) unify on `messages.position` across
+segment chains. Deleting a session removes its `sessionSegments` links,
+recomputes `frozenThroughPosition` for still-shared segments (automatically
+unfreezing a parent tail once its last branch/side chat is deleted), and
+schedules asynchronous batched garbage collection (`_gcSegmentBatch`) for
+zero-refcount segments. Sidecar `copyTree` attempts OS-level copy-on-write
+reflinks (`COPYFILE_EXCL | COPYFILE_FICLONE_FORCE`) before falling back to
+streaming copies. See
+[segments.ts](packages/convex/src/model/session/segments.ts),
+[segmentCow.ts](packages/convex/src/model/session/segmentCow.ts),
+[segmentGc.ts](packages/convex/src/model/session/segmentGc.ts), and
+[segment-branching.test.ts](tests/features/sessions/segment-branching.test.ts).
+
+## Side chats
+
+Owners can open branched parallel side chats in the right sidebar via
+`/btw [prompt]`, the unified `+` New Tab page, the `Session` tab, or a
+message's Branch menu (`As side chat` / `As new session`). Side chats reuse
+`copySession` with `allowBusy: true` and `hidden: true` (without copying
+`session://` files), so they start immediately even while the main session
+is streaming. `copySession` clones valid `sessionCache` rows (frozen tool
+manifest, `contextId`, and completed prompt evaluations) and inherits the
+parent's warm `sessionState.cacheId.route` so branches and side chats reuse
+the parent's prompt cache prefix. For side chats only, `copySession` appends
+a hidden `type: 'sideChat'` `<system-note>` right after the copied history
+(before the user's first side-chat message) informing the agent it is in a
+side chat and can reach the main chat via `send_message`, and sets
+`sideChat.branchPosition` to that note so auto-titling and user-facing
+transcript/search queries start cleanly after it (revealing earlier branched
+context and a promotion note if promoted to a full session).
+
+The right sidebar hosts `Session`, open side-chat tabs, browser tabs, and the
+New Tab page in a unified tab bar. Side chats render a full `ChatSession`
+inside `SessionScopeProvider` with container-scoped virtualization
+(`createContainerDriver` + `ScrollViewport`) and pane-isolated shortcuts,
+focus, search, and fullscreen composer state. Closing a side-chat tab preserves its history in the parent's persisted
+side-chat list. Active side chats inherit `folderId`, workspace authority, and
+transition locks dynamically from `sideChat.parentSessionId` (participating in
+`sessionFamilies` on folder moves while disallowing direct move/pin); promoting
+materializes the parent's current `folderId`, clears `sideChat` and `hidden`,
+indexes the session for search, and navigates to it; deleting a parent session
+cascade-deletes its unpromoted side chats.
+
+Side-chat agents automatically receive `send_message` (`canMessageMain`) so
+they can post `sidechat-message` parts directly into the main session and wake
+its active agent. See [sideChats.ts](packages/convex/src/model/session/sideChats.ts)
+and [side-chats.test.ts](tests/features/sessions/side-chats.test.ts).
+
 ## Shared browser
 
 The right sidebar holds Session, shared page tabs and a local URL draft.

@@ -14,7 +14,12 @@ export async function restoreEmptyRetry(
   if (row.segmentIndex !== 0) return false
   if (row.parts.some(hasOutput)) return false
 
-  await setSelectedVersion(ctx, message, stream.command.previousVersion)
+  await setSelectedVersion(
+    ctx,
+    stream.sessionId,
+    message,
+    stream.command.previousVersion,
+  )
   await clearStreamDeltas(ctx, row._id)
   await ctx.db.delete(row._id)
   await ctx.db.patch(message._id, {
