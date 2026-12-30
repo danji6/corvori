@@ -40,8 +40,12 @@ html[data-desktop] {
     --bar-right: 136px;
   }
 
-  /* Sign-in, profile setup and error screens have no sidebars. */
-  body:not(:has([data-slot='chat-area']))::before {
+  /* Restore the title bar on screens without sidebars and above modal no-drag regions. */
+  body:not(:has([data-slot='chat-area']))::before,
+  [data-slot='dialog-overlay']::before,
+  [data-slot='alert-dialog-overlay']::before,
+  [data-slot='drawer-overlay']::before,
+  [data-slot='fullscreen-overlay']::before {
     content: '';
     position: fixed;
     inset: 0 var(--bar-right) auto var(--bar-left);
