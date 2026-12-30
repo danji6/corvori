@@ -39,6 +39,17 @@ export function MessageTextHighlight(
     }
   }, [range, root, layoutVersion, allowEditable])
 
+  const hidesNativeSelection = replacesNativeSelection && lines.length > 0
+  useLayoutEffect(() => {
+    if (!hidesNativeSelection) return
+    const column = root.current?.closest<HTMLElement>('.chat-transcript-column')
+    if (!column) return
+    column.dataset.replacesNativeSelection = ''
+    return () => {
+      delete column.dataset.replacesNativeSelection
+    }
+  }, [hidesNativeSelection, root])
+
   return lines.map(({ top, right, bottom, left }, index) => (
     <div
       key={index}

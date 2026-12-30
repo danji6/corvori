@@ -107,7 +107,24 @@ principles are important:
   - Prefer `RippleButton` over `Button` in most cases, save for very small buttons.
   - Do not use ugly plain text "Loading…" placeholders that can appear out of place
 
-6. **Convex**
+6. **CSS & Rendering Performance**:
+  - Avoid `:has()` on high-level layout ancestors (e.g. `body`, `[data-slot="chat-area"]`,
+    `[data-slot="chat-layout"]`, `.chat-transcript-column`) and never place
+    combinators after `:has(...)` (especially Tailwind `*:` / `> *`, `::selection`,
+    or `[data-slot]` descendants); Chromium escalates these into whole-subtree
+    style invalidations on unrelated DOM mutations (virtualized row unmounts,
+    ripples, etc.). Prefer explicit `data-*` attributes or subject-only `:has()`
+    setting CSS custom properties.
+  - Prefer GPU-composited animations (`transform`, `opacity`) over layout
+    properties (`width`, `height`) on scroll-reactive UI.
+  - Avoid Motion `layout` / `layoutId` unless an element genuinely animates
+    between layout positions — unnecessary projection triggers synchronous
+    `measureScroll` reflows on mount/unmount.
+  - Avoid synchronous layout reads (`scrollTop`, `scrollHeight`,
+    `getBoundingClientRect`) in DOM-mutating callbacks or `useLayoutEffect` when
+    they can be deferred to `requestAnimationFrame`.
+
+7. **Convex**
   - Use camelCase for Convex file names, otherwise they'll be rejected.
   - Query, mutation, and action handlers should be thin wrappers around
     business logic. Group related model modules in domain folders under
@@ -135,11 +152,11 @@ principles are important:
     listed in `releaseMigrations` (`model/migrations/release.ts`). Keep the
     migration runner and launcher-facing registrations in `migrations.ts`.
 
-7. **Sidecar Server**
+8. **Sidecar Server**
   - The sidecar currently doesn't support hot-reloading. If you make changes to
     it, remind the user to restart it.
 
-8. **General rules**
+9. **General rules**
   - Prefer the APP_ID/APP_NAME constants over hardcoding them everywhere.
 
 <!-- BEGIN:convex-agent-rules -->

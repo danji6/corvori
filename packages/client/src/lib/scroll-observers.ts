@@ -1,5 +1,11 @@
 import type { ScrollTarget } from './scroll-target'
 
+function isOverlayMutation(record: MutationRecord) {
+  const node = record.target
+  const element = node instanceof Element ? node : node.parentElement
+  return Boolean(element?.closest('[data-slot="message-navigation"]'))
+}
+
 /** Watches content changes without duplicating resize and mutation policy. */
 export function observeScrollContent(
   target: ScrollTarget,
@@ -7,6 +13,7 @@ export function observeScrollContent(
   sentinel: HTMLElement,
   changed: (heightShrank?: boolean) => void,
   onViewportResize?: () => void,
+  shouldDeferMutation?: () => boolean,
 ) {
   let height = target.getScrollHeight()
   let viewport = target.getClientHeight()
@@ -27,6 +34,8 @@ export function observeScrollContent(
   }
 
   const mutations = new MutationObserver((records) => {
+    if (records.length > 0 && records.every(isOverlayMutation)) return
+    if (shouldDeferMutation?.()) return
     // A row removal can clamp the scroll position before resize delivery.
     if (records.some((record) => record.removedNodes.length > 0)) notify(true)
     else changed()
@@ -54,6 +63,8 @@ export type ScrollMovement = {
   scrollingDown: boolean
   heightShrank: boolean
   viewportChanged: boolean
+  distanceFromBottom: number
+  contentFits: boolean
 }
 
 /** Measures movement separately from layout and viewport changes. */
@@ -64,8 +75,16 @@ export function observeScrollMovement(
   let top = target.getScrollTop(),
     height = target.getScrollHeight(),
     viewport = target.getClientHeight()
+  let stale = false
 
-  const sync = () => {
+  /** Defers baseline sync until the next scroll event or animation frame to avoid forced reflow. */
+  const markStale = () => {
+    stale = true
+  }
+
+  const syncIfStale = () => {
+    if (!stale) return
+    stale = false
     top = target.getScrollTop()
     height = target.getScrollHeight()
     viewport = target.getClientHeight()
@@ -75,12 +94,21 @@ export function observeScrollMovement(
     const nextTop = target.getScrollTop(),
       nextHeight = target.getScrollHeight(),
       nextViewport = target.getClientHeight()
+    if (stale) {
+      stale = false
+      top = nextTop
+      height = nextHeight
+      viewport = nextViewport
+      return
+    }
     const heightShrank = nextHeight < height
     const movement = {
       heightShrank,
       viewportChanged: nextViewport !== viewport,
       scrollingUp: !heightShrank && nextTop < top,
       scrollingDown: nextTop > top,
+      distanceFromBottom: nextHeight - nextTop - nextViewport,
+      contentFits: nextHeight <= nextViewport,
     }
     top = nextTop
     height = nextHeight
@@ -90,7 +118,8 @@ export function observeScrollMovement(
 
   target.addEventListener('scroll', listener, { passive: true })
   return {
-    sync,
+    markStale,
+    syncIfStale,
     dispose: () => target.removeEventListener('scroll', listener),
   }
 }

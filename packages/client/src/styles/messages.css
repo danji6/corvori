@@ -1,5 +1,5 @@
 /* --- Message layout: row gaps live in VirtualizedItem; block insets live in CollapsibleBlock. --- */
-.chat-transcript-column:has([data-replaces-native-selection]) ::selection {
+.chat-transcript-column[data-replaces-native-selection] ::selection {
   background-color: transparent;
   color: inherit;
 }
@@ -109,7 +109,7 @@
     }
   }
 
-  [data-slot='chat-area']:has([data-slot='agents-strip'])
+  [data-slot='chat-area'][data-has-agents-strip]
     [data-slot='message-list'] {
     /* Keep narrow-viewport messages clear of the floating 44px (+2px ring) agents strip. */
     --chat-strip-margin: calc(
@@ -122,7 +122,7 @@
     );
   }
 
-  [data-slot='chat-area']:has([data-slot='agents-strip'])
+  [data-slot='chat-area'][data-has-agents-strip]
     [data-slot='message-list'][data-message-backgrounds] {
     --chat-rail-clearance: calc(
       max(var(--chat-rail-margin, 0px), var(--chat-strip-margin, 0px)) +

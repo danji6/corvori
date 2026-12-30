@@ -160,6 +160,7 @@ export function useAtBottomSticky(
     extraBottomInset = 0,
     scrollElement?: HTMLElement | null,
   ) => {
+    if (autoScrolling && isStuckRef.current && !releasedRef.current) return
     const { distFromBottom, contentFits } = getScrollMetrics(e, scrollElement)
     const reservedInset = bottomInset + extraBottomInset
     const visibleDistance = Math.max(0, distFromBottom - reservedInset)

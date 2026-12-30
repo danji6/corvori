@@ -80,6 +80,9 @@ export class Scroller {
         this.isFollowing = false
         this._updateOverflowAnchor()
       },
+      beforeScroll: () => {
+        this.bindings?.flushMovementSync()
+      },
       immediate: () => this._immediate,
       rate: 1 / (options.followTimeConstantMs ?? DEFAULT_FOLLOW_TIME_CONSTANT_MS),
       speed: options.maxFollowSpeedPxPerMs ?? DEFAULT_MAX_FOLLOW_SPEED_PX_PER_MS,
@@ -103,7 +106,7 @@ export class Scroller {
     this._compensateBottomInset(value - this._bottomInset)
     this._bottomInset = value
     this.bindings?.setBottomInset(value)
-    if (this.isFollowing) this.animation.wake()
+    if (this.isFollowing) this.animation.wake(true)
   }
 
   /** Preserves a visible tail after its bottom padding has grown in the DOM. */
@@ -270,7 +273,7 @@ export class Scroller {
     operation.finish()
   }
 
-  private _beginFollow() {
+  private _beginFollow(seeking = false) {
     const stopCondition = this._stopCondition
     const operation = this.coordinator.begin('follow')
     if (!operation) {
@@ -286,7 +289,7 @@ export class Scroller {
     this.scrollLock = false
     this.bindings?.syncMovement()
     this._updateOverflowAnchor()
-    this.animation.start()
+    this.animation.start(seeking)
   }
 
   private _settleStopCondition() {
@@ -439,12 +442,19 @@ export class Scroller {
     return position.cancel
   }
 
+  private _deferContentMutation = () =>
+    this.isFollowing
+    && this.animation.animating
+    && this.hasScrolled
+    && !this.layoutPosition
+    && !this.coordinator.navigationEdge
+
   /** Aligns the bottom as soon as virtual rows commit their measured heights. */
   syncLayoutPosition = () => {
     const position = this.layoutPosition
     if (position?.anchor === 'bottom') return position.restore()
     const lifetime = this._syncFollowLayout()
-    if (this.isFollowing) this.animation.wake()
+    if (this.isFollowing) this.animation.wake(true)
     return lifetime
   }
 
@@ -486,7 +496,7 @@ export class Scroller {
       && this.coordinator.kind === 'follow'
     if (alreadyFollowing) {
       this.bindings?.syncMovement()
-      this.animation.wake()
+      this.animation.wake(true, true)
       return
     }
 
@@ -495,7 +505,7 @@ export class Scroller {
     }
     this.coordinator.resumeFollow()
     this._resetFollowState(true)
-    this._beginFollow()
+    this._beginFollow(true)
   }
 
   scrollUntilCondition = (stopCondition: () => boolean) => {
@@ -528,6 +538,7 @@ export class Scroller {
       this._bottomInset,
       {
         ownsScroll: this._ownsScroll,
+        deferMutation: this._deferContentMutation,
         intersect: () => {
           this.hasScrolled = true
           if (
@@ -574,24 +585,29 @@ export class Scroller {
             this.lockScroll()
           }
           this._syncFollowLayout(heightShrank)
-          if (this.isFollowing) this.animation.wake()
+          if (this.isFollowing) this.animation.wake(heightShrank !== undefined)
           this.onPositionChange?.(this.autoScrolling)
         },
         viewportResize: () => {
-          if (this.isFollowing) this.animation.wake()
+          if (this.isFollowing) this.animation.wake(true)
         },
         movement: ({
           scrollingUp,
           scrollingDown,
           heightShrank,
           viewportChanged,
+          distanceFromBottom,
+          contentFits,
         }) => {
           const t = this.target
           if (!t) return
           if (!this._enabled) return
           if (this.coordinator.exclusive) return
 
-          this._unlockIfContentFits()
+          if (this.scrollLock && contentFits) {
+            this.scrollLock = false
+            this._updateOverflowAnchor()
+          }
 
           if (this._manualScrollActive) {
             if (scrollingUp) this._userScrollIntent = 'up'
@@ -604,7 +620,12 @@ export class Scroller {
 
           // Ignore up detection caused by shrinking content or a viewport resize
           if (heightShrank || viewportChanged) {
-            if (this.isFollowing) this.animation.wake()
+            if (
+              this.isFollowing
+              && (distanceFromBottom > 0.5 || this._stopCondition !== null)
+            ) {
+              this.animation.wake(true)
+            }
             return
           }
 
@@ -614,7 +635,7 @@ export class Scroller {
             return
           }
 
-          const nearBottom = getDistanceFromBottom(t) < FOLLOW_RESUME_DISTANCE
+          const nearBottom = distanceFromBottom < FOLLOW_RESUME_DISTANCE
 
           if (
             !this.isFollowing
@@ -628,7 +649,9 @@ export class Scroller {
           }
 
           if (this.isFollowing) {
-            this.animation.wake()
+            if (distanceFromBottom > 0.5 || this._stopCondition !== null) {
+              this.animation.wake(true)
+            }
             return
           }
 

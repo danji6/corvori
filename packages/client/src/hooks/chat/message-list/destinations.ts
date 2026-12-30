@@ -81,11 +81,23 @@ export function useMessageDestinations(props: MessageNavigationProps) {
   })
 
   useEffect(() => {
-    window.addEventListener('scroll', sync, { passive: true })
-    window.addEventListener('resize', sync)
+    let frame = 0
+
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        sync()
+      })
+    }
+
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+
     return () => {
-      window.removeEventListener('scroll', sync)
-      window.removeEventListener('resize', sync)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      if (frame) cancelAnimationFrame(frame)
     }
   }, [])
 

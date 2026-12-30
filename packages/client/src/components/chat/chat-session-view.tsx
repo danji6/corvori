@@ -501,6 +501,7 @@ export function ChatSessionView({
             dock={
               <ChatDock
                 width={dockWidth}
+                hasToolbar={showToolbar}
                 hidden={isEditing || !showDock}
                 inert={isEditing}
                 onAlertHeightChange={setAlertHeight}

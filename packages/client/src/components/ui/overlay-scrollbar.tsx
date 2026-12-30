@@ -34,23 +34,15 @@ export function OverlayScrollbar({
   )
 
   const trackRef = useRef<HTMLDivElement>(null)
-  const geo = useScrollGeometry(trackRef, getScroller, contentRef)
+  const thumbRef = useRef<HTMLDivElement>(null)
+  const { scrollable, viewport, geoRef } = useScrollGeometry(
+    trackRef,
+    thumbRef,
+    getScroller,
+    contentRef,
+  )
   const [dragging, setDragging] = useState(false)
   const dragCleanupRef = useRef<(() => void) | null>(null)
-
-  const maxScroll = Math.max(0, geo.scrollHeight - geo.viewport)
-  const scrollable = maxScroll > 1 && geo.trackHeight > 0
-  const thumbHeight = scrollable
-    ? Math.min(
-      geo.trackHeight,
-      Math.max(
-        MIN_THUMB,
-        geo.trackHeight * (geo.viewport / geo.scrollHeight),
-      ),
-    )
-    : 0
-  const travel = geo.trackHeight - thumbHeight
-  const thumbTop = maxScroll > 0 ? (geo.scrollY / maxScroll) * travel : 0
 
   useEffect(() => () => {
     dragCleanupRef.current?.()
@@ -67,6 +59,7 @@ export function OverlayScrollbar({
 
       dragCleanupRef.current?.()
 
+      const { maxScroll, travel } = computeThumb(geoRef.current)
       const el = event.currentTarget as HTMLElement
       const pointerId = event.pointerId
       const startY = event.clientY
@@ -106,7 +99,7 @@ export function OverlayScrollbar({
       window.addEventListener('blur', cleanup)
       el.addEventListener('lostpointercapture', cleanup)
     },
-    [maxScroll, onNavigate, travel],
+    [geoRef, onNavigate],
   )
 
   const onThumbPointerDown = useCallback(
@@ -124,21 +117,22 @@ export function OverlayScrollbar({
       if (event.pointerType === 'touch') return
       const track = trackRef.current
       const scroller = getScroller()
+      const { thumbHeight, travel } = computeThumb(geoRef.current)
       if (!track || !scroller || travel <= 0) return
       const clickY = event.clientY - track.getBoundingClientRect().top
       const target = Math.min(Math.max(clickY - thumbHeight / 2, 0), travel)
       // A stream may have grown since the last animation frame.
-      const { scrollHeight, viewport } = readScrollRange(scroller)
-      const scrollTop = (target / travel) * (scrollHeight - viewport)
+      const { scrollHeight, viewport: viewportSize } = readScrollRange(scroller)
+      const scrollTop = (target / travel) * (scrollHeight - viewportSize)
 
       scroller.scrollTo({ top: scrollTop })
       beginDrag(event, scroller, scrollTop)
     },
-    [beginDrag, getScroller, travel, thumbHeight],
+    [beginDrag, geoRef, getScroller],
   )
 
   const top = viewportRef ? '0px' : 'var(--bar-height, 0px)'
-  const viewportHeight = viewportRef ? `${geo.viewport}px` : `calc(100dvh - ${top})`
+  const viewportHeight = viewportRef ? `${viewport}px` : `calc(100dvh - ${top})`
 
   return (
     <div
@@ -159,6 +153,7 @@ export function OverlayScrollbar({
         style={{ height: `max(0px, ${viewportHeight} - var(--spacing) * 2)` }}
       >
         <div
+          ref={thumbRef}
           data-slot='overlay-scrollbar-thumb'
           onPointerDown={onThumbPointerDown}
           className={cn(
@@ -166,14 +161,46 @@ export function OverlayScrollbar({
             scrollable && 'group-hover/scrollbar:w-2 group-hover/scrollbar:opacity-100',
             scrollable && dragging && 'w-2 opacity-100',
           )}
-          style={{
-            height: thumbHeight,
-            transform: `translateY(${thumbTop}px)`,
-          }}
         />
       </div>
     </div>
   )
+}
+
+function computeThumb(geo: Geometry) {
+  const maxScroll = Math.max(0, geo.scrollHeight - geo.viewport)
+  const scrollable = maxScroll > 1 && geo.trackHeight > 0
+  const thumbHeight = scrollable
+    ? Math.min(
+      geo.trackHeight,
+      Math.max(
+        MIN_THUMB,
+        geo.trackHeight * (geo.viewport / geo.scrollHeight),
+      ),
+    )
+    : 0
+  const travel = geo.trackHeight - thumbHeight
+  const thumbTop = maxScroll > 0 ? (geo.scrollY / maxScroll) * travel : 0
+  return { maxScroll, scrollable, thumbHeight, travel, thumbTop }
+}
+
+type ThumbStyleCache = { height: number; top: number }
+
+function applyThumbStyle(
+  thumb: HTMLDivElement | null,
+  geo: Geometry,
+  cache: ThumbStyleCache,
+) {
+  if (!thumb) return
+  const { thumbHeight, thumbTop } = computeThumb(geo)
+  if (thumbHeight !== cache.height) {
+    cache.height = thumbHeight
+    thumb.style.height = `${thumbHeight}px`
+  }
+  if (thumbTop !== cache.top) {
+    cache.top = thumbTop
+    thumb.style.transform = `translateY(${thumbTop}px)`
+  }
 }
 
 function readScrollTop(scroller: Window | HTMLDivElement) {
@@ -190,20 +217,23 @@ function readScrollRange(scroller: Window | HTMLDivElement) {
 
 function useScrollGeometry(
   trackRef: RefObject<HTMLDivElement | null>,
+  thumbRef: RefObject<HTMLDivElement | null>,
   getScroller: () => Window | HTMLDivElement | null,
   contentRef: ElementScrollRefs['contentRef'] | undefined,
 ) {
-  const [geo, setGeo] = useState<Geometry>({
+  const geoRef = useRef<Geometry>({
     scrollY: 0,
     scrollHeight: 0,
     viewport: 0,
     trackHeight: 0,
   })
+  const [layout, setLayout] = useState({ scrollable: false, viewport: 0 })
 
   useEffect(() => {
     const scroller = getScroller()
     if (!scroller) return
     const viewport = scroller instanceof HTMLElement ? scroller : null
+    const thumbCache: ThumbStyleCache = { height: -1, top: -1 }
     let raf = 0
     const measure = () => {
       raf = 0
@@ -212,13 +242,14 @@ function useScrollGeometry(
         ...readScrollRange(scroller),
         trackHeight: trackRef.current?.clientHeight ?? 0,
       }
-      setGeo((prev) =>
-        prev.scrollY === next.scrollY
-          && prev.scrollHeight === next.scrollHeight
-          && prev.viewport === next.viewport
-          && prev.trackHeight === next.trackHeight
+      geoRef.current = next
+      applyThumbStyle(thumbRef.current, next, thumbCache)
+      const { scrollable } = computeThumb(next)
+      const trackedViewport = viewport ? next.viewport : 0
+      setLayout((prev) =>
+        prev.scrollable === scrollable && prev.viewport === trackedViewport
           ? prev
-          : next
+          : { scrollable, viewport: trackedViewport }
       )
     }
     const schedule = () => {
@@ -242,7 +273,7 @@ function useScrollGeometry(
       observer.disconnect()
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [contentRef, getScroller, trackRef])
+  }, [contentRef, getScroller, thumbRef, trackRef])
 
-  return geo
+  return { ...layout, geoRef }
 }

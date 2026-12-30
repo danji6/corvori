@@ -15,10 +15,10 @@ let intersect: () => void
 let scrollFrame: FrameRequestCallback | null
 let restore: () => void
 
-function flushScrollFrame() {
+function flushScrollFrame(timestamp = performance.now()) {
   const frame = scrollFrame
   scrollFrame = null
-  frame?.(performance.now())
+  frame?.(timestamp)
 }
 
 function mockContentObservers() {
@@ -389,6 +389,63 @@ describe('following streamed output', () => {
       expect(scroller.autoScrolling).toBe(false)
     },
   )
+
+  test('steps follow animation from rAF timestamps and caps recovery after a dropped frame', async () => {
+    intersect()
+    await Promise.resolve()
+    flushScrollFrame(100)
+
+    scrollHeight += 300
+    scroller.scrollToBottom(false)
+
+    // Steady 60Hz vsync timestamps produce monotonic, decreasing steps
+    // even if a dropped frame jumps 80ms forward.
+    const steps: number[] = []
+    let prev = content.scrollTop
+    for (const ts of [100, 116.67, 196.67, 213.34, 230.01]) {
+      flushScrollFrame(ts)
+      steps.push(content.scrollTop - prev)
+      prev = content.scrollTop
+    }
+
+    // Recovery frame (196.67) is capped at 24ms * 1.2px/ms = 28.8px, not 50ms * 1.2px/ms = 60px
+    expect(steps[2]).toBeLessThanOrEqual(29)
+    // Subsequent 60Hz frame keeps gliding cleanly without collapsing to a tiny step
+    expect(steps[3]).toBeGreaterThan(15)
+    expect(steps[4]).toBeGreaterThan(10)
+  })
+
+  test('accumulates subpixel steps across integer-rounding targets until reaching bottom', async () => {
+    let roundedTop = 1200
+    Object.defineProperty(content, 'scrollTop', {
+      get: () => roundedTop,
+      set: (value: number) => {
+        roundedTop = Math.round(value)
+      },
+      configurable: true,
+    })
+
+    intersect()
+    await Promise.resolve()
+    flushScrollFrame(100)
+
+    // Small 5px growth at 120Hz (dt = 8.33ms, each step < 0.5px) must still converge smoothly
+    scrollHeight += 5
+    scroller.scrollToBottom(false)
+
+    let ts = 100
+    let frames = 0
+    while (scrollFrame && frames < 40) {
+      ts += 8.33
+      flushScrollFrame(ts)
+      frames++
+    }
+
+    expect(roundedTop).toBe(1205)
+    expect(scrollFrame).toBeNull()
+    expect(frames).toBeGreaterThan(5)
+    expect(frames).toBeLessThan(20)
+  })
 })
 
 describe('pagination scroll holds', () => {

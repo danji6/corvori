@@ -5,6 +5,7 @@ const suppressors = new Set<() => boolean>()
 
 type ScrollCallbacks = {
   ownsScroll(): boolean
+  deferMutation(): boolean
   intersect(): void
   content(heightShrank?: boolean): void
   viewportResize(): void
@@ -17,7 +18,8 @@ type ScrollCallbacks = {
 /** Owns DOM subscriptions and removes them together when the scroller detaches. */
 export class ScrollBindings {
   private intersection: IntersectionObserver | null = null
-  private syncMovementBaseline: () => void
+  private markMovementBaselineStale: () => void
+  private syncMovementBaselineIfStale: () => void
   private cleanups: Array<() => void>
 
   constructor(
@@ -33,7 +35,8 @@ export class ScrollBindings {
     }
     this.setBottomInset(bottomInset)
     const movement = observeScrollMovement(target, callbacks.movement)
-    this.syncMovementBaseline = movement.sync
+    this.markMovementBaselineStale = movement.markStale
+    this.syncMovementBaselineIfStale = movement.syncIfStale
     this.cleanups = [
       observeScrollContent(
         target,
@@ -41,6 +44,7 @@ export class ScrollBindings {
         sentinel,
         callbacks.content,
         callbacks.viewportResize,
+        callbacks.deferMutation,
       ),
       movement.dispose,
       observeScrollInput(target, callbacks),
@@ -52,10 +56,15 @@ export class ScrollBindings {
     }
   }
 
-  /** Syncs movement tracking to the current viewport so prior scroll events
-   * don't read as upward movement. */
+  /** Marks movement tracking stale so queued pre-follow scroll events
+   * resync on delivery instead of reading as upward movement. */
   syncMovement() {
-    this.syncMovementBaseline()
+    this.markMovementBaselineStale()
+  }
+
+  /** Completes a deferred movement baseline sync once layout is clean. */
+  flushMovementSync() {
+    this.syncMovementBaselineIfStale()
   }
 
   setBottomInset(px: number) {

@@ -31,6 +31,7 @@ export type ChatDockProps = {
   width: string
   alert?: React.ReactNode
   onAlertHeightChange?: (height: number) => void
+  hasToolbar?: boolean
   hidden?: boolean
   inert?: boolean
   children: React.ReactNode
@@ -40,6 +41,7 @@ export function ChatDock({
   width,
   alert,
   onAlertHeightChange,
+  hasToolbar = false,
   hidden = false,
   inert = false,
   children,
@@ -63,15 +65,16 @@ export function ChatDock({
   return (
     <motion.div
       ref={dockRef}
-      data-slot="chat-dock"
+      data-slot='chat-dock'
+      data-has-toolbar={hasToolbar ? '' : undefined}
       animate={{ y: hidden ? hideDistance + HIDE_OVERSHOOT : 0 }}
       transition={{ type: 'spring', stiffness: 400, damping: 38 }}
-      className="relative"
+      className='relative'
       style={{ width }}
     >
       <motion.div
         ref={alertRef}
-        data-slot="chat-dock-alert"
+        data-slot='chat-dock-alert'
         className={cn(
           'pointer-events-auto absolute right-0 left-0 mx-auto flex flex-col items-center',
           hidden && 'pointer-events-none',
@@ -84,7 +87,7 @@ export function ChatDock({
       </motion.div>
       <div
         // Click-through. Whatever needs interactivity must opt in.
-        className="pointer-events-none relative mx-auto w-full"
+        className='pointer-events-none relative mx-auto w-full'
         inert={inert}
       >
         {children}

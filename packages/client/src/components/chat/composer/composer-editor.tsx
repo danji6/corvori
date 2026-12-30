@@ -160,11 +160,6 @@ export function ComposerEditor({
 
 /** Reveals the top inset after the browser has scrolled the caret into view. */
 function scheduleComposerStart(view: EditorView) {
-  const viewport = view.dom.closest<HTMLElement>(
-    '[data-slot="composer-scroll-viewport"]',
-  )
-  if (!viewport?.scrollTop) return
-
   const { doc, selection } = view.state
   if (!(selection instanceof TextSelection) || !selection.empty) return
   const start = Selection.atStart(doc)
@@ -173,6 +168,12 @@ function scheduleComposerStart(view: EditorView) {
   requestAnimationFrame(() => {
     if (view.isDestroyed || !view.hasFocus() || view.composing) return
     if (!view.state.selection.eq(selection)) return
-    if (selection.head === start.head || view.endOfTextblock('up')) viewport.scrollTop = 0
+    const viewport = view.dom.closest<HTMLElement>(
+      '[data-slot="composer-scroll-viewport"]',
+    )
+    if (!viewport?.scrollTop) return
+    if (selection.head === start.head || view.endOfTextblock('up')) {
+      viewport.scrollTop = 0
+    }
   })
 }

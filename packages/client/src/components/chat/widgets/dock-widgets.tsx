@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 
 import { SubagentsWidget } from './subagents-widget'
 import { TerminalsWidget } from './terminals-widget'
@@ -17,11 +18,46 @@ export function DockWidgets({
   review?: React.ReactNode
   toolbar?: React.ReactNode
 }) {
+  const elRef = useRef<HTMLDivElement>(null)
+  const assignRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      elRef.current = node
+      if (typeof ref === 'function') ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref],
+  )
+
+  // Reflect emptiness on the dock without an ancestor :has() selector.
+  useLayoutEffect(() => {
+    const el = elRef.current
+    const dock = el?.closest<HTMLElement>('[data-slot="chat-dock"]')
+    if (!el || !dock) return
+
+    const sync = () => {
+      const empty = el.childNodes.length === 0 && !el.classList.contains('hidden')
+      if (empty) dock.dataset.widgetsEmpty = ''
+      else delete dock.dataset.widgetsEmpty
+    }
+
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(el, {
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    })
+    return () => {
+      observer.disconnect()
+      delete dock.dataset.widgetsEmpty
+    }
+  }, [])
+
   // Reserve a row even when there are no widgets.
   return (
     <div
-      ref={ref}
-      data-slot="dock-widgets"
+      ref={assignRef}
+      data-slot='dock-widgets'
       className={cn(
         'pointer-events-none mb-(--dock-widgets-gap) flex items-center gap-2 px-1',
         review

@@ -31,6 +31,13 @@ export function ChatSidebars({
   className,
   ...props
 }: ChatSidebarProps) {
+  useLayoutEffect(() => {
+    document.body.dataset.hasChatArea = ''
+    return () => {
+      delete document.body.dataset.hasChatArea
+    }
+  }, [])
+
   return (
     <Sidebar.Shell className={className} {...props}>
       <LeftSidebar />
@@ -279,11 +286,13 @@ function FloatingAgentsStripContent() {
       )
     }
 
+    chatArea.dataset.hasAgentsStrip = ''
     update()
     const observer = new ResizeObserver(update)
     observer.observe(el)
     return () => {
       observer.disconnect()
+      delete chatArea.dataset.hasAgentsStrip
       chatArea.style.removeProperty('--chat-agents-strip-bottom')
     }
   }, [])
@@ -311,12 +320,28 @@ function SidebarNavigation({
   expandable = true,
 }: NavigationToggleProps) {
   const { isMobile, isOpen, isDocked, collapsedWidth } = useSidebar()
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const expanded = !isMobile && isDocked
+
+  useLayoutEffect(() => {
+    const chatArea = controlsRef.current?.closest<HTMLElement>(
+      '[data-slot="chat-area"]',
+    )
+    if (!chatArea) return
+    const key = side === 'left' ? 'leftSidebarExpanded' : 'rightSidebarExpanded'
+    chatArea.dataset[key] = expanded ? 'true' : 'false'
+    return () => {
+      delete chatArea.dataset[key]
+    }
+  }, [side, expanded])
+
   if (isMobile) {
     return isOpen ? null : <NavigationToggle side={side} expandable={expandable} />
   }
 
   return (
     <div
+      ref={controlsRef}
       data-slot='sidebar-controls'
       data-side={side}
       data-expanded={isDocked ? 'true' : 'false'}

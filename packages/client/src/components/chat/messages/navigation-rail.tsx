@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useElementHeight } from '@/hooks/measure'
 import { cn } from '@/lib/utils'
-import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 type Destination = {
   key: string
@@ -95,26 +95,32 @@ function useRailViewport({ active, count, jump, variant }: RailProps) {
     select(next, true)
   }
 
-  useLayoutEffect(() => {
-    const view = viewport.current!
-    const top = active * step
+  useEffect(() => {
+    const view = viewport.current
+    if (!view) return
     const selection = pending.current?.index === active ? pending.current : null
     pending.current = null
     const resized = previousHeight.current !== viewportHeight
     previousHeight.current = viewportHeight
-    const clickedLine = viewportHeight && selection?.focus === false
 
-    // Center on layout changes only. During scrolling, move just enough to follow.
-    if (viewportHeight && resized) {
-      view.scrollTop = top - Math.floor(size / 2) * step
-    } else if (!clickedLine) {
-      const bottom = top + step
-      if (top < view.scrollTop) view.scrollTop = top
-      else if (bottom > view.scrollTop + view.clientHeight) {
-        view.scrollTop = bottom - view.clientHeight
+    if (viewportHeight) {
+      const top = active * step
+      const clickedLine = selection?.focus === false
+      // Center on layout changes only. During scrolling, move just enough to follow.
+      if (resized) {
+        view.scrollTop = top - Math.floor(size / 2) * step
+      } else if (!clickedLine) {
+        const bottom = top + step
+        if (top < view.scrollTop) view.scrollTop = top
+        else if (bottom > view.scrollTop + viewportHeight) {
+          view.scrollTop = bottom - viewportHeight
+        }
       }
+      setFirst(Math.floor(view.scrollTop / step))
+    } else {
+      setFirst(0)
     }
-    setFirst(Math.floor(view.scrollTop / step))
+
     if (selection?.focus) {
       view.querySelector<HTMLElement>('[aria-current]')?.focus({ preventScroll: true })
     }
@@ -134,16 +140,43 @@ function useRailViewport({ active, count, jump, variant }: RailProps) {
   }
 }
 
+/** Returns 1..3 when index is an immediate neighbor of target. */
+function nearDistance(index: number, target: number | null) {
+  if (target === null) return undefined
+  const distance = Math.abs(index - target)
+  return distance >= 1 && distance <= 3 ? distance : undefined
+}
+
+/** Picks the smaller defined neighbor distance for overlapping gradients. */
+function nearestDistance(a: number | undefined, b: number | undefined) {
+  if (a === undefined) return b
+  if (b === undefined) return a
+  return Math.min(a, b)
+}
+
 type MarkProps = {
   tooltip: ReturnType<typeof Tooltip.createHandle<Destination>>
   item: Destination
   index: number
   active: boolean
+  opacityNear: number | undefined
+  hoverNear: number | undefined
   step: number
   jump: RailProps['jump']
+  onHighlight: (index: number) => void
 }
 
-function RailMark({ tooltip, item, index, active, step, jump }: MarkProps) {
+function RailMark({
+  tooltip,
+  item,
+  index,
+  active,
+  opacityNear,
+  hoverNear,
+  step,
+  jump,
+  onHighlight,
+}: MarkProps) {
   return (
     <Tooltip.Trigger
       handle={tooltip}
@@ -157,7 +190,13 @@ function RailMark({ tooltip, item, index, active, step, jump }: MarkProps) {
           style={{ height: step, top: index * step }}
           aria-label={item.label}
           aria-current={active || undefined}
+          data-opacity-near={opacityNear}
+          data-hover-near={hoverNear}
           tabIndex={active ? 0 : -1}
+          onMouseEnter={() => onHighlight(index)}
+          onFocus={event => {
+            if (event.currentTarget.matches(':focus-visible')) onHighlight(index)
+          }}
           onClick={() => jump(index)}
         />
       }
@@ -172,6 +211,7 @@ export const NavigationRail = memo(function NavigationRail(props: RailProps) {
   const { side, label, count, active, destination } = props
   const rail = useRailViewport(props)
   const { container, viewport, indices, navigate, step, setFirst } = rail
+  const [highlighted, setHighlighted] = useState<number | null>(null)
   const tooltip = useMemo(() => Tooltip.createHandle<Destination>(), [])
 
   return (
@@ -191,12 +231,20 @@ export const NavigationRail = memo(function NavigationRail(props: RailProps) {
         style={rail.style}
         className='navigation-rail no-scrollbar pointer-events-auto max-h-full w-full overflow-y-auto overscroll-contain select-none'
         onKeyDown={navigate}
+        onMouseLeave={() => setHighlighted(null)}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setHighlighted(null)
+          }
+        }}
         onWheel={event => event.stopPropagation()}
         onScroll={event => setFirst(Math.floor(event.currentTarget.scrollTop / step))}
       >
         <div className='relative' style={{ height: count * step }}>
           {indices.map(index => {
             const item = destination(index)
+            const hoverNear = nearDistance(index, highlighted)
+            const activeNear = nearDistance(index, active)
             return (
               <RailMark
                 key={item.key}
@@ -204,8 +252,11 @@ export const NavigationRail = memo(function NavigationRail(props: RailProps) {
                 item={item}
                 index={index}
                 active={index === active}
+                opacityNear={nearestDistance(activeNear, hoverNear)}
+                hoverNear={hoverNear}
                 step={step}
                 jump={rail.select}
+                onHighlight={setHighlighted}
               />
             )
           })}

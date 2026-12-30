@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { type VariantProps, cva } from 'class-variance-authority'
+import { cva, type VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
 
 import { Input } from './input'
@@ -10,17 +10,14 @@ const inputGroupVariants = cva(
   cn(
     'bg-m3-surface-container-low group/input-group border-input relative flex w-full min-w-0 items-center border shadow-xs transition-[color,box-shadow,border] outline-none',
     'data-[disabled=true]:pointer-events-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50',
-
     // Variants based on children
     'h-11 has-[>input]:rounded-full',
     'has-[>textarea]:h-auto has-[>textarea]:rounded-2xl',
-
-    // Variants based on alignment
-    'has-[>[data-align=inline-start]]:*:data-[slot=input-group-control]:pl-2',
-    'has-[>[data-align=inline-end]]:*:data-[slot=input-group-control]:pr-2',
-    'has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=block-start]]:*:data-[slot=input-group-control]:pb-3',
-    'has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-end]]:*:data-[slot=input-group-control]:pt-3',
-
+    // Variants based on alignment (subject-only :has() to avoid subtree invalidation)
+    'has-[>[data-align=inline-start]]:[--ig-pl:--spacing(2)]',
+    'has-[>[data-align=inline-end]]:[--ig-pr:--spacing(2)]',
+    'has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=block-start]]:[--ig-pb:--spacing(3)]',
+    'has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-end]]:[--ig-pt:--spacing(3)]',
     // Error state
     'has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[[data-slot][aria-invalid=true]]:border-destructive dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40',
   ),
@@ -31,7 +28,6 @@ const inputGroupVariants = cva(
         outline: cn(
           // Hover state
           'hover:border-ring',
-
           // Focus state
           'has-[[data-slot=input-group-control]:focus-within]:border-ring has-[[data-slot=input-group-control]:focus-within]:ring-ring has-[[data-slot=input-group-control]:focus-within]:ring-1',
         ),
@@ -43,13 +39,14 @@ const inputGroupVariants = cva(
   },
 )
 
-type InputGroupProps = React.ComponentProps<'fieldset'> &
-  VariantProps<typeof inputGroupVariants>
+type InputGroupProps =
+  & React.ComponentProps<'fieldset'>
+  & VariantProps<typeof inputGroupVariants>
 
 function InputGroupRoot({ variant, className, ...props }: InputGroupProps) {
   return (
     <fieldset
-      data-slot="input-group"
+      data-slot='input-group'
       data-disabled={props.disabled}
       className={cn(inputGroupVariants({ variant }), className)}
       {...props}
@@ -62,10 +59,8 @@ const inputGroupAddonVariants = cva(
   {
     variants: {
       align: {
-        'inline-start':
-          'order-first pl-3 has-[>button]:-ml-2 has-[>kbd]:ml-[-0.35rem]',
-        'inline-end':
-          'order-last pr-3 has-[>button]:-mr-2 has-[>kbd]:mr-[-0.35rem]',
+        'inline-start': 'order-first pl-3 has-[>button]:-ml-2 has-[>kbd]:ml-[-0.35rem]',
+        'inline-end': 'order-last pr-3 has-[>button]:-mr-2 has-[>kbd]:mr-[-0.35rem]',
         'block-start':
           'order-first w-full justify-start pt-3 group-has-[>input]/input-group:pt-2.5 [.border-b]:pb-3',
         'block-end':
@@ -82,8 +77,10 @@ function InputGroupAddon({
   className,
   align = 'inline-start',
   ...props
-}: React.ComponentProps<'fieldset'> &
-  VariantProps<typeof inputGroupAddonVariants>) {
+}:
+  & React.ComponentProps<'fieldset'>
+  & VariantProps<typeof inputGroupAddonVariants>)
+{
   function handleClick(e: React.MouseEvent<HTMLFieldSetElement>) {
     if ((e.target as HTMLElement).closest('button,input,textarea,select')) {
       return
@@ -112,7 +109,7 @@ function InputGroupAddon({
 
   return (
     <fieldset
-      data-slot="input-group-addon"
+      data-slot='input-group-addon'
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={handleClick}
@@ -145,7 +142,7 @@ function InputGroupText({ className, ...props }: React.ComponentProps<'span'>) {
   return (
     <span
       className={cn(
-        "text-muted-foreground flex items-center gap-2 text-sm [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+        "text-muted-foreground flex items-center gap-2 text-sm [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none",
         className,
       )}
       {...props}
@@ -159,9 +156,9 @@ function InputGroupInput({
 }: React.ComponentProps<typeof Input>) {
   return (
     <Input
-      data-slot="input-group-control"
+      data-slot='input-group-control'
       className={cn(
-        'h-10.5 min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0',
+        'h-10.5 min-w-0 flex-1 rounded-none border-0 bg-transparent pt-(--ig-pt,0px) pr-(--ig-pr,0px) pb-(--ig-pb,0px) pl-(--ig-pl,0px) shadow-none focus-visible:ring-0',
         className,
       )}
       {...props}
@@ -175,9 +172,9 @@ function InputGroupTextarea({
 }: React.ComponentProps<'textarea'>) {
   return (
     <Textarea
-      data-slot="input-group-control"
+      data-slot='input-group-control'
       className={cn(
-        'min-w-0 grow resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0',
+        'min-w-0 grow resize-none rounded-none border-0 bg-transparent pt-(--ig-pt,--spacing(2)) pr-(--ig-pr,--spacing(4)) pb-(--ig-pb,--spacing(2)) pl-(--ig-pl,--spacing(4)) shadow-none focus-visible:ring-0',
         className,
       )}
       {...props}

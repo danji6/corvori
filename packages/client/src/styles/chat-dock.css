@@ -9,8 +9,7 @@
   }
 
   /* Reuse the reserved row only when neither widgets nor the toolbar occupy it. */
-  [data-slot='chat-layout']:not(:has([data-slot='chat-toolbar']))
-    [data-slot='chat-dock']:has([data-slot='dock-widgets']:empty:not(.hidden))
+  [data-slot='chat-dock']:not([data-has-toolbar])[data-widgets-empty]
     > [data-slot='chat-dock-alert'] {
     bottom: calc(100% - var(--dock-widgets-height) - var(--dock-widgets-gap));
   }
