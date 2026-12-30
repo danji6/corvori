@@ -16,7 +16,7 @@ export function useInitialPosition(
 ) {
   const { scroller, virtuaRef } = deps
   const viewport = resolveScrollViewport(deps)
-  const { setReady, setImmediate, scrollToBottom, coordinator } = scroller
+  const { setReady, setImmediate, scrollToBottom, unlockScroll, coordinator } = scroller
   const hasInitiallyScrolledRef = useRef(false)
   const initialSettleRef = useRef<(() => void) | null>(null)
 
@@ -24,7 +24,7 @@ export function useInitialPosition(
   useLayoutEffect(() => {
     if (isLoading) return
     setReady(true)
-    
+
     if (!hasInitiallyScrolledRef.current && rowCount > 0) {
       hasInitiallyScrolledRef.current = true
       // Attempt scroll restore
@@ -59,6 +59,7 @@ export function useInitialPosition(
           operation.finish()
           setImmediate(false)
           markRevealed()
+          unlockScroll(true)
         },
       })
     }
@@ -67,6 +68,7 @@ export function useInitialPosition(
     setReady,
     rowCount,
     scrollToBottom,
+    unlockScroll,
     setImmediate,
     restoreScroll,
     markRevealed,

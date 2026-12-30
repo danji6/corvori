@@ -284,6 +284,7 @@ export class Scroller {
     })
     this.isFollowing = true
     this.scrollLock = false
+    this.bindings?.syncMovement()
     this._updateOverflowAnchor()
     this.animation.start()
   }
@@ -484,6 +485,7 @@ export class Scroller {
       && this._stopCondition === null
       && this.coordinator.kind === 'follow'
     if (alreadyFollowing) {
+      this.bindings?.syncMovement()
       this.animation.wake()
       return
     }

@@ -11,6 +11,12 @@ function waitForLayoutFrames(page: Page) {
   }))
 }
 
+function bottomGap(page: Page) {
+  return page.evaluate(() =>
+    document.documentElement.scrollHeight - window.innerHeight - window.scrollY
+  )
+}
+
 function trackMessageMovement(message: Locator) {
   return message.evaluateHandle((element) => {
     const top = element.getBoundingClientRect().top
@@ -50,6 +56,9 @@ for (const mode of ['follow', 'into-view']) {
     await expect(pending).toBeAttached()
     await expect(message).toBeInViewport()
     await expect(pending.getByRole('button', copy)).toHaveCount(0)
+    if (mode === 'follow') {
+      await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(1)
+    }
     await waitForLayoutFrames(page)
     const movement = await trackMessageMovement(message)
 
@@ -69,11 +78,7 @@ test('keeps the transcript steady as a grouped continuation starts', async ({ pa
   const nextFooter = page.locator(row('continuation', 'footer'))
   await expect(previousFooter.getByRole('button', copy)).toBeInViewport()
 
-  const bottomGap = () =>
-    page.evaluate(() =>
-      document.documentElement.scrollHeight - window.innerHeight - window.scrollY
-    )
-  await expect.poll(bottomGap).toBeLessThanOrEqual(1)
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(1)
 
   const lowestOffset = await page.evaluate(async () => {
     const initialOffset = window.scrollY
@@ -92,13 +97,13 @@ test('keeps the transcript steady as a grouped continuation starts', async ({ pa
   await page.evaluate(() => window.dispatchEvent(new Event('show-fixture-continuation')))
   await expect(nextFooter).toHaveCount(1)
   await expect(nextFooter.getByRole('button', copy)).toHaveCount(0)
-  await expect.poll(bottomGap).toBeLessThanOrEqual(1)
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(1)
 
   await page.evaluate(() =>
     window.dispatchEvent(new Event('finish-fixture-continuation'))
   )
   await expect(nextFooter.getByRole('button', copy)).toBeInViewport()
-  await expect.poll(bottomGap).toBeLessThanOrEqual(1)
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(1)
 })
 
 test('preserves the reading position above a changing footer', async ({ page }) => {

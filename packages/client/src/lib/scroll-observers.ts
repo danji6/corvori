@@ -65,6 +65,12 @@ export function observeScrollMovement(
     height = target.getScrollHeight(),
     viewport = target.getClientHeight()
 
+  const sync = () => {
+    top = target.getScrollTop()
+    height = target.getScrollHeight()
+    viewport = target.getClientHeight()
+  }
+
   const listener = () => {
     const nextTop = target.getScrollTop(),
       nextHeight = target.getScrollHeight(),
@@ -83,7 +89,10 @@ export function observeScrollMovement(
   }
 
   target.addEventListener('scroll', listener, { passive: true })
-  return () => target.removeEventListener('scroll', listener)
+  return {
+    sync,
+    dispose: () => target.removeEventListener('scroll', listener),
+  }
 }
 
 /** Owns pointer/touch/wheel listeners and reports deliberate user interaction. */

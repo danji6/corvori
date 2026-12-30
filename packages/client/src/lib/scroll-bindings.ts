@@ -17,6 +17,7 @@ type ScrollCallbacks = {
 /** Owns DOM subscriptions and removes them together when the scroller detaches. */
 export class ScrollBindings {
   private intersection: IntersectionObserver | null = null
+  private syncMovementBaseline: () => void
   private cleanups: Array<() => void>
 
   constructor(
@@ -31,6 +32,8 @@ export class ScrollBindings {
       suppressors.add(callbacks.ownsScroll)
     }
     this.setBottomInset(bottomInset)
+    const movement = observeScrollMovement(target, callbacks.movement)
+    this.syncMovementBaseline = movement.sync
     this.cleanups = [
       observeScrollContent(
         target,
@@ -39,7 +42,7 @@ export class ScrollBindings {
         callbacks.content,
         callbacks.viewportResize,
       ),
-      observeScrollMovement(target, callbacks.movement),
+      movement.dispose,
       observeScrollInput(target, callbacks),
     ]
     if (target instanceof WindowScrollTarget) {
@@ -47,6 +50,12 @@ export class ScrollBindings {
       window.addEventListener('resize', onResize, { passive: true })
       this.cleanups.push(() => window.removeEventListener('resize', onResize))
     }
+  }
+
+  /** Syncs movement tracking to the current viewport so prior scroll events
+   * don't read as upward movement. */
+  syncMovement() {
+    this.syncMovementBaseline()
   }
 
   setBottomInset(px: number) {

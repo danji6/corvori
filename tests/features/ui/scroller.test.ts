@@ -360,6 +360,35 @@ describe('following streamed output', () => {
     expect(content.scrollTop).toBeGreaterThan(1000)
     expect(content.scrollTop).toBeLessThan(1320)
   })
+
+  test.each(['idle', 'following'] as const)(
+    'scrollToBottom(false) ignores stale pre-follow scroll events (%s) and still stops on later upward scrolls',
+    (mode) => {
+      content.scrollTop = 1200
+      content.dispatchEvent(new Event('scroll'))
+      if (mode === 'idle') {
+        scroller.coordinator.begin('restore')
+        expect(scroller.autoScrolling).toBe(false)
+      } else {
+        expect(scroller.autoScrolling).toBe(true)
+      }
+
+      // Simulate a scroll-up whose async scroll event fires after follow begins
+      content.scrollTop = 900
+      scrollHeight += 120
+      scroller.scrollToBottom(false)
+      content.dispatchEvent(new Event('scroll'))
+
+      expect(scroller.autoScrolling).toBe(true)
+      flushScrollFrame()
+      expect(content.scrollTop).toBeGreaterThan(900)
+
+      // A real upward scroll after follow starts must still release follow
+      content.scrollTop = 850
+      content.dispatchEvent(new Event('scroll'))
+      expect(scroller.autoScrolling).toBe(false)
+    },
+  )
 })
 
 describe('pagination scroll holds', () => {
