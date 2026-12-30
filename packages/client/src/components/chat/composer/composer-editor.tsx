@@ -1,4 +1,5 @@
 import { fullscreenGrow } from '@/components/ui'
+import { EditorContextMenu } from '@/components/ui/editor-context-menu'
 import { usePlaceholder } from '@/hooks/chat/composer-placeholder'
 import { useCodeCompletion } from '@/hooks/code-completion'
 import { type ComposerEditorRuntime, composerEditorRuntime } from '@/lib/chat/composer-editor-runtime'
@@ -82,7 +83,7 @@ export function ComposerEditor({
     editorProps: markdownEditorProps({
       attributes: {
         class: cn(
-          'min-h-9 group-data-[fullscreen]/fullscreen:min-h-full',
+          'min-h-9 group-data-fullscreen/fullscreen:min-h-full',
           editorClassName,
         ),
       },
@@ -149,7 +150,9 @@ export function ComposerEditor({
 
   return (
     <div data-slot='editor-container' className={fullscreenGrow}>
-      <EditorContent className={fullscreenGrow} editor={editor} />
+      <EditorContextMenu editor={editor}>
+        <EditorContent className={fullscreenGrow} editor={editor} />
+      </EditorContextMenu>
       {completionPopup}
     </div>
   )

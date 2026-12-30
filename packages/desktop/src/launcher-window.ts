@@ -2,6 +2,7 @@ import { APP_NAME } from '@cv/core/const'
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { installWindowContextMenu } from './menu'
 import { loopback } from './policy'
 import { configureLauncherWindow, launcherOptions } from './titlebar'
 
@@ -24,6 +25,7 @@ export function launcherWindow() {
     },
   })
   configureLauncherWindow(win)
+  installWindowContextMenu(win)
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   return win

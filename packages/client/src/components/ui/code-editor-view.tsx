@@ -7,6 +7,7 @@ import { RevealInsert } from '@/lib/tiptap/extensions/reveal-insert'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import { TabIndent } from '@/lib/tiptap/extensions/tab-indent'
 import { XmlTags } from '@/lib/tiptap/extensions/xml-tags'
+import { syncEditorContent } from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import { Node } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
@@ -80,10 +81,7 @@ export function CodeEditorView({
         'data-slot': 'code-editor',
         role: 'textbox',
         'aria-multiline': 'true',
-        class: cn(
-          'size-full min-h-16 [&_pre]:pr-10! group-data-[fullscreen]/fullscreen:[&_pre]:pr-4!',
-          editorClassName,
-        ),
+        class: cn('size-full min-h-16', editorClassName),
         spellcheck: 'false',
       },
       handleKeyDown: (view, event) =>
@@ -94,7 +92,7 @@ export function CodeEditorView({
   // Resync when the value changes from outside while unfocused
   useEffect(() => {
     if (!editor || editor.isFocused || value === getCode(editor)) return
-    editor.commands.setContent(toDoc(value, language), { emitUpdate: false })
+    syncEditorContent(editor, toDoc(value, language))
   }, [editor, value, language])
 
   const completionSource = useMemo(
@@ -109,8 +107,10 @@ export function CodeEditorView({
   })
 
   function focusEditor(event: MouseEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
     const target = event.target
     if (!(target instanceof Element)) return
+    if (!event.currentTarget.contains(target)) return
     if (target.closest('[contenteditable="true"]')) return
     if (target.closest('[data-slot="fullscreen-toolbar"]')) return
 
@@ -131,6 +131,7 @@ export function CodeEditorView({
         <EditorScrollArea
           className='flex'
           editor={editor}
+          preserveBlock
           toolbar={<FullscreenEditor.Toolbar />}
         />
         {completionPopup}

@@ -98,6 +98,8 @@ type ContextMenuProps = {
   onOpen?: (point: ContextMenuOpenTarget) => void
   onOpenChange?: (open: boolean) => void
   disabled?: boolean
+  /** Whether touch long-press opens this menu. Defaults to true. */
+  touch?: boolean
 }
 
 function ContextMenuRoot({
@@ -105,6 +107,7 @@ function ContextMenuRoot({
   onOpen,
   onOpenChange,
   disabled,
+  touch = true,
 }: ContextMenuProps) {
   const [point, setPoint] = useState<OpenContextMenuPoint | null>(null)
   const [shown, setShown] = useState(false)
@@ -155,61 +158,65 @@ function ContextMenuRoot({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown])
 
-  const triggerProps: React.HTMLAttributes<HTMLElement> = disabled
-    ? {}
-    : {
-      onContextMenu(event) {
-        if (event.shiftKey || event.defaultPrevented) return
-        const { clientX, clientY } = event
-        const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
-        const fromTouch = hasRecentTouch()
-        // The click position can change which items render. Commit the
-        // popup before the browser decides whether to show its own menu.
-        flushSync(() => {
-          if (!fromTouch) {
-            open(clientX, clientY, target)
-          } else if (!touchCanceledRef.current) {
-            openFromTouch(clientX, clientY, target)
+  const triggerProps: React.HTMLAttributes<HTMLElement> = disabled ? {} : {
+    onContextMenu(event) {
+      if (event.shiftKey || event.defaultPrevented) return
+      const { clientX, clientY } = event
+      const target = event.target === event.currentTarget ? null : event.target
+      const fromTouch = hasRecentTouch()
+      if (fromTouch && !touch) return
+      // The click position can change which items render. Commit the
+      // popup before the browser decides whether to show its own menu.
+      flushSync(() => {
+        if (!fromTouch) {
+          open(clientX, clientY, target)
+        } else if (!touchCanceledRef.current) {
+          openFromTouch(clientX, clientY, target)
+        }
+      })
+      if (!hasMenuItems(menuRef.current)) return
+      event.preventDefault()
+      if (fromTouch) event.stopPropagation()
+    },
+    onTouchStart(event) {
+      recentTouchUntilRef.current = Date.now() + TOUCH_CONTEXT_MENU_WINDOW_MS
+      if (!touch) return
+      if (event.touches.length !== 1) return clearLongPress()
+      const touchPoint = event.touches[0]
+      const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
+      touchStartRef.current = { x: touchPoint.clientX, y: touchPoint.clientY }
+      touchMenuAttemptedRef.current = false
+      touchCanceledRef.current = false
+      clearLongPress()
+      longPressRef.current = setTimeout(() => {
+        openFromTouch(touchPoint.clientX, touchPoint.clientY, target)
+      }, LONG_PRESS_MS)
+    },
+    ...(touch
+      ? {
+        onTouchMove(event) {
+          const start = touchStartRef.current
+          if (!start || event.touches.length !== 1) return
+          const touchPoint = event.touches[0]
+          if (
+            Math.abs(touchPoint.clientX - start.x) > TOUCH_MOVE_CANCEL
+            || Math.abs(touchPoint.clientY - start.y) > TOUCH_MOVE_CANCEL
+          ) {
+            touchCanceledRef.current = true
+            clearLongPress()
           }
-        })
-        if (!hasMenuItems(menuRef.current)) return
-        event.preventDefault()
-        if (fromTouch) event.stopPropagation()
-      },
-      onTouchStart(event) {
-        if (event.touches.length !== 1) return clearLongPress()
-        const touch = event.touches[0]
-        const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
-        touchStartRef.current = { x: touch.clientX, y: touch.clientY }
-        touchMenuAttemptedRef.current = false
-        touchCanceledRef.current = false
-        recentTouchUntilRef.current = Date.now() + TOUCH_CONTEXT_MENU_WINDOW_MS
-        clearLongPress()
-        longPressRef.current = setTimeout(() => {
-          openFromTouch(touch.clientX, touch.clientY, target)
-        }, LONG_PRESS_MS)
-      },
-      onTouchMove(event) {
-        const start = touchStartRef.current
-        if (!start || event.touches.length !== 1) return
-        const touch = event.touches[0]
-        if (
-          Math.abs(touch.clientX - start.x) > TOUCH_MOVE_CANCEL
-          || Math.abs(touch.clientY - start.y) > TOUCH_MOVE_CANCEL
-        ) {
+        },
+        onTouchEnd() {
+          if (!touchMenuAttemptedRef.current) touchCanceledRef.current = true
+          clearLongPress()
+        },
+        onTouchCancel() {
           touchCanceledRef.current = true
           clearLongPress()
-        }
-      },
-      onTouchEnd() {
-        if (!touchMenuAttemptedRef.current) touchCanceledRef.current = true
-        clearLongPress()
-      },
-      onTouchCancel() {
-        touchCanceledRef.current = true
-        clearLongPress()
-      },
-    }
+        },
+      }
+      : {}),
+  }
 
   // Dismissal while open
   useEffect(() => {

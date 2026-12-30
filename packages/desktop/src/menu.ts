@@ -3,6 +3,7 @@ import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron'
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { windowContextMenu } from './context-menu'
 
 const exec = promisify(execFile)
 
@@ -52,6 +53,15 @@ export function installMenu({ open, changeServer, settings, quit }: MenuActions)
     ]),
   )
   return createTray(menu, open)
+}
+
+/** Attach a fallback native context menu for inputs and selections without a custom menu. */
+export function installWindowContextMenu(win: BrowserWindow) {
+  const contents = win.webContents
+  contents.on('context-menu', (_, info) => {
+    const template = windowContextMenu(contents, info)
+    if (template.length) Menu.buildFromTemplate(template).popup({ window: win })
+  })
 }
 
 function createTray(menu: Menu, open: () => void) {

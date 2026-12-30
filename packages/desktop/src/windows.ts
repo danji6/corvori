@@ -4,6 +4,7 @@ import { app, BrowserWindow, screen, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { openExternalLink } from './external-links'
+import { installWindowContextMenu } from './menu'
 import { allowedRequest, allowedWorkspacePermission } from './policy'
 import type { PromptFn } from './prompts'
 import { configureTitlebar, windowOptions } from './titlebar'
@@ -96,6 +97,7 @@ export function workspace(
   })
 
   configureTitlebar(win, mode)
+  installWindowContextMenu(win)
 
   const contents = win.webContents
   const session = contents.session

@@ -32,7 +32,7 @@ export function useMessageReveal(
   }: RevealOptions,
 ) {
   const { virtuaRef, rowsRef, metaRef, topPadding } = deps
-  const { coordinator, holdPosition } = deps.scroller
+  const { coordinator, holdPosition, scrollToBottom } = deps.scroller
   const revealFrame = useRef(0)
   const pendingSend = useRef<PendingSend | undefined>(undefined)
   useEffect(() => () => cancelAnimationFrame(revealFrame.current), [])
@@ -67,9 +67,9 @@ export function useMessageReveal(
           operation.finish()
           return
         }
-        if (++attempts < 30)
+        if (++attempts < 30) {
           revealFrame.current = requestAnimationFrame(tryReveal)
-        else operation.finish()
+        } else operation.finish()
       }
 
       revealFrame.current = requestAnimationFrame(tryReveal)
@@ -80,13 +80,14 @@ export function useMessageReveal(
   const revealSentMessage = useCallback(
     (messageId: string) => {
       if (followToBottom) {
-        followToBottom()
+        if (metaRef.current.isAtLiveTail) scrollToBottom(false)
+        else followToBottom()
         return
       }
       if (!metaRef.current.isAtLiveTail) returnToLatest()
       revealMessage(messageId, 'navigate')
     },
-    [followToBottom, returnToLatest, revealMessage, metaRef],
+    [followToBottom, scrollToBottom, returnToLatest, revealMessage, metaRef],
   )
 
   const trackPendingSend = useCallback((id: string) => {

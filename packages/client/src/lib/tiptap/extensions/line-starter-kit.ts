@@ -1,16 +1,23 @@
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { isMarkdownAutolink, isSourceFormat, SOURCE_DELIMITERS } from '@/lib/tiptap/inline-source'
 import { sourceHeading } from '@/lib/tiptap/source-headings'
 import { linkSourceSuffix } from '@/lib/tiptap/source-links'
-import { getExtensionField, type JSONContent, type MarkdownToken, type Mark, type Node } from '@tiptap/core'
+import { type Extension, getExtensionField, type JSONContent, type Mark, type MarkdownToken, type Node } from '@tiptap/core'
+import { Plugin, type Transaction } from '@tiptap/pm/state'
 import { StarterKit } from '@tiptap/starter-kit'
 
 /** Adds source spelling to native Markdown marks and editable heading levels. */
 export const LineStarterKit = StarterKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map((extension) => {
-      if (extension.name === 'orderedList') return markdownOrderedList(markdownTaskMarkers(extension as Node))
+      if (extension.name === 'orderedList') {
+        return markdownOrderedList(markdownTaskMarkers(extension as Node))
+      }
       if (extension.name === 'bulletList') return markdownTaskMarkers(extension as Node)
       if (extension.name === 'heading') return sourceHeading(extension as Node)
+      if (extension.name === 'trailingNode') {
+        return historySafeTrailingNode(extension as Extension)
+      }
       if (extension.type !== 'mark') return extension
       if (extension.name === 'link') {
         return sourceLink(extension as Mark)
@@ -19,6 +26,38 @@ export const LineStarterKit = StarterKit.extend({
     })
   },
 })
+
+/** Keeps trailing-paragraph insertion out of history unless attached to a user edit. */
+function historySafeTrailingNode(extension: Extension): Extension {
+  return extension.extend({
+    addProseMirrorPlugins() {
+      return (this.parent?.() ?? []).map((plugin) => {
+        const append = plugin.spec.appendTransaction
+        if (!append) return plugin
+        return new Plugin({
+          ...plugin.spec,
+          appendTransaction(transactions, oldState, newState) {
+            const tr = append.call(this, transactions, oldState, newState)
+            if (tr && !addsToHistory(transactions)) {
+              tr.setMeta('addToHistory', false)
+            }
+            return tr
+          },
+        })
+      })
+    },
+  })
+}
+
+function addsToHistory(transactions: readonly Transaction[]): boolean {
+  return transactions.some(
+    (tr) =>
+      tr.docChanged
+      && tr.getMeta('addToHistory') !== false
+      && !tr.getMeta(sourcePresentation)
+      && !tr.getMeta('history$'),
+  )
+}
 
 /** Keeps task markers editable in ordinary bullet and ordered lists. */
 function markdownTaskMarkers(extension: Node): Node {
@@ -76,8 +115,14 @@ function sourceLink(extension: Mark): Mark {
     },
     parseMarkdown(token, helpers) {
       const raw = token.raw ?? ''
-      if (raw.startsWith('<') && !isMarkdownAutolink(raw)) return { type: 'text', text: raw }
-      const linkStyle = raw.startsWith('<') ? 'angle' : raw.startsWith('[') ? null : 'bare'
+      if (raw.startsWith('<') && !isMarkdownAutolink(raw)) {
+        return { type: 'text', text: raw }
+      }
+      const linkStyle = raw.startsWith('<')
+        ? 'angle'
+        : raw.startsWith('[')
+        ? null
+        : 'bare'
       return helpers.applyMark('link', helpers.parseInline(token.tokens ?? []), {
         href: token.href,
         title: token.title || null,
@@ -111,15 +156,23 @@ function sourceMark(extension: Mark): Mark {
       if (name === 'code') {
         const raw = token.raw ?? ''
         const delimiter = /^`+/.exec(raw)?.[0]
-        const padding = Boolean(delimiter && raw.slice(delimiter.length, -delimiter.length) !== token.text)
+        const padding = Boolean(
+          delimiter && raw.slice(delimiter.length, -delimiter.length) !== token.text,
+        )
         return helpers.applyMark(name, [{ type: 'text', text: token.text ?? '' }], {
           delimiter,
           codePadding: padding,
         })
       }
-      const size = name === 'bold' ? 2 : token.type === 'del' && token.raw?.startsWith('~~') ? 2 : 1
+      const size = name === 'bold'
+        ? 2
+        : token.type === 'del' && token.raw?.startsWith('~~')
+        ? 2
+        : 1
       const delimiter = token.raw?.slice(0, size) ?? null
-      return helpers.applyMark(name, helpers.parseInline(token.tokens ?? []), { delimiter })
+      return helpers.applyMark(name, helpers.parseInline(token.tokens ?? []), {
+        delimiter,
+      })
     },
     renderMarkdown(node: JSONContent, helpers, context) {
       if (name === 'code') {
@@ -131,7 +184,8 @@ function sourceMark(extension: Mark): Mark {
         const pad = node.attrs?.codePadding ? ' ' : ''
         return delimiter + pad + helpers.renderChildren(node) + pad + delimiter
       }
-      const delimiter = node.attrs?.delimiter ?? SOURCE_DELIMITERS[name as keyof typeof SOURCE_DELIMITERS]
+      const delimiter = node.attrs?.delimiter
+        ?? SOURCE_DELIMITERS[name as keyof typeof SOURCE_DELIMITERS]
       return delimiter + helpers.renderChildren(node) + delimiter
     },
   })

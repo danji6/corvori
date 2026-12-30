@@ -2,6 +2,7 @@ import { formatMarkdown, trimLineEnds } from '@/lib/markdown/format'
 import { collapseSourceDocument } from '@/lib/tiptap/source-normalize'
 import type { JSONContent } from '@tiptap/core'
 import type { MarkdownManager } from '@tiptap/markdown'
+import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { Fragment, Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 
@@ -122,10 +123,46 @@ export function parseEditorMarkdown(
   return editor.markdown!.parse(markdown)
 }
 
+export type SetEditorContentOptions = {
+  emitUpdate?: boolean
+  addToHistory?: boolean
+}
+
+/** Replaces the editor document, optionally keeping the change out of undo history. */
+export function setEditorContent(
+  editor: Editor,
+  content: string | JSONContent,
+  { emitUpdate = true, addToHistory = true }: SetEditorContentOptions = {},
+): void {
+  const chain = editor.chain()
+  if (!addToHistory) chain.setMeta('addToHistory', false)
+  chain.setContent(content, { emitUpdate }).run()
+}
+
 /** Replaces the editor content with the given markdown. */
-export function setEditorMarkdown(editor: Editor, markdown: string): void {
+export function setEditorMarkdown(
+  editor: Editor,
+  markdown: string,
+  options?: SetEditorContentOptions,
+): void {
   const content = markdown ? parseEditorMarkdown(editor, markdown) : ''
-  editor.commands.setContent(content)
+  setEditorContent(editor, content, options)
+}
+
+/**
+ * Syncs an external value into an unfocused editor without polluting an empty
+ * undo stack, while keeping resets undoable once the user has already edited.
+ */
+export function syncEditorContent(
+  editor: Editor,
+  content: string | JSONContent,
+): void {
+  const hasHistory = undoDepth(editor.state) > 0
+  if (hasHistory) editor.view.dispatch(closeHistory(editor.state.tr))
+  setEditorContent(editor, content, {
+    emitUpdate: false,
+    addToHistory: hasHistory,
+  })
 }
 
 /** Captures the same document shape regardless of where the caret is. */

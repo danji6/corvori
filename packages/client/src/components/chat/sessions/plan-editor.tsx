@@ -8,7 +8,7 @@ import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
 import { setEditorMathMode } from '@/lib/tiptap/decorations'
 import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
-import { readMarkdownDocument, serializeDocumentToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
+import { readMarkdownDocument, serializeDocumentToMarkdown, setEditorContent, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import type { JSONContent } from '@tiptap/core'
 import { useEditor } from '@tiptap/react'
@@ -100,8 +100,11 @@ export function PlanEditor({
       write: (content) => {
         if (!editor) return
         const next = forEditor(content, mathMode)
-        if (typeof next === 'string') setEditorMarkdown(editor, next)
-        else editor.commands.setContent(next)
+        if (typeof next === 'string') {
+          setEditorMarkdown(editor, next, { addToHistory: false })
+        } else {
+          setEditorContent(editor, next, { addToHistory: false })
+        }
       },
     }),
     [editor, mathMode],

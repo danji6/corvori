@@ -651,3 +651,75 @@ test('heading dividers and horizontal rules stay within the message while select
     'The next paragraph.',
   )
 })
+
+test('fullscreen toggle stays clear of text in prompt and code editors', async ({ page }) => {
+  await page.goto('/?fixture=code-completion')
+  const primary = page.getByTestId('primary-editor')
+  const source = page.getByLabel('Source')
+  const longLine = 'const instructions = "follow the formatting instructions."; '.repeat(
+    4,
+  )
+
+  // Code editor: scrolled all the way right, the final character stays left of the button.
+  await source.fill(longLine)
+  const codeEditor = primary.locator('[data-slot="code-editor"]')
+  await expect(codeEditor).toContainText('instructions')
+  const codeMetrics = await primary.evaluate((root) => {
+    const pre = root.querySelector<HTMLElement>('[data-slot="code-editor"] pre')!
+    const toggle = root.querySelector<HTMLElement>('[data-slot="fullscreen-toggle"]')!
+    pre.scrollLeft = pre.scrollWidth
+    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT)
+    let lastText: Text | null = null
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent?.length) lastText = node as Text
+    }
+    const range = document.createRange()
+    range.setStart(lastText!, 0)
+    range.setEnd(lastText!, lastText!.length)
+    return {
+      textRight: range.getBoundingClientRect().right,
+      toggleLeft: toggle.getBoundingClientRect().left,
+      paddingRight: parseFloat(getComputedStyle(pre).paddingRight),
+      paddingLeft: parseFloat(getComputedStyle(pre).paddingLeft),
+    }
+  })
+  expect(codeMetrics.textRight).toBeLessThanOrEqual(codeMetrics.toggleLeft - 4)
+  expect(codeMetrics.paddingRight).toBeGreaterThan(codeMetrics.paddingLeft)
+
+  // Prompt editor: wrapped line text stays left of the floating fullscreen button.
+  await page.getByLabel('Prompt editor').check()
+  const promptEditor = primary.locator('.ProseMirror[data-slot="editor"]')
+  await expect(promptEditor).toContainText('instructions')
+  const promptMetrics = await primary.evaluate((root) => {
+    const editor = root.querySelector<HTMLElement>('.ProseMirror[data-slot="editor"]')!
+    const toggle = root.querySelector<HTMLElement>('[data-slot="fullscreen-toggle"]')!
+    const toggleRect = toggle.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(editor.querySelector('p')!)
+    const overlapping = [...range.getClientRects()].filter(
+      (rect) => rect.bottom > toggleRect.top && rect.top < toggleRect.bottom,
+    )
+    return {
+      maxTextRight: Math.max(...overlapping.map((rect) => rect.right)),
+      toggleLeft: toggleRect.left,
+      paddingRight: parseFloat(getComputedStyle(editor).paddingRight),
+      paddingLeft: parseFloat(getComputedStyle(editor).paddingLeft),
+    }
+  })
+  expect(promptMetrics.maxTextRight).toBeLessThanOrEqual(promptMetrics.toggleLeft - 4)
+  expect(promptMetrics.paddingRight).toBeGreaterThan(promptMetrics.paddingLeft)
+
+  // Fullscreen moves the toolbar out of the text area and restores symmetric padding.
+  await primary.locator('[data-slot="fullscreen-toggle"]').click()
+  const overlay = page.locator('[data-slot="fullscreen-overlay"]')
+  await expect(overlay).toBeVisible()
+  const fullscreenPadding = await overlay.evaluate((root) => {
+    const editor = root.querySelector<HTMLElement>('.ProseMirror[data-slot="editor"]')!
+    const style = getComputedStyle(editor)
+    return {
+      paddingLeft: parseFloat(style.paddingLeft),
+      paddingRight: parseFloat(style.paddingRight),
+    }
+  })
+  expect(fullscreenPadding.paddingRight).toBeCloseTo(fullscreenPadding.paddingLeft, 0)
+})

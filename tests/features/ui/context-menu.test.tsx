@@ -230,3 +230,25 @@ test('closes an open menu if its last item disappears', async () => {
   await act(async () => itemsChanged)
   expect(menu()).toBeNull()
 })
+
+test('touch={false} ignores touch contextmenu while keeping mouse right-click', () => {
+  container = document.body.appendChild(document.createElement('div'))
+  root = createRoot(container)
+  act(() => {
+    root?.render(
+      <ContextMenu touch={false}>
+        <ContextMenu.Trigger>
+          <span>Editor</span>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item>Paste</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    )
+  })
+  const trigger = container.querySelector('span')!
+
+  startTouch(trigger, 40)
+  expect(openMenu(trigger, 40)).toBe(false)
+  expect(menu()).toBeNull()
+})

@@ -19,10 +19,10 @@ function runBuffered(label, cmd, cmdArgs) {
       env: process.env,
     })
 
-    child.stdout.on('data', (chunk) => chunks.push({ stream: 'stdout', chunk }))
-    child.stderr.on('data', (chunk) => chunks.push({ stream: 'stderr', chunk }))
+    child.stdout.on('data', (chunk) => chunks.push(chunk))
+    child.stderr.on('data', (chunk) => chunks.push(chunk))
     child.on('error', (error) => {
-      chunks.push({ stream: 'stderr', chunk: `${error.stack ?? error.message}\n` })
+      chunks.push(`${error.stack ?? error.message}\n`)
       resolve({ code: 1, label, chunks })
     })
     child.on('close', (code, signal) => {
@@ -34,10 +34,10 @@ function runBuffered(label, cmd, cmdArgs) {
 
 function flushResult(result) {
   const status = result.code === 0 ? 'passed' : `failed (exit ${result.code})`
-  console.log(`\n=== ${result.label}: ${status} ===`)
-  for (const { stream, chunk } of result.chunks) {
-    process[stream].write(chunk)
-  }
+  // CI can interleave stdout and stderr. Keep each heading with its diagnostics.
+  const output = result.code === 0 ? process.stdout : process.stderr
+  output.write(`\n=== ${result.label}: ${status} ===\n`)
+  for (const chunk of result.chunks) output.write(chunk)
 }
 
 const results = await Promise.all([
@@ -51,4 +51,4 @@ const results = await Promise.all([
 for (const result of results) flushResult(result)
 
 const failed = results.find((result) => result.code !== 0)
-if (failed) process.exit(failed.code)
+if (failed) process.exitCode = failed.code

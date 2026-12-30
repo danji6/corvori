@@ -8,7 +8,7 @@ import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
-import { parseEditorMarkdown, readMarkdownDocument, serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
+import { parseEditorMarkdown, readMarkdownDocument, serializeDocumentToMarkdown, setEditorContent, syncEditorContent } from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import { useEditor } from '@tiptap/react'
 import { useEffect, useImperativeHandle, useRef } from 'react'
@@ -72,19 +72,27 @@ export function PromptContentEditorView({
 
   // A document that arrives after the editor did, restored into it
   const opened = useRef(doc)
+  const syncedValue = useRef(value)
   useEffect(() => {
     if (!editor || !doc || opened.current === doc) return
     opened.current = doc
-    editor.commands.setContent(normalizeParagraphLines(doc), { emitUpdate: false })
-  }, [editor, doc])
+    syncedValue.current = value
+    setEditorContent(editor, normalizeParagraphLines(doc), {
+      emitUpdate: false,
+      addToHistory: false,
+    })
+  }, [editor, doc, value])
 
   // Resync when the value changes from outside while unfocused
   useEffect(() => {
-    if (!editor || editor.isFocused) return
+    if (!editor || value === syncedValue.current) return
+    syncedValue.current = value
+    if (editor.isFocused) return
     if (value === serializeDocumentToMarkdown(editor)) return
-    editor.commands.setContent(parseEditorMarkdown(editor, value), {
-      emitUpdate: false,
-    })
+    const parsed = value
+      ? normalizeParagraphLines(parseEditorMarkdown(editor, value))
+      : ''
+    syncEditorContent(editor, parsed)
   }, [editor, value])
 
   const completionPopup = useCodeCompletion(editor, sessionCompletionSource, {

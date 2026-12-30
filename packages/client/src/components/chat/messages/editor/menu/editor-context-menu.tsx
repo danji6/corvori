@@ -1,14 +1,13 @@
 import { ContextMenu } from '@/components/ui/context-menu'
-import { ClipboardPasteIcon, CopyIcon, ListChecksIcon, PlayIcon, ScissorsIcon, ScrollTextIcon, SparklesIcon } from '@/components/ui/icons'
+import { EditorContextMenu as BaseEditorContextMenu } from '@/components/ui/editor-context-menu'
+import { PlayIcon, ScrollTextIcon, SparklesIcon } from '@/components/ui/icons'
 import { useOpenScriptManager } from '@/hooks/chat/script-manager'
 import { useScripts } from '@/hooks/chat/scripts'
 import { MAX_REWORD_SELECTION_CHARS } from '@cv/core/reword'
-import { Selection } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/react'
 import { useState } from 'react'
 
 import { applyScript } from '../apply-script'
-import { copyEditorSelection, pasteIntoEditor } from './editor-clipboard'
 import { ScriptIcon } from './script-toolbar'
 
 type EditorContextMenuProps = {
@@ -27,46 +26,26 @@ export function EditorContextMenu({
   const [open, setOpen] = useState(false)
 
   return (
-    <ContextMenu
-      disabled={!editor}
+    <BaseEditorContextMenu
+      editor={editor}
+      touch
+      showHistory={false}
       onOpenChange={setOpen}
-      onOpen={({ x, y }) => {
-        if (!editor?.state.selection.empty) return
-        const pos = editor.view.posAtCoords({ left: x, top: y })?.pos
-        if (pos === undefined) return
-        editor.view.dispatch(
-          editor.state.tr.setSelection(
-            Selection.near(editor.state.doc.resolve(pos)),
-          ),
-        )
-      }}
+      extraItems={editor && (
+        <MessageEditorExtraItems editor={editor} onReword={onReword} />
+      )}
     >
-      <ContextMenu.Trigger>
-        <div
-          data-slot='editor-container'
-          onMouseDown={(event) => {
-            if (
-              event.button === 2
-              && !event.shiftKey
-              && editor
-              && !editor.state.selection.empty
-            ) {
-              event.preventDefault()
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || open || !onCancel) return
-            event.preventDefault()
-            onCancel()
-          }}
-        >
-          {children}
-        </div>
-      </ContextMenu.Trigger>
-      <ContextMenu.Content className='z-55'>
-        {editor && <EditorMenuItems editor={editor} onReword={onReword} />}
-      </ContextMenu.Content>
-    </ContextMenu>
+      <div
+        data-slot='editor-container'
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || open || !onCancel) return
+          event.preventDefault()
+          onCancel()
+        }}
+      >
+        {children}
+      </div>
+    </BaseEditorContextMenu>
   )
 }
 
@@ -77,14 +56,13 @@ function canRewordEditorSelection(editor: Editor) {
   return Boolean(text) && text.length <= MAX_REWORD_SELECTION_CHARS
 }
 
-function EditorMenuItems({
+function MessageEditorExtraItems({
   editor,
   onReword,
 }: {
   editor: Editor
   onReword?: (editor: Editor) => void
 }) {
-  const noSelection = editor.state.selection.empty
   const canReword = Boolean(onReword) && canRewordEditorSelection(editor)
 
   return (
@@ -102,34 +80,6 @@ function EditorMenuItems({
         </>
       )}
       <ScriptMenuItems editor={editor} />
-      <ContextMenu.Separator />
-      <ContextMenu.Item
-        disabled={noSelection}
-        onSelect={() => void copyEditorSelection(editor, true)}
-      >
-        <ScissorsIcon />
-        Cut
-      </ContextMenu.Item>
-      <ContextMenu.Item
-        disabled={noSelection}
-        onSelect={() => void copyEditorSelection(editor, false)}
-      >
-        <CopyIcon />
-        Copy
-      </ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => void pasteIntoEditor(editor)}>
-        <ClipboardPasteIcon />
-        Paste
-      </ContextMenu.Item>
-      <ContextMenu.Item
-        onSelect={() => {
-          editor.view.focus()
-          editor.commands.selectAll()
-        }}
-      >
-        <ListChecksIcon />
-        Select all
-      </ContextMenu.Item>
     </>
   )
 }

@@ -1,3 +1,5 @@
+// dprint-ignore-file
+
 import * as glyphs from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import type { ComponentProps, ReactElement } from 'react'
@@ -29,9 +31,7 @@ export const AlarmClockIcon = /* @__PURE__ */ createIcon(glyphs.AlarmClockIcon)
 export const AlertCircleIcon = /* @__PURE__ */ createIcon(glyphs.AlertCircleIcon)
 export const ArchiveIcon = /* @__PURE__ */ createIcon(glyphs.ArchiveIcon)
 export const ArchiveRestoreIcon = /* @__PURE__ */ createIcon(glyphs.ArchiveRestoreIcon)
-export const ArrowDownFromLineIcon = /* @__PURE__ */ createIcon(
-  glyphs.ArrowDownFromLineIcon,
-)
+export const ArrowDownFromLineIcon = /* @__PURE__ */ createIcon(glyphs.ArrowDownFromLineIcon)
 export const ArrowDownIcon = /* @__PURE__ */ createIcon(glyphs.ArrowDown01Icon)
 export const ArrowLeftIcon = /* @__PURE__ */ createIcon(glyphs.ArrowLeft01Icon)
 export const ArrowLeftRightIcon = /* @__PURE__ */ createIcon(glyphs.ArrowLeftRightIcon)
@@ -45,15 +45,13 @@ export const BoldIcon = /* @__PURE__ */ createIcon(glyphs.BoldIcon)
 export const BookOpenIcon = /* @__PURE__ */ createIcon(glyphs.BookOpen01Icon)
 export const BookOpenTextIcon = /* @__PURE__ */ createIcon(glyphs.BookOpenTextIcon)
 export const BookmarkIcon = /* @__PURE__ */ createIcon(glyphs.Bookmark01Icon)
-export const BotIcon = /* @__PURE__ */ createIcon(glyphs.BotIcon)
+export const BotIcon = /* @__PURE__ */ createIcon(glyphs.Robot01Icon)
 export const BrainIcon = /* @__PURE__ */ createIcon(glyphs.AiBrain03Icon)
 export const BroomIcon = /* @__PURE__ */ createIcon(glyphs.BrushCleaningIcon)
 export const BugIcon = /* @__PURE__ */ createIcon(glyphs.Bug01Icon)
 export const CalendarClockIcon = /* @__PURE__ */ createIcon(glyphs.CalendarClockIcon)
 export const CalendarDaysIcon = /* @__PURE__ */ createIcon(glyphs.CalendarDaysIcon)
-export const ChartNoAxesCombinedIcon = /* @__PURE__ */ createIcon(
-  glyphs.ChartNoAxesCombinedIcon,
-)
+export const ChartNoAxesCombinedIcon = /* @__PURE__ */ createIcon(glyphs.ChartNoAxesCombinedIcon)
 export const ChatGptIcon = /* @__PURE__ */ createIcon(glyphs.ChatGptIcon)
 export const CheckIcon = /* @__PURE__ */ createIcon(glyphs.CheckIcon)
 export const ClaudeIcon = /* @__PURE__ */ createIcon(glyphs.ClaudeIcon)
@@ -77,16 +75,12 @@ export const ClockIcon = /* @__PURE__ */ createIcon(glyphs.Clock01Icon)
 export const CodeIcon = /* @__PURE__ */ createIcon(glyphs.CodeIcon)
 export const CogIcon = /* @__PURE__ */ createIcon(glyphs.CogIcon)
 export const CopyIcon = /* @__PURE__ */ createIcon(glyphs.CopyIcon)
-export const CornerDownRightIcon = /* @__PURE__ */ createIcon(
-  glyphs.CornerDownRightIcon,
-)
+export const CornerDownRightIcon = /* @__PURE__ */ createIcon(glyphs.CornerDownRightIcon)
 export const CpuIcon = /* @__PURE__ */ createIcon(glyphs.CpuIcon)
 export const DeepseekIcon = /* @__PURE__ */ createIcon(glyphs.DeepseekIcon)
 export const DownloadIcon = /* @__PURE__ */ createIcon(glyphs.Download01Icon)
 export const EllipsisIcon = /* @__PURE__ */ createIcon(glyphs.EllipsisIcon)
-export const EllipsisVerticalIcon = /* @__PURE__ */ createIcon(
-  glyphs.EllipsisVerticalIcon,
-)
+export const EllipsisVerticalIcon = /* @__PURE__ */ createIcon(glyphs.EllipsisVerticalIcon)
 export const ExternalLinkIcon = /* @__PURE__ */ createIcon(glyphs.ExternalLinkIcon)
 export const EyeIcon = /* @__PURE__ */ createIcon(glyphs.EyeIcon)
 export const EyeOffIcon = /* @__PURE__ */ createIcon(glyphs.EyeOffIcon)
@@ -131,9 +125,7 @@ export const LogOutIcon = /* @__PURE__ */ createIcon(glyphs.LogOutIcon)
 export const MailOpenIcon = /* @__PURE__ */ createIcon(glyphs.MailOpenIcon)
 export const Maximize2Icon = /* @__PURE__ */ createIcon(glyphs.ArrowExpandDiagonal01Icon)
 export const MessageSquareIcon = /* @__PURE__ */ createIcon(glyphs.Message01Icon)
-export const MessageSquareWarningIcon = /* @__PURE__ */ createIcon(
-  glyphs.MessageSquareWarningIcon,
-)
+export const MessageSquareWarningIcon = /* @__PURE__ */ createIcon(glyphs.MessageSquareWarningIcon)
 export const MessagesSquareIcon = /* @__PURE__ */ createIcon(glyphs.MessagesSquareIcon)
 export const MinusIcon = /* @__PURE__ */ createIcon(glyphs.MinusIcon)
 export const NetworkIcon = /* @__PURE__ */ createIcon(glyphs.NetworkIcon)
@@ -157,13 +149,9 @@ export const PlusIcon = /* @__PURE__ */ createIcon(glyphs.PlusIcon)
 export const QuoteIcon = /* @__PURE__ */ createIcon(glyphs.QuoteIcon)
 export const Redo2Icon = /* @__PURE__ */ createIcon(glyphs.Redo02Icon)
 export const RefreshCwIcon = /* @__PURE__ */ createIcon(glyphs.RefreshCwIcon)
-export const RemoveFormattingIcon = /* @__PURE__ */ createIcon(
-  glyphs.RemoveFormattingIcon,
-)
+export const RemoveFormattingIcon = /* @__PURE__ */ createIcon(glyphs.RemoveFormattingIcon)
 export const ReplyIcon = /* @__PURE__ */ createIcon(glyphs.ReplyIcon)
-export const ArrowReloadHorizontalIcon = /* @__PURE__ */ createIcon(
-  glyphs.ArrowReloadHorizontalIcon,
-)
+export const ArrowReloadHorizontalIcon = /* @__PURE__ */ createIcon(glyphs.ArrowReloadHorizontalIcon)
 export const RotateCcwIcon = /* @__PURE__ */ createIcon(glyphs.RotateCcwIcon)
 export const RotateCwIcon = /* @__PURE__ */ createIcon(glyphs.RotateCwIcon)
 export const SaveIcon = /* @__PURE__ */ createIcon(glyphs.SaveIcon)
@@ -174,9 +162,7 @@ export const Settings2Icon = /* @__PURE__ */ createIcon(glyphs.SlidersHorizontal
 export const SettingsIcon = /* @__PURE__ */ createIcon(glyphs.Settings01Icon)
 export const QwenIcon = /* @__PURE__ */ createIcon(glyphs.QwenIcon)
 export const ShrinkIcon = /* @__PURE__ */ createIcon(glyphs.ShrinkIcon)
-export const SlidersHorizontalIcon = /* @__PURE__ */ createIcon(
-  glyphs.SlidersHorizontalIcon,
-)
+export const SlidersHorizontalIcon = /* @__PURE__ */ createIcon(glyphs.SlidersHorizontalIcon)
 export const SparklesIcon = /* @__PURE__ */ createIcon(glyphs.SparklesIcon)
 export const SquareIcon = /* @__PURE__ */ createIcon(glyphs.SquareIcon)
 export const SquarePenIcon = /* @__PURE__ */ createIcon(glyphs.SquarePenIcon)
@@ -196,7 +182,5 @@ export const VideoIcon = /* @__PURE__ */ createIcon(glyphs.Video01Icon)
 export const WrenchIcon = /* @__PURE__ */ createIcon(glyphs.Wrench01Icon)
 export const XIcon = /* @__PURE__ */ createIcon(glyphs.XIcon)
 export const FoldHorizontalIcon = /* @__PURE__ */ createIcon(glyphs.FoldHorizontalIcon)
-export const UnfoldHorizontalIcon = /* @__PURE__ */ createIcon(
-  glyphs.UnfoldHorizontalIcon,
-)
+export const UnfoldHorizontalIcon = /* @__PURE__ */ createIcon(glyphs.UnfoldHorizontalIcon)
 export const StopWatchIcon = /* @__PURE__ */ createIcon(glyphs.StopWatchIcon)

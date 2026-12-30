@@ -247,6 +247,11 @@ async function checkReconnect(app, view, launcher, home) {
   await launcher.locator('#local').click()
   const restored = await opened
   await showDesktopLayout(app, restored)
+  // Reconnecting restores General settings, making the sidebar inert.
+  const minimized = restored.getByRole('switch', { name: 'Start minimized' })
+  await expect(minimized).toBeVisible({ timeout: 20000 })
+  await expect(minimized).not.toBeChecked()
+  await restored.getByRole('button', { name: 'Close', exact: true }).click()
   await restored
     .getByRole('button', { name: 'Settings', exact: true })
     .first()

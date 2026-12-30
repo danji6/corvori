@@ -457,25 +457,42 @@ export class Scroller {
     this.target?.scrollTo({ top: 0, behavior: 'instant' })
   }
 
+  private _resetFollowState(following: boolean) {
+    this._overflowAnchorLocked = false
+    this._userScrollIntent = null
+    this._stopCondition = null
+    this.scrollLock = false
+    this.isFollowing = following
+    this._updateOverflowAnchor()
+    this.animation.cancel()
+  }
+
   scrollToBottom = (immediate = false) => {
     const target = this.target
     if (!target) return
 
-    this._overflowAnchorLocked = false
-    this._userScrollIntent = null
-    this.scrollLock = false
-    this.isFollowing = !immediate
-    this._updateOverflowAnchor()
-
-    this.animation.cancel()
-
     if (immediate) {
+      this._resetFollowState(false)
       target.setScrollTop(
         Math.max(0, target.getScrollHeight() - target.getClientHeight()),
       )
       return
     }
 
+    this.hasScrolled = true
+    const alreadyFollowing = this.isFollowing
+      && this._stopCondition === null
+      && this.coordinator.kind === 'follow'
+    if (alreadyFollowing) {
+      this.animation.wake()
+      return
+    }
+
+    if (this.coordinator.kind && this.coordinator.kind !== 'follow') {
+      this.coordinator.cancel()
+    }
+    this.coordinator.resumeFollow()
+    this._resetFollowState(true)
     this._beginFollow()
   }
 

@@ -1,11 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import {
-  openMarkdownEditor,
-  pasteExternalText,
-  readBlockCaret,
-  setBlockCaret,
-} from './markdown-editor-fixtures'
+import { openMarkdownEditor, pasteExternalText, readBlockCaret, setBlockCaret } from './markdown-editor-fixtures'
 
 async function mockClipboard(page: Page) {
   await page.addInitScript(() => {
@@ -115,10 +110,12 @@ test('Home and End move and extend the selection on the current script line', as
   }
 
   const selectedText = () => page.evaluate(() => getSelection()?.toString())
-  for (const [key, expected] of [
-    ['Shift+Home', '  return '],
-    ['Shift+End', '"value"'],
-  ] as const) {
+  for (
+    const [key, expected] of [
+      ['Shift+Home', '  return '],
+      ['Shift+End', '"value"'],
+    ] as const
+  ) {
     await setBlockCaret(editor, 0, middle)
     await editor.press(key)
     await expect.poll(selectedText).toBe(expected)
@@ -479,4 +476,89 @@ test('plain HTTP uses clipboard commands and keeps the text when Cut fails', asy
     page.getByText('Press Ctrl+V or ⌘V to paste', { exact: true }),
   ).toBeVisible()
   await expect(editor).toBeFocused()
+})
+
+for (const surface of ['composer', 'prompt', 'plan'] as const) {
+  test(`generic editor context menu supports edit actions in ${surface}`, async ({ page }) => {
+    await mockClipboard(page)
+    const editor = await openMarkdownEditor(page, surface)
+    const menu = page.getByRole('menu')
+    const sample = `Sample ${surface} text`
+
+    await editor.click()
+    await editor.press('ControlOrMeta+a')
+    await editor.press('Backspace')
+    await pasteExternalText(editor, sample)
+    await expect(editor).toHaveText(sample)
+
+    await editor.click({ button: 'right', modifiers: ['Shift'] })
+    await expect(menu).toHaveCount(0)
+
+    await editor.click({ button: 'right' })
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Undo',
+      'Redo',
+      'Cut',
+      'Copy',
+      'Paste',
+      'Select all',
+    ])
+    await expect(menu.getByRole('menuitem', { name: 'Cut' })).toBeDisabled()
+    await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeDisabled()
+    await expect(menu.getByRole('menuitem', { name: 'Undo' })).toBeEnabled()
+
+    await menu.getByRole('menuitem', { name: 'Select all' }).click()
+    await editor.click({ button: 'right' })
+    await expect(menu.getByRole('menuitem', { name: 'Cut' })).toBeEnabled()
+    await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeEnabled()
+    await menu.getByRole('menuitem', { name: 'Cut' }).click()
+    await expect(editor).toHaveText('')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sample)
+
+    await editor.click({ button: 'right' })
+    await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeDisabled()
+    await menu.getByRole('menuitem', { name: 'Undo' }).click()
+    await expect(editor).toHaveText(sample)
+
+    await editor.click({ button: 'right' })
+    await menu.getByRole('menuitem', { name: 'Redo' }).click()
+    await expect(editor).toHaveText('')
+
+    await editor.click({ button: 'right' })
+    await menu.getByRole('menuitem', { name: 'Paste' }).click()
+    await expect(editor).toHaveText(sample)
+  })
+}
+
+test('generic editor context menu preserves the code block in CodeEditor', async ({ page }) => {
+  await mockClipboard(page)
+  await page.goto('/?fixture=script-menus&view=scripts')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+
+  const editor = page.locator('[data-slot="code-editor"]')
+  const menu = page.getByRole('menu')
+  await expect(editor).toContainText('return text')
+
+  await editor.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Select all' }).click()
+  await editor.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Cut' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'return text',
+  )
+  await expect(editor).toHaveText('')
+  await expect(editor.locator('pre')).toHaveCount(1)
+
+  await editor.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Undo' }).click()
+  await expect(editor).toContainText('return text')
+
+  await editor.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Redo' }).click()
+  await expect(editor).toHaveText('')
+
+  await editor.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Paste' }).click()
+  await expect(editor).toContainText('return text')
+  await expect(editor.locator('pre')).toHaveCount(1)
 })

@@ -325,6 +325,41 @@ describe('following streamed output', () => {
     expect(scroller.autoScrolling).toBe(false)
     expect(scrollFrame).toBeNull()
   })
+
+  test('scrollToBottom(false) keeps following smoothly instead of snapping', async () => {
+    intersect()
+    await Promise.resolve()
+    flushScrollFrame()
+    expect(scrollFrame).toBeNull()
+
+    scrollHeight += 200
+    scroller.scrollToBottom(false)
+    expect(content.scrollTop).toBe(1200)
+    expect(scrollFrame).not.toBeNull()
+
+    flushScrollFrame()
+    expect(content.scrollTop).toBeGreaterThan(1200)
+    expect(content.scrollTop).toBeLessThan(1400)
+    expect(scroller.autoScrolling).toBe(true)
+  })
+
+  test('scrollToBottom(false) resumes smooth follow after interruption or layout hold', () => {
+    content.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+    content.scrollTop = 1000
+    scroller.holdLayoutPosition()
+    expect(scroller.coordinator.kind).toBe('layout')
+
+    scrollHeight += 120
+    scroller.scrollToBottom(false)
+    expect(content.scrollTop).toBe(1000)
+    expect(scroller.coordinator.kind).toBe('follow')
+    expect(scroller.autoScrolling).toBe(true)
+    expect(scrollFrame).not.toBeNull()
+
+    flushScrollFrame()
+    expect(content.scrollTop).toBeGreaterThan(1000)
+    expect(content.scrollTop).toBeLessThan(1320)
+  })
 })
 
 describe('pagination scroll holds', () => {
