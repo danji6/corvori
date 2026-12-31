@@ -18,6 +18,7 @@ export async function _getWorkspaceContext(
   const { session } = await requireOwner(ctx, sessionId, user._id)
   requireEnabled(session)
   return {
+    userId: user._id,
     rootId: sharedSessionId(session),
     workspace: session.workspace,
     agent: session.activeAgentId
@@ -34,7 +35,7 @@ export async function _getMemberWorkspaceContext(
   if (!user) error('Profile not initialized', 409)
   const { session } = await requireMember(ctx, sessionId, user._id)
   requireEnabled(session)
-  return { workspace: session.workspace }
+  return { userId: user._id, workspace: session.workspace }
 }
 
 /** Points the session at a freshly stored provider log, dropping the old one. */

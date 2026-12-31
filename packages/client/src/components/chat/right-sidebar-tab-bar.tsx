@@ -1,4 +1,4 @@
-import { MessagesSquareIcon, PlusIcon, XIcon } from '@/components/ui/icons'
+import { FileTextIcon, MessagesSquareIcon, PlusIcon, XIcon } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import type { SideChatListItem } from '@cv/convex/model/session/sideChats'
 import { type BrowserTabInfo, browserUrl } from '@cv/core/browser'
@@ -7,6 +7,7 @@ import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable 
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { sidebarPanelId, sidebarTabId } from './browser/browser-tabs'
+import type { FileTab } from './files/file-tabs'
 import { sideChatTabId } from './side-chats/side-chat-context'
 
 const restrictToHorizontalAxis: Modifier = ({ transform }) => ({
@@ -16,6 +17,8 @@ const restrictToHorizontalAxis: Modifier = ({ transform }) => ({
 
 type RightSidebarTabBarProps = {
   idPrefix: string
+  files: FileTab[]
+  onCloseFile: (id: string) => void
   sideChats: SideChatListItem[]
   browserTabs: BrowserTabInfo[]
   selected: string
@@ -60,25 +63,28 @@ function handleTabListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
   tabs[next].click()
 }
 
-function SideChatTab({
+type ContentTabProps = {
+  idPrefix: string
+  active: boolean
+  onSelect: (value: string) => void
+  onClose: (id: string) => void
+} & ({ file: FileTab; chat?: never } | { chat: SideChatListItem; file?: never })
+
+function ContentTab({
   idPrefix,
   chat,
+  file,
   active,
   onSelect,
   onClose,
-}: {
-  idPrefix: string
-  chat: SideChatListItem
-  active: boolean
-  onSelect: (value: string) => void
-  onClose: (sessionId: string) => void
-}) {
-  const value = sideChatTabId(chat._id)
-  const label = sideChatTabLabel(chat)
+}: ContentTabProps) {
+  const value = file ? file.id : sideChatTabId(chat._id)
+  const closeId = file ? file.id : chat._id
+  const label = file ? file.path.split(/[\\/]/).at(-1)! : sideChatTabLabel(chat)
 
   return (
     <div
-      data-slot='side-chat-tab'
+      data-slot={file ? 'file-tab' : 'side-chat-tab'}
       className={cn(
         'relative flex h-8 shrink-0 items-center rounded-full transition-colors select-none',
         active
@@ -93,17 +99,17 @@ function SideChatTab({
         aria-selected={active}
         aria-controls={sidebarPanelId(idPrefix, value)}
         tabIndex={active ? 0 : -1}
-        title={label}
+        title={file?.path ?? label}
         onClick={() => onSelect(value)}
         onAuxClick={(event) => {
           if (event.button === 1) {
             event.preventDefault()
-            onClose(chat._id)
+            onClose(closeId)
           }
         }}
         className='focus-visible:outline-primary flex h-full min-w-18 cursor-pointer items-center gap-1.5 rounded-full pr-7 pl-2.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:-outline-offset-2'
       >
-        {chat.isStreaming
+        {file ? <FileTextIcon className='size-3.5 shrink-0' /> : chat?.isStreaming
           ? (
             <span
               aria-hidden='true'
@@ -119,7 +125,7 @@ function SideChatTab({
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation()
-          onClose(chat._id)
+          onClose(closeId)
         }}
         className='focus-visible:outline-primary absolute right-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full opacity-75 transition-[background-color,opacity] hover:bg-current/15 hover:opacity-100 focus-visible:outline-2'
       >
@@ -266,6 +272,8 @@ function scrollActiveTabIntoView(list: HTMLElement | null) {
 export function RightSidebarTabBar({
   idPrefix,
   sideChats,
+  files,
+  onCloseFile,
   browserTabs,
   selected,
   draft,
@@ -333,13 +341,23 @@ export function RightSidebarTabBar({
           onSelect={onSelect}
         />
         {sideChats.map((chat) => (
-          <SideChatTab
+          <ContentTab
             key={chat._id}
             idPrefix={idPrefix}
             chat={chat}
             active={selected === sideChatTabId(chat._id)}
             onSelect={onSelect}
             onClose={onCloseSideChat}
+          />
+        ))}
+        {files.map(file => (
+          <ContentTab
+            key={file.id}
+            file={file}
+            active={selected === file.id}
+            idPrefix={idPrefix}
+            onSelect={onSelect}
+            onClose={onCloseFile}
           />
         ))}
         {orderedBrowserTabs.length > 0 && (

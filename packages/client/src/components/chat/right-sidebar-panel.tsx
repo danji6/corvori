@@ -1,18 +1,25 @@
 import { SettingsAlert } from '@/components/ui/settings-alert'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
 import type { SidebarResize } from '@/components/ui/sidebar-resize'
+import { useIsAdmin } from '@/hooks/chat/tools'
 import { useIsDarkMode } from '@/hooks/theme'
+import { lazyWithPrefetch } from '@/lib/lazy'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { type BrowserColorScheme, browserUrl } from '@cv/core/browser'
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, Suspense, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { BrowserPanel, type Grant, useBrowser } from './browser/browser-panel'
 import { sidebarPanelId, sidebarTabId, visibleBrowserTabs } from './browser/browser-tabs'
+import { useFileTabs } from './files/file-tabs'
 import { RightSidebarNewTab } from './right-sidebar-new-tab'
 import { RightSidebarTabBar } from './right-sidebar-tab-bar'
 import { nextTabAfterBrowserClose, nextTabAfterSideChatClose, resolveRightSidebarTab, type RightSidebarSelectionIntent } from './right-sidebar-tabs'
 import { sideChatIdFromTab, sideChatTabId, useOptionalSideChats } from './side-chats/side-chat-context'
 import { SideChatPane } from './side-chats/side-chat-pane'
+
+const FilePanel = lazyWithPrefetch(() =>
+  import('./files/file-panel').then(mod => ({ default: mod.FilePanel }))
+)
 
 const emptyIds: readonly string[] = []
 const emptySideChats: never[] = []
@@ -48,6 +55,7 @@ export function RightSidebarPanel({
   const serverSelected = connected ? state?.selected : undefined
   const tabs = state?.tabs ?? emptyBrowserTabs
   const closingIds = closing?.epoch === epoch ? closing.ids : emptyIds
+
   const visibleTabs = useMemo(
     () => visibleBrowserTabs(connected, tabs, closingIds),
     [connected, tabs, closingIds],
@@ -56,17 +64,30 @@ export function RightSidebarPanel({
     () => sideChatTabs.map((chat) => String(chat._id)),
     [sideChatTabs],
   )
-  const canOpenNewTab = canStartSideChat || (connected && browserControl)
-  const showTabBar = canStartSideChat || connected || sideChatTabs.length > 0
+  const canView = useIsAdmin()
+
+  const activate = useCallback((id: string) => {
+    reveal()
+    setIntent({ base: serverSelected, target: id })
+    if (serverSelected) send({ action: 'select', tabId: undefined })
+  }, [reveal, send, serverSelected])
+
+  const files = useFileTabs(activate)
+  const cancelOpen = files.cancel
+  const fileIds = canView ? files.tabs.map(tab => tab.id) : emptyIds
+  const canOpenNewTab = canView || canStartSideChat || (connected && browserControl)
+  const showTabBar = canView || canStartSideChat || connected || sideChatTabs.length > 0
 
   const selected = resolveRightSidebarTab({
     connected,
     serverSelected,
     browserTabs: visibleTabs,
     sideChatIds,
+    fileIds,
     intent,
     canOpenNewTab,
   })
+  const activeFile = files.tabs.find(tab => tab.id === selected)
   const draft = canOpenNewTab && selected === 'new'
   const activeSideChatId = sideChatIdFromTab(selected)
   const activeBrowserTab = connected
@@ -79,6 +100,7 @@ export function RightSidebarPanel({
     serverSelected,
     connected,
     sideChatIds,
+    fileIds,
     visibleTabs,
     canOpenNewTab,
   })
@@ -88,6 +110,7 @@ export function RightSidebarPanel({
       serverSelected,
       connected,
       sideChatIds,
+      fileIds,
       visibleTabs,
       canOpenNewTab,
     }
@@ -105,92 +128,88 @@ export function RightSidebarPanel({
     if (connected && browserControl) syncColorScheme(colorScheme)
   }, [connected, browserControl, colorScheme])
 
-  const select = useCallback(
-    (value: string) => {
-      const {
-        selected: currentSelected,
-        serverSelected: currentServerSelected,
-        connected: isConnected,
-      } = latestRef.current
-      const isSideChat = sideChatIdFromTab(value) !== null
-      const isNonBrowser = value === 'session' || value === 'new' || isSideChat
-      const wake = !isNonBrowser && state?.sleeping
-      if (value === currentSelected && !wake) return
+  const select = useCallback((value: string) => {
+    const {
+      selected: currentSelected,
+      serverSelected: currentServerSelected,
+      connected: isConnected,
+    } = latestRef.current
+    cancelOpen()
+    const isSideChat = sideChatIdFromTab(value) !== null
+    const isNonBrowser = value === 'session' || value === 'new' || isSideChat
+      || value.startsWith('file:')
+    const wake = !isNonBrowser && state?.sleeping
+    if (value === currentSelected && !wake) return
 
-      if (isNonBrowser) {
-        setIntent({ base: currentServerSelected, target: value })
-        if (isConnected && currentServerSelected !== undefined) {
-          send({ action: 'select', tabId: undefined })
-        }
-        return
+    if (isNonBrowser) {
+      setIntent({ base: currentServerSelected, target: value })
+      if (isConnected && currentServerSelected !== undefined) {
+        send({ action: 'select', tabId: undefined })
       }
+      return
+    }
 
-      setIntent(currentServerSelected === value
-        ? undefined
-        : { base: currentServerSelected, target: value })
-      send({ action: 'select', tabId: value })
-    },
-    [send, state?.sleeping],
-  )
+    setIntent(currentServerSelected === value
+      ? undefined
+      : { base: currentServerSelected, target: value })
+    send({ action: 'select', tabId: value })
+  }, [send, state?.sleeping, cancelOpen])
 
-  const handleCloseSideChat = useCallback(
-    (sessionId: string) => {
-      const {
-        selected: currentSelected,
-        serverSelected: currentServerSelected,
-        sideChatIds: currentSideChatIds,
-        visibleTabs: currentBrowserTabs,
-        canOpenNewTab: allowNew,
-      } = latestRef.current
-      const tabId = sideChatTabId(sessionId)
-      if (currentSelected === tabId) {
-        const next = nextTabAfterSideChatClose(
-          currentSideChatIds,
-          currentBrowserTabs,
-          sessionId,
-          allowNew,
-        )
-        setIntent({ base: currentServerSelected, target: next })
-        if (
-          next !== 'session'
-          && next !== 'new'
-          && sideChatIdFromTab(next) === null
-        ) {
-          send({ action: 'select', tabId: next })
-        }
+  const handleCloseSideChat = useCallback((sessionId: string) => {
+    const {
+      selected: currentSelected,
+      serverSelected: currentServerSelected,
+      sideChatIds: currentSideChatIds,
+      visibleTabs: currentBrowserTabs,
+      canOpenNewTab: allowNew,
+    } = latestRef.current
+    const tabId = sideChatTabId(sessionId)
+    if (currentSelected === tabId) {
+      const next = nextTabAfterSideChatClose(
+        currentSideChatIds,
+        currentBrowserTabs,
+        sessionId,
+        allowNew,
+        latestRef.current.fileIds,
+      )
+      setIntent({ base: currentServerSelected, target: next })
+      if (
+        next !== 'session'
+        && next !== 'new'
+        && !next.startsWith('file:')
+        && sideChatIdFromTab(next) === null
+      ) {
+        send({ action: 'select', tabId: next })
       }
-      closeSideChatTab?.(sessionId)
-    },
-    [closeSideChatTab, send],
-  )
+    }
+    closeSideChatTab?.(sessionId)
+  }, [closeSideChatTab, send])
 
-  const handleCloseBrowserTab = useCallback(
-    (tabId: string) => {
-      const {
-        selected: currentSelected,
-        serverSelected: currentServerSelected,
-        sideChatIds: currentSideChatIds,
-        visibleTabs: currentBrowserTabs,
-        canOpenNewTab: allowNew,
-      } = latestRef.current
-      setClosing((current) => {
-        const base = current?.epoch === epoch ? current.ids : []
-        const live = base.filter((id) => tabs.some((tab) => tab.id === id))
-        return { epoch, ids: live.includes(tabId) ? live : [...live, tabId] }
-      })
-      if (tabId === currentSelected) {
-        const target = nextTabAfterBrowserClose(
-          currentBrowserTabs,
-          currentSideChatIds,
-          tabId,
-          allowNew,
-        )
-        if (target) setIntent({ base: currentServerSelected, target })
-      }
-      send({ action: 'close', tabId })
-    },
-    [epoch, tabs, send],
-  )
+  const handleCloseBrowserTab = useCallback((tabId: string) => {
+    const {
+      selected: currentSelected,
+      serverSelected: currentServerSelected,
+      sideChatIds: currentSideChatIds,
+      visibleTabs: currentBrowserTabs,
+      canOpenNewTab: allowNew,
+    } = latestRef.current
+    setClosing((current) => {
+      const base = current?.epoch === epoch ? current.ids : []
+      const live = base.filter((id) => tabs.some((tab) => tab.id === id))
+      return { epoch, ids: live.includes(tabId) ? live : [...live, tabId] }
+    })
+    if (tabId === currentSelected) {
+      const target = nextTabAfterBrowserClose(
+        currentBrowserTabs,
+        currentSideChatIds,
+        tabId,
+        allowNew,
+        latestRef.current.fileIds,
+      )
+      if (target) setIntent({ base: currentServerSelected, target })
+    }
+    send({ action: 'close', tabId })
+  }, [epoch, tabs, send])
 
   // Register imperative bridge so /btw, Branch menu, and message chips can open side chats.
   useEffect(() => {
@@ -216,6 +235,7 @@ export function RightSidebarPanel({
             currentBrowserTabs,
             closedSessionId,
             allowNew,
+            latestRef.current.fileIds,
           )
           : 'session'
         setIntent({ base: currentServerSelected, target: next })
@@ -244,10 +264,18 @@ export function RightSidebarPanel({
       open()
       send({ action: 'open', url: url.href })
     }
-    
+
     document.addEventListener('click', click, true)
     return () => document.removeEventListener('click', click, true)
   }, [browserControl, open, connected, send])
+
+  function closeFile(id: string) {
+    if (selected === id) {
+      const index = fileIds.indexOf(id)
+      select(fileIds[index - 1] ?? fileIds[index + 1] ?? 'session')
+    }
+    files.close(id)
+  }
 
   const content = <Sidebar.Content>{session}</Sidebar.Content>
 
@@ -264,6 +292,8 @@ export function RightSidebarPanel({
               <RightSidebarTabBar
                 idPrefix={idPrefix}
                 sideChats={sideChatTabs}
+                files={canView ? files.tabs : []}
+                onCloseFile={closeFile}
                 browserTabs={visibleTabs}
                 selected={selected}
                 draft={draft}
@@ -310,6 +340,18 @@ export function RightSidebarPanel({
                     browserControl={connected && browserControl}
                     sendBrowser={connected ? send : undefined}
                   />
+                </div>
+              )}
+              {activeFile && isExpanded && (
+                <div
+                  role='tabpanel'
+                  id={sidebarPanelId(idPrefix, selected)}
+                  aria-labelledby={sidebarTabId(idPrefix, selected)}
+                  className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                >
+                  <Suspense fallback={null}>
+                    <FilePanel key={activeFile.requestId} tab={activeFile} />
+                  </Suspense>
                 </div>
               )}
               {activeSideChatId && (

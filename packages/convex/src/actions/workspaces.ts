@@ -5,7 +5,7 @@ import { v } from 'convex/values'
 import { action, internalAction } from '../_generated/server'
 import { error } from '../errors'
 import { settleChangesArgsValidator } from '../validators/changes'
-import { completePathArgsValidator, listDirectoriesArgsValidator } from '../validators/workspaces'
+import { completePathArgsValidator, listDirectoriesArgsValidator, viewerArgs } from '../validators/workspaces'
 
 export const sandboxStatus = action({
   args: {},
@@ -114,4 +114,16 @@ export const _finishChangesParticipant = internalAction({
       ctx,
       args,
     ),
+})
+
+export const openPickerFile = action({
+  args: viewerArgs.fields,
+  handler: async (ctx, args) =>
+    (await import('../model/session/workspaceActions')).openPickerFile(ctx, args),
+})
+
+export const openLinkedFile = action({
+  args: viewerArgs.fields,
+  handler: async (ctx, args) =>
+    (await import('../model/session/workspaceActions')).openLinkedFile(ctx, args),
 })

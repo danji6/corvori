@@ -106,6 +106,7 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
       default:
         return (
           <TextBlock
+            agentLinks={message.role === 'assistant'}
             part={part}
             messageParts={message.parts}
             segmentIndex={props.segmentIndex ?? 0}

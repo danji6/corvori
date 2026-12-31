@@ -11,6 +11,7 @@ export type ResolveRightSidebarTabArgs = {
   connected: boolean
   serverSelected: string | undefined
   browserTabs: readonly BrowserTabInfo[]
+  fileIds?: readonly string[]
   sideChatIds: readonly string[]
   intent?: RightSidebarSelectionIntent
   canOpenNewTab: boolean
@@ -25,6 +26,7 @@ export function resolveRightSidebarTab({
   serverSelected,
   browserTabs,
   sideChatIds,
+  fileIds,
   intent,
   canOpenNewTab,
 }: ResolveRightSidebarTabArgs): string {
@@ -40,6 +42,7 @@ export function resolveRightSidebarTab({
   if (serverChanged && liveBrowser) return liveBrowser
 
   const { target } = intent
+  if (fileIds?.includes(target)) return target
   if (target === 'session') return 'session'
   if (target === 'new') return canOpenNewTab ? 'new' : (liveBrowser ?? 'session')
 
@@ -61,6 +64,7 @@ export function nextTabAfterSideChatClose(
   browserTabs: readonly BrowserTabInfo[],
   closedSessionId: string,
   canOpenNewTab: boolean,
+  fileIds: readonly string[] = [],
 ): string {
   const index = sideChatIds.indexOf(closedSessionId)
   const remaining = sideChatIds.filter((id) => id !== closedSessionId)
@@ -68,6 +72,7 @@ export function nextTabAfterSideChatClose(
     const neighbor = remaining[index > 0 ? index - 1 : 0]
     if (neighbor) return sideChatTabId(neighbor)
   }
+  if (fileIds.length) return fileIds[0]!
   if (browserTabs.length > 0) return browserTabs[0]!.id
   return canOpenNewTab ? 'new' : 'session'
 }
@@ -78,6 +83,7 @@ export function nextTabAfterBrowserClose(
   sideChatIds: readonly string[],
   closedBrowserTabId: string,
   canOpenNewTab: boolean,
+  fileIds: readonly string[] = [],
 ): string | undefined {
   const index = browserTabs.findIndex((tab) => tab.id === closedBrowserTabId)
   if (index === -1) return undefined
@@ -85,6 +91,7 @@ export function nextTabAfterBrowserClose(
   if (remaining.length > 0) {
     return remaining[index > 0 ? index - 1 : 0]?.id
   }
+  if (fileIds.length) return fileIds.at(-1)
   const lastSideChat = sideChatIds.at(-1)
   if (lastSideChat) return sideChatTabId(lastSideChat)
   return canOpenNewTab ? 'new' : 'session'

@@ -4,6 +4,7 @@ import type { FileBrowserEntry, FileBrowserListing, PathCompletionResult } from 
 import type { FolderWorkspace, WorkspaceFileLink, WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { WORKSPACE_BINARY_LINK_REASON, WORKSPACE_TEXT_LIMIT_REASON } from '@cv/core/workspace/files'
 import { isCompleteTextSnapshot } from '@cv/core/workspace/snapshot'
+import type { ViewerFile } from '@cv/core/workspace/viewer'
 
 import { api, internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
@@ -11,7 +12,7 @@ import type { ActionCtx } from '../../_generated/server'
 import { authorizeAdmin } from '../../functions'
 import type { ApprovalMode } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
-import type { CompletePathArgs, ListDirectoriesArgs } from '../../validators/workspaces'
+import type { CompletePathArgs, ListDirectoriesArgs, ViewerArgs } from '../../validators/workspaces'
 import { resolvePersonalWorkspace } from '../skills/runtime'
 import { filesystemWorkspace } from '../tool/sessionFilesystem'
 
@@ -178,6 +179,7 @@ async function workspaceLinkScope(
     workspace: project,
   })
   return {
+    userId: scope.userId,
     sessionId: scope.rootId,
     workspaceId: workspace.workspaceId,
     workspace,
@@ -187,4 +189,34 @@ async function workspaceLinkScope(
 async function postWorkspaceSidecar<T>(path: string, body: unknown) {
   const { postSidecar } = await import('../sidecar')
   return postSidecar<T>(path, body)
+}
+
+/** Picker access is restricted to administrators in the active session. */
+export async function openPickerFile(
+  ctx: ActionCtx,
+  args: ViewerArgs,
+): Promise<ViewerFile> {
+  const { subject } = await authorizeAdmin(ctx)
+  const { userId } = await ctx.runQuery(internal.sessions._getMemberWorkspaceContext, {
+    sessionId: args.sessionId,
+    subject,
+  })
+  return postWorkspaceSidecar<ViewerFile>('/viewer/open', {
+    ...args,
+    userId,
+    source: 'picker',
+  })
+}
+
+/** A message link always uses the source session's workspace. */
+export async function openLinkedFile(
+  ctx: ActionCtx,
+  args: ViewerArgs,
+): Promise<ViewerFile> {
+  const scope = await workspaceLinkScope(ctx, args.sessionId)
+  return postWorkspaceSidecar<ViewerFile>('/viewer/open', {
+    ...args,
+    ...scope,
+    source: 'link',
+  })
 }

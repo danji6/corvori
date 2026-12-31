@@ -1,0 +1,46 @@
+import { expect, test } from '@playwright/test'
+
+test('file viewer reuses a picker tab and highlights the available part of a range', async ({ page }) => {
+  let reads = 0
+  const lines = Array.from({ length: 280 }, (_, i) => `row ${i + 1}`)
+  await page.route('**/_file-viewer/**', route => {
+    if (!route.request().url().includes('/content')) return route.fulfill({ status: 204 })
+    reads++
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'))
+    const content = lines.slice(offset - 1).join('\n')
+    return route.fulfill({
+      json: { content, truncated: false, offset, totalLines: lines.length },
+    })
+  })
+  await page.goto('/?fixture=file-picker&viewer&id=session')
+  const section = page.getByRole('link', { name: 'Section (lines 275–290)' })
+  await expect(section).toBeVisible()
+  expect(reads).toBe(0)
+  await page.getByRole('button', { name: 'New tab' }).click()
+  await page.getByRole('button', { name: /File View a local file/ }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'New folder' })).toHaveCount(0)
+  await dialog.getByText('notes.txt', { exact: true }).dblclick()
+  const tab = page.getByRole('tab', { name: 'notes.txt' })
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('row 1', { exact: true })).toBeVisible()
+  await section.press('Enter')
+  await expect(page.getByText(/ends at line 280/)).toBeVisible()
+  const highlight = page.locator('[data-highlighted=true]')
+  await expect(highlight).toHaveCount(6)
+  await expect(highlight.first()).toContainText('row 275')
+  await expect(highlight.last()).toBeInViewport()
+  await page.getByRole('button', { name: 'Show from start' }).click()
+  await expect(page.getByText('row 1', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Gone (line 500)' }).click()
+  await expect(page.getByText(/no longer contains line 500/)).toBeVisible()
+  await expect(highlight).toHaveCount(0)
+  await page.getByRole('link', { name: 'Start (line 2)' }).click()
+  await expect(highlight).toHaveCount(1)
+  await expect(highlight).toContainText('row 2')
+  await page.getByRole('link', { name: 'All' }).click()
+  await expect(highlight).toHaveCount(0)
+  await expect(tab).toHaveCount(1)
+  await page.getByRole('button', { name: 'Close notes.txt' }).click()
+  await expect(tab).toHaveCount(0)
+})

@@ -5,14 +5,16 @@ import { useSmoothedText } from '@/hooks/chat/smoothed-text'
 import { useStreamingCursor } from '@/hooks/chat/streaming-cursor'
 import type { MathMode } from '@/lib/chat'
 import { autoCloseMarkdown, splitAtLastBlock } from '@/lib/markdown/helpers'
-import { type MarkdownComponents, type ParticipantMentionInfo, type SkillMentionInfo, remarkStreamingCursor } from '@/lib/markdown/remark'
+import { type MarkdownComponents, type ParticipantMentionInfo, remarkStreamingCursor, type SkillMentionInfo } from '@/lib/markdown/remark'
 import { cn } from '@/lib/utils'
 import type { ReasoningUIPart, TextUIPart } from 'ai'
 import { memo, useMemo } from 'react'
 
+import { AgentAnchor, remarkDriveLinks } from '../files/agent-anchor'
 import { StreamingCodeBlock } from './streaming-code-block'
 
 type SmoothTextProps = {
+  agentLinks?: boolean
   part: TextUIPart | ReasoningUIPart
   skillMentions?: readonly SkillMentionInfo[]
   participantMentions?: readonly ParticipantMentionInfo[]
@@ -87,21 +89,28 @@ const SMOOTH_TEXT_COMPONENTS: MarkdownComponents = {
   'md-streaming-cursor': StreamingCursor,
 }
 
-// We memoize what's already been rendered
+const AGENT_COMPONENTS = { ...SMOOTH_TEXT_COMPONENTS, a: AgentAnchor }
+const AGENT_LINKS = [remarkDriveLinks]
+const AGENT_TAIL = [remarkDriveLinks, remarkStreamingCursor]
+
+// Keep completed blocks stable while the tail is streaming.
 const CommittedMarkdown = memo(function CommittedMarkdown({
   text,
+  agentLinks,
   mathMode,
   skillMentions,
   participantMentions,
 }: {
   text: string
+  agentLinks?: boolean
   mathMode: MathMode
   skillMentions?: readonly SkillMentionInfo[]
   participantMentions?: readonly ParticipantMentionInfo[]
 }) {
   return (
     <MarkdownRenderer
-      components={SMOOTH_TEXT_COMPONENTS}
+      components={agentLinks ? AGENT_COMPONENTS : SMOOTH_TEXT_COMPONENTS}
+      remarkPlugins={agentLinks ? AGENT_LINKS : undefined}
       enableBreaks
       mathMode={mathMode}
       skillMentions={skillMentions}
@@ -113,6 +122,7 @@ const CommittedMarkdown = memo(function CommittedMarkdown({
 })
 
 function SmoothTextComponent({
+  agentLinks,
   part,
   skillMentions,
   participantMentions,
@@ -140,6 +150,7 @@ function SmoothTextComponent({
       <div className={cn('chat-markdown', streamingCursor)}>
         {committed && (
           <CommittedMarkdown
+            agentLinks={agentLinks}
             text={committed}
             mathMode={mathMode}
             skillMentions={skillMentions}
@@ -148,12 +159,12 @@ function SmoothTextComponent({
         )}
         {tailMd && (
           <MarkdownRenderer
-            components={SMOOTH_TEXT_COMPONENTS}
+            components={agentLinks ? AGENT_COMPONENTS : SMOOTH_TEXT_COMPONENTS}
             enableBreaks
             mathMode={mathMode}
             skillMentions={skillMentions}
             participantMentions={participantMentions}
-            remarkPlugins={STREAMING_TAIL_REMARK_PLUGINS}
+            remarkPlugins={agentLinks ? AGENT_TAIL : STREAMING_TAIL_REMARK_PLUGINS}
           >
             {tailMd}
           </MarkdownRenderer>

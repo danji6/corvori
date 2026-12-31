@@ -42,6 +42,8 @@ import { hasRunningShellJobs, killAllShellJobs } from './shell/registry'
 import { shutdownSidecar } from './shutdown'
 import { toolkitRoutes } from './toolkits/routes'
 import { updateStatus } from './update/status'
+import { revokeViewers } from './viewer/leases'
+import { openViewer, viewerStreams } from './viewer/routes'
 
 const PORT = Number(process.env.MCP_PORT ?? 3212)
 
@@ -50,7 +52,10 @@ export function createApp(authenticate: MiddlewareHandler) {
 
   app.get('/health', (c) => c.json({ ready: true }))
 
+  app.route('/', viewerStreams)
   app.use('*', authenticate)
+  
+  app.post('/viewer/open', openViewer)
 
   app.get('/host/activity', c => c.json(hasRunningShellJobs()))
 
@@ -337,6 +342,7 @@ if (import.meta.main) {
     process.on(signal, () => {
       if (shuttingDown) return
       shuttingDown = true
+      revokeViewers()
       void closeBrowser().finally(() =>
         shutdownSidecar({
           server,

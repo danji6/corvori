@@ -19,6 +19,7 @@ const fontStyle = {
 }
 
 export type TextBlockProps = {
+  agentLinks?: boolean
   part: TextUIPart
   messageParts?: UIMessage['parts']
   segmentIndex?: number
@@ -28,6 +29,7 @@ export type TextBlockProps = {
 }
 
 export function TextBlock({
+  agentLinks,
   part,
   messageParts,
   segmentIndex,
@@ -83,6 +85,7 @@ export function TextBlock({
         style={fontStyle}
       >
         <SmoothText
+          agentLinks={agentLinks}
           part={part}
           skillMentions={skillMentions}
           participantMentions={participantMentions}

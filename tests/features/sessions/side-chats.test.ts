@@ -460,6 +460,21 @@ describe('side chat command and right-sidebar tab state', () => {
     ]
     const sideChatIds = ['sc1', 'sc2']
 
+    const fileIds = ['file:1']
+    expect(resolveRightSidebarTab({
+      connected: false,
+      serverSelected: undefined,
+      browserTabs: [],
+      sideChatIds: [],
+      fileIds,
+      intent: { target: 'file:1' },
+      canOpenNewTab: true,
+    })).toBe('file:1')
+    expect(nextTabAfterSideChatClose(['sc1'], [], 'sc1', true, fileIds)).toBe('file:1')
+    expect(nextTabAfterBrowserClose([browserTabs[0]!], [], 'b1', true, fileIds)).toBe(
+      'file:1',
+    )
+
     // Explicit side chat selection stays active even when browser is connected.
     expect(
       resolveRightSidebarTab({

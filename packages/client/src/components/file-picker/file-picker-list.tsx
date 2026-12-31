@@ -12,6 +12,7 @@ export type FilePickerEditingState =
   | null
 
 type FilePickerListProps = {
+  readOnly?: boolean
   mode: FilePickerMode
   currentPath?: string
   entries: FileBrowserEntry[]
@@ -40,6 +41,7 @@ type FilePickerListProps = {
 
 /** Scrollable directory/file listbox with keyboard navigation, inline edit, and context menu. */
 export function FilePickerList({
+  readOnly,
   mode,
   currentPath,
   entries,
@@ -92,12 +94,12 @@ export function FilePickerList({
     } else if (event.key === 'Backspace') {
       event.preventDefault()
       onGoUp()
-    } else if (event.key === 'F2') {
+    } else if (!readOnly && event.key === 'F2') {
       const target = entries[activeIndex]
       if (!target || disabled) return
       event.preventDefault()
       onStartRename(target)
-    } else if (event.key === 'Delete') {
+    } else if (!readOnly && event.key === 'Delete') {
       const target = entries[activeIndex]
       if (!target || disabled) return
       event.preventDefault()
@@ -147,7 +149,7 @@ export function FilePickerList({
 
   return (
     <ContextMenu
-      disabled={!currentPath || Boolean(editing)}
+      disabled={readOnly || !currentPath || Boolean(editing)}
       onOpen={({ target }) => handleContextMenuOpen(target)}
     >
       <ContextMenu.Trigger>

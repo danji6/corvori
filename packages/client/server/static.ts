@@ -6,6 +6,7 @@ import { isIP } from 'node:net'
 import { extname, resolve, sep } from 'node:path'
 import { attachmentDownloadMiddleware } from './attachment-downloads'
 import { attachBrowserProxy } from './browser'
+import { viewerMiddleware } from './viewer'
 
 const root = resolve('dist')
 
@@ -23,6 +24,7 @@ const script = JSON.stringify(endpoints).replaceAll('<', '\\u003c')
 const html = readFileSync(resolve(root, 'index.html'), 'utf8')
   .replace('<head>', () => `<head><script>window.corvoriEndpoints=${script}</script>`)
 
+const viewer = viewerMiddleware()
 const downloads = attachmentDownloadMiddleware(CORVORI_CONVEX_INTERNAL_URL!)
 
 const allowed = new Set([
@@ -46,7 +48,7 @@ const server = createServer((req, res) => {
       createHmac('sha256', CORVORI_PROOF!).update(challenge).digest('hex'))
   }
 
-  downloads(req, res, () => {
+  viewer(req, res, () => downloads(req, res, () => {
     if (!['GET', 'HEAD'].includes(req.method!)) return res.writeHead(405).end()
     let file: string
     try {
@@ -68,7 +70,7 @@ const server = createServer((req, res) => {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
     }).end(html)
-  })
+  }))
 })
 attachBrowserProxy(server)
 server.listen(Number(FRONTEND_PORT), FRONTEND_HOST)

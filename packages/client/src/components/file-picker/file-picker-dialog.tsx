@@ -7,6 +7,7 @@ export type FilePickerDialogProps = {
   onOpenChange: (open: boolean) => void
   onSelect: (path: string) => void
   /** Entry kind that may be selected. Defaults to `'directory'`. */
+  readOnly?: boolean
   mode?: FilePickerMode
   /** Optional extension filter for files (e.g. `['.json', '.zip']`). Directories remain browsable. */
   extensions?: readonly string[]

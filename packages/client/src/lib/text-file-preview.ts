@@ -5,6 +5,8 @@ export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024
 const ATTACHMENT_PREVIEW_PAGE_BYTES = 64 * 1024
 
 export type TextPreview = {
+  first?: number
+  autoLoad?: boolean
   text: string
   shownBytes: number
   truncated: boolean

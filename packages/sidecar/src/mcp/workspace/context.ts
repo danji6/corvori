@@ -93,6 +93,8 @@ export async function lockWorkspaces(input: z.infer<typeof lockSchema>) {
   }
   for (const id of input.sessionIds) locks.set(id, input.token)
   try {
+    const { revokeViewers } = await import('../../viewer/leases')
+    revokeViewers(input.sessionIds)
     await mcpRegistry.disconnectSessions(input.sessionIds)
   } catch (error) {
     unlockWorkspaces(input)

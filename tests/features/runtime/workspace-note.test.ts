@@ -28,6 +28,7 @@ test('a bound workspace lists each linked source and each available scheme once'
     'session://',
     'workspace://',
   ])
+  expect(note).toContain('](/path/file.ts:42-56)')
   expect(note).toContain('Primary source (`workspace://`) — /srv/project')
 })
 

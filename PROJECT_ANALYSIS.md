@@ -90,7 +90,7 @@ side chat and can reach the main chat via `send_message`, and sets
 transcript/search queries start cleanly after it (revealing earlier branched
 context and a promotion note if promoted to a full session).
 
-The right sidebar hosts `Session`, open side-chat tabs, browser tabs, and the
+The right sidebar hosts `Session`, side chats, read-only files, browser tabs, and the
 New Tab page in a unified tab bar. Side chats render a full `ChatSession`
 inside `SessionScopeProvider` with container-scoped virtualization
 (`createContainerDriver` + `ScrollViewport`) and pane-isolated shortcuts,
@@ -101,6 +101,14 @@ transition locks dynamically from `sideChat.parentSessionId` (participating in
 materializes the parent's current `folderId`, clears `sideChat` and `hidden`,
 indexes the session for search, and navigates to it; deleting a parent session
 cascade-deletes its unpromoted side chats.
+
+File tabs are local to the active chat. Admins can browse the sidecar host via
+the picker. Agent Markdown links use absolute project paths with an optional
+`:line` or `:start-end` suffix and always go through workspace authorization.
+Convex issues a temporary file grant through the sidecar. The frontend relays
+bounded text pages, image previews, video ranges, and Chokidar change events
+for the visible file via `/_file-viewer/`. Viewing never attaches the file to a
+message.
 
 Side-chat agents automatically receive `send_message` (`canMessageMain`) so
 they can post `sidechat-message` parts directly into the main session and wake

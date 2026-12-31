@@ -103,6 +103,9 @@ export const browserRoutes = new Hono()
     const args = z.object({ sessionId, userId: z.string().optional() }).parse(
       await c.req.json(),
     )
+    // Session teardown, disabling, and membership revocation share this signal.
+    const { revokeViewers } = await import('../viewer/leases')
+    revokeViewers([args.sessionId], args.userId)
     const matches = (g: BrowserGrant) =>
       g.sessionId === args.sessionId && (!args.userId || g.userId === args.userId)
     for (const [id, g] of tickets) if (matches(g)) tickets.delete(id)

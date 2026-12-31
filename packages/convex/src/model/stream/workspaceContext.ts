@@ -74,5 +74,10 @@ function linkedSources(workspace: NonNullable<Session['workspace']>) {
     `Linked source directories for "${workspace.label}":`,
     `- Primary source (\`workspace://\`) — ${workspace.path}`,
     ...Array.from(sources, (source) => `- ${source}`),
+    '',
+    'Link project files in replies using Markdown and their actual absolute paths.',
+    'Use [label](/path/file.ts), [label](/path/file.ts:42), or [label](/path/file.ts:42-56).',
+    'Only include known line numbers (1-based, inclusive). Encode spaces as %20.',
+    'Use forward slashes on Windows.',
   ]
 }

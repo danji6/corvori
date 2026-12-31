@@ -7,6 +7,7 @@ import { defineConfig, type Plugin } from 'vite'
 
 import { attachmentDownloads } from './server/attachment-downloads.ts'
 import { browserProxyPlugin } from './server/browser.ts'
+import { viewerPlugin } from './server/viewer.ts'
 
 // `__dirname` is unavailable under Vite's native config loader
 const root = import.meta.dirname
@@ -68,6 +69,7 @@ export default defineConfig({
     react(),
     fontLicenses(),
     browserProxyPlugin(),
+    viewerPlugin(),
     attachmentDownloads(
       process.env.CORVORI_CONVEX_INTERNAL_URL ?? 'http://127.0.0.1:3210',
     ),

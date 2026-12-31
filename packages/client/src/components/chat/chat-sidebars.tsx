@@ -18,6 +18,7 @@ import { useLocation } from 'wouter'
 import type { SidebarShellProps } from '../ui/sidebar'
 import { ManageAgentsButton } from './entities/agent/agent-settings'
 import { ChatSettingsButton } from './entities/user/user-settings'
+import { FileHostProvider } from './files/file-tabs'
 import { NotificationInboxButton } from './notifications/notification-inbox'
 import { RightSidebarPanel } from './right-sidebar-panel'
 import { useChatSearch } from './search'
@@ -41,11 +42,13 @@ export function ChatSidebars({
   return (
     <Sidebar.Shell className={className} {...props}>
       <LeftSidebar />
-      <main className='flex min-w-0 flex-1 flex-col'>
-        {desktopPlatform && <WindowTitle />}
-        {children}
-      </main>
-      <RightSidebar />
+      <FileHostProvider>
+        <main className='flex min-w-0 flex-1 flex-col'>
+          {desktopPlatform && <WindowTitle />}
+          {children}
+        </main>
+        <RightSidebar />
+      </FileHostProvider>
     </Sidebar.Shell>
   )
 }
@@ -243,7 +246,7 @@ function SessionSidebar({ sessionId }: { sessionId: string }) {
     <ChatSidebar side='right' collapsedWidth={0}>
       <FloatingAgentsStrip />
       <RightSidebarPanel
-        key={sessionId}
+        key={account + ':' + sessionId}
         resize={{
           initial: getSidebarState(account, 'right').width ?? defaultWidth,
           save: width => setSidebarState(account, 'right', { width }),

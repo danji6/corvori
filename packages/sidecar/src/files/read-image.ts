@@ -2,6 +2,7 @@ import {
   FILE_IMAGE_MAX_BYTES,
   type FileImageOutput,
 } from '@cv/core/workspace/read-image'
+import type { FileHandle } from 'node:fs/promises'
 import sharp, { type Sharp } from 'sharp'
 
 import { type TextReadOptions, readFilePrefix } from './read-text'
@@ -11,7 +12,7 @@ const MAX_INPUT_PIXELS = 40_000_000
 const PREVIEW_SIZES = [1536, 1280, 1000, 768, 512, 256]
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
-function imageFormat(bytes: Buffer) {
+export function imageFormat(bytes: Buffer) {
   if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return 'png'
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg'
   const header = bytes.toString('latin1', 0, 12)
@@ -21,7 +22,7 @@ function imageFormat(bytes: Buffer) {
 
 /** Detects supported raster types before the UTF-8 reader opens the file. */
 export async function readImagePreview(
-  filename: string,
+  filename: string | FileHandle,
   options: TextReadOptions,
 ) {
   const sample = await readFilePrefix(filename, 12)

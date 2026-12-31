@@ -95,7 +95,7 @@ function MarkdownSkillMention({
   )
 }
 
-function DefaultAnchor({ href, ...props }: React.ComponentProps<'a'>) {
+export function DefaultAnchor({ href, ...props }: React.ComponentProps<'a'>) {
   return href?.startsWith('attachment:') ? (
     <AttachmentAnchor href={href} {...props} />
   ) : href?.startsWith('#') ? (

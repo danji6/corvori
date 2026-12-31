@@ -3,6 +3,7 @@ import { languageFromPath } from '@/lib/chat/tool-output'
 import { extractErrorMessage } from '@/lib/errors'
 import { openTextPreviewHighlighter } from '@/lib/shiki/highlighter'
 import { readAttachmentTextPreview } from '@/lib/text-file-preview'
+import { missingLines, readViewerPages, type ViewerLocation } from '@/lib/viewer-pages'
 import { formatByteLength } from '@cv/core/utils/size'
 import { useEffect, useRef, useState } from 'react'
 
@@ -12,6 +13,8 @@ import { RippleButton } from './ripple-button'
 import { type PreviewLine, TextPreviewContent } from './text-preview-content'
 
 type PreviewState = {
+  first?: number
+  autoLoad?: boolean
   chunks: string[]
   lines: PreviewLine[]
   shownBytes: number
@@ -51,14 +54,14 @@ export function TextFileViewer({
     <Dialog open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
         aria-label={`Preview ${item.file.name}`}
-        className="file-preview-focus size-full cursor-pointer rounded-lg text-left"
+        className='file-preview-focus size-full cursor-pointer rounded-lg text-left'
       >
         {children}
       </Dialog.Trigger>
-      <Dialog.Content className="grid h-[min(90svh,56rem)] max-w-[min(96vw,80rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0">
-        <Dialog.Header className="border-border border-b px-6 py-5 pr-16">
-          <Dialog.Title className="truncate">{item.file.name}</Dialog.Title>
-          <Dialog.Description className="text-muted-foreground">
+      <Dialog.Content className='grid h-[min(90svh,56rem)] max-w-[min(96vw,80rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0'>
+        <Dialog.Header className='border-border border-b px-6 py-5 pr-16'>
+          <Dialog.Title className='truncate'>{item.file.name}</Dialog.Title>
+          <Dialog.Description className='text-muted-foreground'>
             {fileDescription(item)}
           </Dialog.Description>
         </Dialog.Header>
@@ -74,10 +77,12 @@ export function TextFileViewer({
   )
 }
 
-function TextPreviewSession({
+export function TextPreviewSession({
+  location,
   source,
   language,
 }: {
+  location?: ViewerLocation
   source: string | File
   language?: string
 }) {
@@ -89,7 +94,9 @@ function TextPreviewSession({
     const controller = new AbortController()
     const { signal } = controller
     const current = {
-      pages: readAttachmentTextPreview(source, signal),
+      pages: location && typeof source === 'string'
+        ? readViewerPages(source, signal, location)
+        : readAttachmentTextPreview(source, signal),
       signal,
       pending: false,
       highlight: language
@@ -103,7 +110,7 @@ function TextPreviewSession({
       controller.abort()
       void current.pages.return().catch(() => {})
     }
-  }, [attempt, source, language])
+  }, [attempt, source, language, location])
 
   function restart() {
     setPreview(initialPreview)
@@ -117,20 +124,59 @@ function TextPreviewSession({
     void loadPage(current, setPreview)
   }
 
+  useEffect(() => {
+    if (preview.autoLoad && !preview.error) loadMore()
+  }, [preview.autoLoad, preview.chunks.length, preview.error])
+
   if (preview.chunks.length === 0) {
     return <InitialPreviewStatus error={preview.error} onRetry={restart} />
   }
 
+  const first = preview.first ?? 1
+  const total = preview.truncated
+    ? undefined
+    : preview.shownBytes
+    ? first + preview.lines.length - 1
+    : 0
+  const warning = location && missingLines(location.target, total)
   return (
-    <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
-      {preview.truncated && (
-        <PreviewNotice
-          preview={preview}
-          onLoadMore={loadMore}
-          onRetry={restart}
-        />
-      )}
+    <div className='grid min-h-0 grid-rows-[auto_minmax(0,1fr)]'>
+      <div>
+        {first > 1 && location && (
+          <RippleButton
+            variant='surface'
+            size='sm'
+            className='m-1'
+            onClick={() => {
+              Object.assign(location.position, {
+                fromStart: true,
+                pages: 1,
+                offset: 0,
+                first: 1,
+              })
+              restart()
+            }}
+          >
+            Show from start
+          </RippleButton>
+        )}
+        {warning && (
+          <p role='status' className='text-muted-foreground px-3 py-2 text-xs'>
+            {warning}
+          </p>
+        )}
+        {preview.truncated && (
+          <PreviewNotice
+            preview={preview}
+            onLoadMore={loadMore}
+            onRetry={restart}
+          />
+        )}
+      </div>
       <TextPreviewContent
+        location={location}
+        first={first}
+        restoring={preview.autoLoad}
         lines={preview.lines}
         chunks={preview.chunks}
         loading={preview.loading}
@@ -158,6 +204,8 @@ async function loadPage(
 
     request.tail = tail
     setPreview((previous) => ({
+      first: value.first,
+      autoLoad: value.autoLoad,
       chunks: [...previous.chunks, value.text],
       lines: [
         ...(replacingTail ? previous.lines.slice(0, -1) : previous.lines),
@@ -172,6 +220,7 @@ async function loadPage(
     setPreview((previous) => ({
       ...previous,
       loading: false,
+      autoLoad: false,
       error: extractErrorMessage(error),
     }))
   } finally {
@@ -206,19 +255,19 @@ function InitialPreviewStatus({
 }) {
   if (error === undefined) {
     return (
-      <div className="flex items-center justify-center">
+      <div className='flex items-center justify-center'>
         <LoadingIndicator />
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col items-center justify-center gap-4 p-8 text-center">
-      <div role="alert">
-        <p className="font-medium">Couldn’t load the text preview</p>
-        <p className="text-muted-foreground mt-1 text-sm">{error}</p>
+    <div className='flex flex-col items-center justify-center gap-4 p-8 text-center'>
+      <div role='alert'>
+        <p className='font-medium'>Couldn’t load the text preview</p>
+        <p className='text-muted-foreground mt-1 text-sm'>{error}</p>
       </div>
-      <RippleButton variant="surface" onClick={onRetry}>
+      <RippleButton variant='surface' onClick={onRetry}>
         Try again
       </RippleButton>
     </div>
@@ -235,21 +284,18 @@ function PreviewNotice({
   onRetry: () => void
 }) {
   return (
-    <div className="border-border flex items-center justify-between gap-3 border-b px-6 py-2">
-      <div className="text-muted-foreground text-xs" role="status">
-        {preview.error ? (
-          <>Couldn’t load more text. {preview.error}</>
-        ) : (
+    <div className='border-border flex items-center justify-between gap-3 border-b px-6 py-2'>
+      <div className='text-muted-foreground text-xs' role='status'>
+        {preview.error ? <>Couldn’t load more text. {preview.error}</> : (
           <>
-            This file is too large to preview all at once. Showing the first{' '}
-            {formatByteLength(preview.shownBytes)}.
+            Showing {formatByteLength(preview.shownBytes)} from line {preview.first ?? 1}.
           </>
         )}
       </div>
       <RippleButton
-        className="shrink-0"
-        variant="surface"
-        size="sm"
+        className='shrink-0'
+        variant='surface'
+        size='sm'
         disabled={preview.loading}
         onClick={preview.error ? onRetry : onLoadMore}
       >

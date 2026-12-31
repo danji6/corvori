@@ -1,5 +1,5 @@
 import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
-import { open } from 'node:fs/promises'
+import { type FileHandle, open } from 'node:fs/promises'
 
 const SCAN_BYTES = 8 * 1024 * 1024
 const CHUNK_BYTES = 16 * 1024
@@ -13,10 +13,10 @@ export type TextReadOptions = {
 
 /** Reads a bounded text page; byte continuation also handles very long lines. */
 export async function readTextPage(
-  filename: string,
+  filename: string | FileHandle,
   options: TextReadOptions = {},
 ) {
-  const file = await open(filename, 'r')
+  const file = typeof filename === 'string' ? await open(filename, 'r') : filename
   try {
     const info = await file.stat()
     if (!info.isFile()) throw new Error('Path is not a regular file')
@@ -55,8 +55,9 @@ export async function readTextPage(
           stopped = true
           break
         }
-        if (byte === 0)
+        if (byte === 0) {
           throw new Error('Binary file: use a suitable tool to inspect it')
+        }
 
         position++
         if (byte === 10 && options.limit && selectedLines >= options.limit) {
@@ -71,10 +72,11 @@ export async function readTextPage(
 
     // Do not split a UTF-8 code point at the output boundary
     const safeSize = utf8PrefixLength(output.subarray(0, size))
-    if (size && !safeSize)
+    if (size && !safeSize) {
       throw new Error(
         'Byte budget is too small for the next UTF-8 character; retry with a byte budget of at least 4',
       )
+    }
     position -= size - safeSize
     const truncated = position < info.size
     const content = new TextDecoder('utf8', { fatal: true })
@@ -89,7 +91,7 @@ export async function readTextPage(
       nextByteOffset: truncated ? position : undefined,
     }
   } finally {
-    await file.close()
+    if (typeof filename === 'string') await file.close()
   }
 }
 
@@ -104,8 +106,8 @@ export function utf8PrefixLength(bytes: Uint8Array): number {
 }
 
 /** Reads a fixed-size prefix for previews and binary attachments with bounded allocation. */
-export async function readFilePrefix(filename: string, budget: number) {
-  const file = await open(filename, 'r')
+export async function readFilePrefix(filename: string | FileHandle, budget: number) {
+  const file = typeof filename === 'string' ? await open(filename, 'r') : filename
   try {
     const info = await file.stat()
     if (!info.isFile()) throw new Error('Path is not a regular file')
@@ -126,6 +128,6 @@ export async function readFilePrefix(filename: string, budget: number) {
       truncated: size > budget || info.size > budget,
     }
   } finally {
-    await file.close()
+    if (typeof filename === 'string') await file.close()
   }
 }

@@ -66,3 +66,10 @@ export const workspaceRefValidator = v.object({
   /** Absolute primary root of the effective workspace. */
   path: v.string(),
 })
+
+export const viewerArgs = v.object({
+  sessionId: v.id('sessions'),
+  path: v.string(),
+  previous: v.optional(v.string()),
+})
+export type ViewerArgs = Infer<typeof viewerArgs>

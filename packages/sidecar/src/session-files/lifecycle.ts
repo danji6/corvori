@@ -83,6 +83,8 @@ export async function removeDirectory(sessionId: string) {
     const { clearBrowser } = await import('../browser/host')
     await clearBrowser(sessionId)
   }
+  const { revokeViewers } = await import('../viewer/leases')
+  revokeViewers([sessionId])
   killSessionShellJobs(sessionId, true)
   await mcpRegistry.disconnectSessions([sessionId])
   if (

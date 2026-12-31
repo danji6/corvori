@@ -1,4 +1,9 @@
+import { FileHostProvider } from '@/components/chat/files/file-tabs'
+import { SmoothText } from '@/components/chat/messages/smooth-text'
+import { RightSidebarPanel } from '@/components/chat/right-sidebar-panel'
 import { FilePickerDialog } from '@/components/file-picker/file-picker-dialog'
+import { Sidebar } from '@/components/ui/sidebar'
+import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import '@/globals.css'
 import { type FileBrowserEntry, type FilePickerMode, matchesExtension, normalizeExtensions, splitPathForCompletion } from '@cv/core/fs/browser'
 import { ConvexProvider, type ConvexReactClient } from 'convex/react'
@@ -110,11 +115,30 @@ function createMockClient() {
   const tree = createMockTree()
 
   return {
+    watchQuery(reference: Parameters<typeof getFunctionName>[0]) {
+      const result = getFunctionName(reference) === 'users:getProfile'
+        ? { role: 'admin' }
+        : { _id: 'session', workspace: { path: '/workspace' } }
+      return { localQueryResult: () => result, onUpdate: () => () => {} }
+    },
     async action(
       reference: Parameters<typeof getFunctionName>[0],
       args: Record<string, unknown>,
     ) {
       const name = getFunctionName(reference)
+
+      if (
+        name === 'actions/workspaces:openLinkedFile'
+        || name === 'actions/workspaces:openPickerFile'
+      ) {
+        return {
+          kind: 'text',
+          path: args.path,
+          size: 64_000,
+          version: '1',
+          token: args.previous ?? crypto.randomUUID(),
+        }
+      }
 
       if (name === 'actions/workspaces:listDirectories') {
         const target = String(args.path ?? '/workspace')
@@ -227,6 +251,43 @@ export function FilePickerFixture() {
   const [mode, setMode] = useState<FilePickerMode>('directory')
   const [extensions, setExtensions] = useState<string[] | undefined>(undefined)
   const [selected, setSelected] = useState('')
+
+  if (new URLSearchParams(location.search).has('viewer')) {
+    return (
+      <ConvexProvider client={client}>
+        <ConvexQueryCacheProvider>
+          <FileHostProvider>
+            <Sidebar.Shell className='h-dvh'>
+              <main className='min-w-0 flex-1 p-4'>
+                <SmoothText
+                  agentLinks
+                  part={{
+                    type: 'text',
+                    text:
+                      '[Section](/workspace/notes.txt:275-290) [Start](/workspace/notes.txt:2) [All](/workspace/notes.txt)',
+                  }}
+                />
+                <SmoothText
+                  agentLinks
+                  part={{
+                    type: 'text',
+                    state: 'streaming',
+                    text: '[Gone](/workspace/notes.txt:500)',
+                  }}
+                />
+              </main>
+              <Sidebar side='right' width={80} defaultCollapsed={false}>
+                <RightSidebarPanel
+                  session='Session'
+                  resize={{ initial: 480, save: () => {} }}
+                />
+              </Sidebar>
+            </Sidebar.Shell>
+          </FileHostProvider>
+        </ConvexQueryCacheProvider>
+      </ConvexProvider>
+    )
+  }
 
   function openPicker(nextMode: FilePickerMode, nextExtensions?: string[]) {
     setMode(nextMode)

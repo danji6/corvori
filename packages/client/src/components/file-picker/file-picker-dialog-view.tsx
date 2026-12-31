@@ -40,6 +40,7 @@ export function FilePickerDialogView({
   open,
   onOpenChange,
   onSelect,
+  readOnly,
   mode = 'directory',
   extensions,
   initialPath,
@@ -79,7 +80,7 @@ export function FilePickerDialogView({
   const [editing, setEditing] = useState<FilePickerEditingState>(null)
   const [deleteTarget, setDeleteTarget] = useState<FileBrowserEntry | null>(null)
   const pathErrorId = useId()
-  
+
   const normalizedExtensions = useMemo(
     () => normalizeExtensions(extensions),
     [extensions],
@@ -322,19 +323,21 @@ export function FilePickerDialogView({
                 placeholder={PATH_INPUT_PLACEHOLDERS[mode]}
                 errorId={pathError ? pathErrorId : undefined}
               />
-              <RippleButton
-                size='icon'
-                variant='input'
-                disabled={working || !list}
-                onClick={() => {
-                  setPathError(null)
-                  setEditing({ kind: 'create' })
-                }}
-                aria-label='New folder'
-                title='New folder'
-              >
-                <FolderPlusIcon />
-              </RippleButton>
+              {!readOnly && (
+                <RippleButton
+                  size='icon'
+                  variant='input'
+                  disabled={working || !list}
+                  onClick={() => {
+                    setPathError(null)
+                    setEditing({ kind: 'create' })
+                  }}
+                  aria-label='New folder'
+                  title='New folder'
+                >
+                  <FolderPlusIcon />
+                </RippleButton>
+              )}
               <RippleButton
                 size='icon'
                 variant='input'
@@ -365,6 +368,7 @@ export function FilePickerDialogView({
               </p>
             )}
             <FilePickerList
+              readOnly={readOnly}
               mode={mode}
               currentPath={list?.path}
               entries={entries}

@@ -1,7 +1,10 @@
+import { FilePickerDialog } from '@/components/file-picker/file-picker-dialog'
 import { RippleButton } from '@/components/ui'
 import { FileTextIcon, MessagesSquareIcon } from '@/components/ui/icons'
 import { OverlayScrollArea } from '@/components/ui/overlay-scroll-area'
 import type { ViewerInput } from '@cv/core/browser'
+import { useState } from 'react'
+import { useOpenFile } from './files/file-tabs'
 
 import { AddressBar } from './browser/browser-panel'
 import { useOptionalSideChats } from './side-chats/side-chat-context'
@@ -18,6 +21,8 @@ export function RightSidebarNewTab({
   browserControl,
   sendBrowser,
 }: RightSidebarNewTabProps) {
+  const [picking, setPicking] = useState(false)
+  const openFile = useOpenFile()
   const sideChatCtx = useOptionalSideChats()
   const sideChats = sideChatCtx?.sideChats ?? []
   const isCreating = sideChatCtx?.isCreating ?? false
@@ -49,18 +54,31 @@ export function RightSidebarNewTab({
               </span>
             </RippleButton>
           )}
-          <RippleButton
-            type='button'
-            variant='input'
-            disabled
-            className='h-auto min-w-0 flex-col items-start justify-start gap-2 rounded-2xl p-4 text-left whitespace-normal'
-          >
-            <FileTextIcon className='text-primary mb-1 size-5' />
-            <span className='font-medium wrap-anywhere'>File</span>
-            <span className='text-muted-foreground text-xs font-normal wrap-anywhere'>
-              Coming soon
-            </span>
-          </RippleButton>
+          {openFile && (
+            <>
+              <FilePickerDialog
+                mode='file'
+                title='Open file'
+                confirmLabel='Open'
+                readOnly
+                open={picking}
+                onOpenChange={setPicking}
+                onSelect={path => openFile('picker', { path })}
+              />
+              <RippleButton
+                type='button'
+                variant='input'
+                onClick={() => setPicking(true)}
+                className='h-auto min-w-0 flex-col items-start justify-start gap-2 rounded-2xl p-4 text-left whitespace-normal'
+              >
+                <FileTextIcon className='text-primary mb-1 size-5' />
+                <span className='font-medium wrap-anywhere'>File</span>
+                <span className='text-muted-foreground text-xs font-normal wrap-anywhere'>
+                  View a file
+                </span>
+              </RippleButton>
+            </>
+          )}
         </div>
       </section>
 
