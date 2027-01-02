@@ -7,6 +7,7 @@ import { defineConfig, type Plugin } from 'vite'
 
 import { attachmentDownloads } from './server/attachment-downloads.ts'
 import { browserProxyPlugin } from './server/browser.ts'
+import { desktopProof } from './server/frontend-proof.ts'
 import { viewerPlugin } from './server/viewer.ts'
 
 // `__dirname` is unavailable under Vite's native config loader
@@ -65,6 +66,7 @@ export default defineConfig({
   // Prevents cold starts / page reloads when the first xterm is mounted
   optimizeDeps: { include: ['@xterm/xterm', '@xterm/addon-fit'] },
   plugins: [
+    desktopProof(),
     tailwindcss(),
     react(),
     fontLicenses(),
@@ -75,7 +77,11 @@ export default defineConfig({
     ),
   ],
   preview: { allowedHosts: allowedHosts() },
-  server: { allowedHosts: allowedHosts() },
+  server: {
+    allowedHosts: allowedHosts(),
+    // Keep the checkout's development profile and runner lock outside Vite.
+    fs: process.env.CORVORI_PROOF ? { allow: ['..', '../../node_modules'] } : undefined,
+  },
   resolve: {
     alias: {
       '@': path.resolve(root, './src'),

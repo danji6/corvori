@@ -148,7 +148,8 @@ Development uses the checkout's local `.data` and `.env.local` and these ports:
 - 4211: HTTP actions
 - 4212: Sidecar
 
-`bun run desktop` starts the Electron app.
+`bun run desktop` starts the Electron app, and `bun run desktop:dev` starts it
+in dev mode (hot-reloads changes).
 
 Development mode also starts the Convex dashboard when Docker is available:
 

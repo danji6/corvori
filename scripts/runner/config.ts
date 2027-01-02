@@ -135,7 +135,7 @@ function parseMode(args: string[]): RunnerMode {
   return 'dev'
 }
 
-function parseProfile(args: string[], mode: RunnerMode): RunnerProfile {
+export function parseProfile(args: string[], mode: RunnerMode): RunnerProfile {
   let value: string | undefined
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]

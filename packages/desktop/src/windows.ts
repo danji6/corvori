@@ -1,12 +1,13 @@
 import { APP_NAME } from '@cv/core/const'
 import type { TitlebarMode } from '@cv/core/desktop'
-import { app, BrowserWindow, screen, shell } from 'electron'
+import { app, BrowserWindow, screen, session as sessions, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { openExternalLink } from './external-links'
 import { installWindowContextMenu } from './menu'
 import { allowedRequest, allowedWorkspacePermission } from './policy'
 import type { PromptFn } from './prompts'
+import { desktopDev } from './runner'
 import { configureTitlebar, windowOptions } from './titlebar'
 import { CUSTOM_TITLEBAR_ARG } from './window-controls'
 
@@ -70,6 +71,9 @@ export function workspace(
   const partition = key
     ? 'persist:local'
     : 'persist:remote-' + createHash('sha256').update(origin).digest('hex')
+  // Vite caches optimized modules indefinitely, but each proof is single-use.
+  const options = desktopDev && key ? { cache: false } : undefined
+  const session = sessions.fromPartition(partition, options)
   const preload = key
     ? join(app.getAppPath(), 'preload.cjs')
     : mode === 'custom'
@@ -90,7 +94,7 @@ export function workspace(
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      partition,
+      session,
       preload,
       additionalArguments,
     },
@@ -100,7 +104,6 @@ export function workspace(
   installWindowContextMenu(win)
 
   const contents = win.webContents
-  const session = contents.session
 
   session.setPermissionCheckHandler((_, permission, _origin, details) =>
     allowedWorkspacePermission(origin, permission, details)

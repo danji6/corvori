@@ -23,6 +23,25 @@ export function serveFrontend(
   config: RunnerConfig,
   key: string,
 ) {
+  const env = {
+    CORVORI_BROWSER_PORT: String(config.sidecarPort),
+    CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl,
+    CORVORI_PROOF: key,
+  }
+  if (config.mode === 'dev') {
+    return manager.spawn('vite-dev', [
+      config.nodeBinary,
+      join(config.projectRoot, 'node_modules/vite/bin/vite.js'),
+      '--clearScreen',
+      'false',
+      '--host',
+      config.frontendHost,
+      '--port',
+      String(config.frontendPort),
+      '--strictPort',
+    ], { cwd: config.clientRoot, env })
+  }
+
   return manager.spawn('frontend', [
     process.execPath,
     '--no-env-file',
@@ -31,12 +50,10 @@ export function serveFrontend(
   ], {
     cwd: config.clientRoot,
     env: {
+      ...env,
       FRONTEND_HOST: config.frontendHost,
       FRONTEND_PORT: String(config.frontendPort),
       CORVORI_ENDPOINTS: JSON.stringify(browserOrigins(config)),
-      CORVORI_BROWSER_PORT: String(config.sidecarPort),
-      CORVORI_PROOF: key,
-      CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl,
     },
   })
 }

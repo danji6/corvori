@@ -158,8 +158,7 @@ async function launch(
     mark('complete')
     if (config.profile === 'default') markProfileInitialized(config.dataDir)
   }
-  if (config.mode === 'dev') await dev(config, manager, complete)
-  else await start(config, manager, options, lock, setup, complete)
+  await start(config, manager, options, lock, setup, complete)
 }
 
 async function start(
@@ -170,31 +169,52 @@ async function start(
   setup: boolean,
   complete: () => void,
 ) {
+  const dev = config.mode === 'dev'
+  const timeout = dev ? 60_000 : 30_000
   const [sidecar, backend] = await parallel(
-    readySidecar(manager, config, 30_000),
-    deployToBackend(manager, config, 30_000, options.schemaValidation),
+    readySidecar(manager, config, timeout),
+    deployToBackend(manager, config, timeout, options.schemaValidation),
+    dev ? restartDashboard(manager, config) : Promise.resolve(),
   )
 
-  if (!config.packaged) {
+  const services = [sidecar, backend]
+  if (dev) {
+    complete()
+    services.push(await startConvexDev(manager, config))
+  } else if (!config.packaged) {
     await buildFrontendIfNeeded(manager, config, { force: options.forceBuild })
   }
 
   notify({ type: 'progress', stage: 'Opening workspace' })
-
   const key = randomBytes(32).toString('hex')
-  const preview = await serveFrontend(manager, config, key)
+  const frontend = await serveFrontend(manager, config, key)
+  if (!dev || process.connected) {
+    await verifyWorkspace(manager, config, frontend, key)
+    if (!dev) complete()
+    lock.ready(config.frontendPort, key)
+    workspaceReady(config, key, setup)
+  }
+  backend.finishStartup()
+  await manager.waitForAnyExit([...services, frontend])
+}
+
+async function verifyWorkspace(
+  manager: ProcessManager,
+  config: RunnerConfig,
+  frontend: ManagedProcess,
+  key: string,
+) {
   const port = config.frontendPort
   const url = 'http://127.0.0.1:' + port
 
-  await waitForService(manager, preview, url, 30000)
+  await waitForService(manager, frontend, url, 30_000)
   if (!await verifiedFrontend(port, key)) {
     throw new Error('Could not verify local frontend')
   }
+}
 
-  backend.finishStartup()
-  complete()
-  lock.ready(port, key)
-
+function workspaceReady(config: RunnerConfig, key: string, setup: boolean) {
+  const port = config.frontendPort
   console.log(`${APP_NAME} ready at http://localhost:${port}`)
   notify({
     type: 'ready',
@@ -206,45 +226,6 @@ async function start(
     setup,
     lanEnabled: config.lanEnabled,
     publicDeployment: config.publicDeployment,
-  })
-
-  await manager.waitForAnyExit([sidecar, backend, preview])
-}
-
-async function dev(config: RunnerConfig, manager: ProcessManager, complete: () => void) {
-  const [sidecar, backend] = await parallel(
-    readySidecar(manager, config, 60_000),
-    readyBackend(manager, config, 60_000),
-    restartDashboard(manager, config),
-  )
-
-  await deployWithMigrations(manager, config)
-  complete()
-  const convexDev = await startConvexDev(manager, config)
-  const vite = await startFrontend(config, manager)
-  backend.finishStartup()
-
-  await manager.waitForAnyExit([sidecar, backend, convexDev, vite])
-}
-
-function startFrontend(config: RunnerConfig, manager: ProcessManager) {
-  const args = [
-    config.nodeBinary,
-    join(config.projectRoot, 'node_modules/vite/bin/vite.js'),
-    '--clearScreen',
-    'false',
-    '--host',
-    config.frontendHost,
-    '--port',
-    String(config.frontendPort),
-    '--strictPort',
-  ]
-  return manager.spawn('vite-dev', args, {
-    cwd: config.clientRoot,
-    env: {
-      CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl,
-      CORVORI_BROWSER_PORT: String(config.sidecarPort),
-    },
   })
 }
 

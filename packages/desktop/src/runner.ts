@@ -4,6 +4,8 @@ import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { scheduleStopFallback, terminateRunner } from './runner-stop'
 
+export const desktopDev = !app.isPackaged && process.argv.includes('--desktop-dev')
+
 export type Ready = Extract<RunnerEvent, { type: 'ready' }>
 
 export class StartupError extends Error {
@@ -39,10 +41,11 @@ export function startRunner(
 ) {
   const args = [
     'scripts/runner.ts',
-    'start',
+    desktopDev ? 'dev' : 'start',
     '--no-update',
   ]
 
+  if (desktopDev) args.push('--profile=' + app.commandLine.getSwitchValue('profile'))
   if (app.isPackaged) args.push('--packaged')
   if (lan !== undefined) args.push(lan ? '--lan' : '--local-only')
 

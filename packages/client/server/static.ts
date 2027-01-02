@@ -1,11 +1,11 @@
 import { contentType } from 'mime-types'
-import { createHmac } from 'node:crypto'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { isIP } from 'node:net'
 import { extname, resolve, sep } from 'node:path'
 import { attachmentDownloadMiddleware } from './attachment-downloads'
 import { attachBrowserProxy } from './browser'
+import { proveFrontend } from './frontend-proof'
 import { viewerMiddleware } from './viewer'
 
 const root = resolve('dist')
@@ -39,15 +39,7 @@ const server = createServer((req, res) => {
     return res.writeHead(403).end()
   }
 
-  const challenge = req.headers['x-corvori-challenge']
-  if (
-    typeof challenge === 'string' && challenge.length === 64
-    && req.socket.remoteAddress === '127.0.0.1'
-  ) {
-    res.setHeader('X-Corvori-Proof',
-      createHmac('sha256', CORVORI_PROOF!).update(challenge).digest('hex'))
-  }
-
+  proveFrontend(req, res, CORVORI_PROOF!)
   viewer(req, res, () => downloads(req, res, () => {
     if (!['GET', 'HEAD'].includes(req.method!)) return res.writeHead(405).end()
     let file: string

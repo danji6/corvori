@@ -10,6 +10,7 @@
     "build": "bun run typecheck && bun run --cwd packages/client build",
     "dev": "bun run --cwd packages/client dev",
     "desktop": "bun --no-env-file scripts/desktop/build.ts",
+    "desktop:dev": "bun --no-env-file scripts/desktop/build.ts --dev",
     "desktop:stage": "bun --no-env-file scripts/desktop/stage.ts",
     "desktop:package": "bun --no-env-file scripts/desktop/build.ts --package",
     "preview": "bun run --cwd packages/client preview",

@@ -9,7 +9,7 @@ import { installMenu, trayHostAvailable } from './menu'
 import { loopback, remoteOrigin } from './policy'
 import { chooseProfileMove, cleanup, scheduleMove } from './profile-actions'
 import { allowStopPrompt, createPromptManager, httpServerPrompt, type PromptRequest, switchServerPrompt, terminalRunningPrompt } from './prompts'
-import { type Ready, startRunner, StartupError } from './runner'
+import { desktopDev, type Ready, startRunner, StartupError } from './runner'
 import { info, profile, save, saved, setLogin } from './settings'
 import { check, update } from './updates'
 import { restoreWindow, sameOriginUrl, workspace } from './windows'
@@ -31,6 +31,14 @@ let launcherState: LauncherState | undefined
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  if (desktopDev) {
+    process.on('disconnect', () => void quit())
+    process.on('message', message => {
+      if (message === 'restart') void quit()
+      if (message === 'launcher') control?.reload()
+      if (message === 'workspace') view?.reload()
+    })
+  }
   app.on('second-instance', open)
   app.on('activate', open)
   app.on('before-quit', event => {
@@ -117,9 +125,10 @@ async function start() {
   })
   canHideToTray = !!tray && trayHost
   background = saved.minimized === true && !!saved.mode
-  void check().catch(() => {})
-  if (saved.mode === 'local') await transition(() => startLocal())
-  else if (saved.mode === 'remote' && destination) {
+  if (!desktopDev) void check().catch(() => {})
+  const mode = saved.mode ?? (desktopDev ? 'local' : undefined)
+  if (mode === 'local') await transition(() => startLocal())
+  else if (mode === 'remote' && destination) {
     await transition(() => connect(destination))
   } else show()
   if (!local && !prompts.current(control.webContents)) {

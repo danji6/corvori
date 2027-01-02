@@ -2,13 +2,14 @@ import { APP_ID, APP_NAME } from '@cv/core/const'
 import { REPO_OWNER } from '@cv/core/update/source'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import sharp from 'sharp'
 import { defaultNodeBinary, projectRoot } from '../runner/config'
 import { stage } from './stage'
 
 const base = join(projectRoot, 'build/desktop')
-const application = join(base, 'app')
+const dev = process.argv.includes('--dev') && !process.argv.includes('--package')
+const application = join(base, dev ? 'dev' : 'app')
 const applicationId = `com.${APP_ID}.desktop`
 const icon = join(application, 'icon.png')
 const source = join(projectRoot, 'packages/desktop/src')
@@ -25,7 +26,7 @@ async function run(command: string[]) {
   if (await child.exited) throw new Error('Failed to run ' + command[0])
 }
 
-async function build() {
+async function buildShell() {
   await mkdir(application, { recursive: true })
   const result = await Bun.build({
     entrypoints: [
@@ -42,6 +43,10 @@ async function build() {
     outdir: application,
   })
   if (!result.success) throw new AggregateError(result.logs)
+  return new Map(result.outputs.map(file => [basename(file.path), file.hash]))
+}
+
+async function buildLauncher() {
   await run([
     existsSync(node) ? node : process.execPath,
     join(projectRoot, 'node_modules/vite/bin/vite.js'),
@@ -52,6 +57,11 @@ async function build() {
     join(application, 'renderer'),
     '--emptyOutDir',
   ])
+}
+
+async function build() {
+  const hashes = await buildShell()
+  await buildLauncher()
   await sharp(join(projectRoot, 'packages/client/public/favicon.png'))
     .resize(512, 512, { fit: 'contain', background: '#00000000' })
     .toFile(icon)
@@ -64,6 +74,7 @@ async function build() {
     author: APP_NAME,
     description: `${APP_NAME} workspace`,
   }))
+  return hashes
 }
 
 async function pack() {
@@ -126,7 +137,7 @@ if (process.argv.includes('--package')) {
   await build()
   await pack()
 } else {
-  await build()
+  const hashes = await build()
   if (!process.argv.includes('--build-only')) {
     const electron = join(projectRoot, 'node_modules/electron')
     if (!existsSync(join(electron, 'path.txt'))) {
@@ -137,6 +148,9 @@ if (process.argv.includes('--package')) {
     }
     const binary = join(electron, 'dist',
       (await readFile(join(electron, 'path.txt'), 'utf8')).trim())
-    await run([binary, application])
+    if (dev) {
+      const { develop } = await import('./dev')
+      await develop({ binary, application, hashes, buildShell, buildLauncher })
+    } else await run([binary, application])
   }
 }

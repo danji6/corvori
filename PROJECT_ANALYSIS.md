@@ -713,6 +713,14 @@ frontend if any phase fails; migration failures also trigger a best-effort
 strict deploy. Raw child-process logs go to `.data/logs`. The sidecar binds to
 `127.0.0.1`.
 
+`bun run desktop:dev` starts Electron with the checkout's dev runner and
+profile. Add `--profile=default` to use the regular profile on dev ports.
+Vite serves the local workspace with React Fast Refresh and the
+same per-request proof as the static server. The local dev window disables
+HTTP caching so Chromium cannot reuse an old proof. `scripts/desktop/dev.ts`
+reloads launcher and preload changes and restarts Electron after main bundle
+changes. A restart waits for the previous runner to shut down.
+
 Desktop and terminal resolve the default profile through `@cv/core/profile`.
 `CORVORI_PROFILE_DIR` takes precedence over the platform profile's `profile.json`
 locator. The development profile stays in the checkout. Desktop's trusted

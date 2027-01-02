@@ -7,8 +7,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { developmentProfile } from '~/scripts/desktop/dev'
 import { checkCompatibility } from '~/scripts/runner/compatibility'
-import { assertCurrentProfile, getConfig, profileFor } from '~/scripts/runner/config'
+import { assertCurrentProfile, getConfig, parseRunnerOptions, profileFor } from '~/scripts/runner/config'
 import { loadEnvFile } from '~/scripts/runner/env-file'
 import { lockProfile, ProfileBusy } from '~/scripts/runner/lock'
 import { moveProfile, removePreviousProfile } from '~/scripts/runner/profile-migration'
@@ -49,6 +50,20 @@ beforeEach(async () => {
 afterEach(() => {
   process.env = { ...env }
   rmSync(root, { recursive: true, force: true })
+})
+
+test('selects matching Electron and runner profiles in desktop dev mode', () => {
+  const checkout = developmentProfile([])
+  expect(checkout.directory).toBe(profileFor('dev').dataDir)
+  expect(parseRunnerOptions(['dev', checkout.flag]).profile).toBe('dev')
+
+  const regular = developmentProfile(['--profile=default'])
+  expect(regular.directory).toBeUndefined()
+  expect(parseRunnerOptions(['dev', regular.flag]).profile).toBe('default')
+
+  process.env.CORVORI_PROFILE_DIR = drive
+  expect(developmentProfile(['--profile', 'default']).directory).toBe(drive)
+  expect(developmentProfile(['--profile=dev'])).toEqual(checkout)
 })
 
 test('relocates the full profile and only removes originals after confirmation', async () => {
