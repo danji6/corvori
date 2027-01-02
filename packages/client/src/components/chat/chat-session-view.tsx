@@ -447,6 +447,7 @@ export function ChatSessionView({
                   <MessageList
                     ref={messageListRef}
                     scrollMode={scrollMode}
+                    afterPosition={afterPosition}
                     scrollbar
                     onScrollbarNavigate={clearComposerReveal}
                     className='mx-auto w-full flex-1'

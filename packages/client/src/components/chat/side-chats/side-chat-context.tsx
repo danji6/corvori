@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAccountId } from '@/hooks/account-scope'
 import { useRouteSessionId } from '@/hooks/chat/session'
 import { createOptionalContext } from '@/hooks/context'
@@ -12,8 +13,14 @@ import { useMutation } from 'convex/react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 
+import { SessionRenameDialog } from '../sessions/session-rename-dialog'
+
 export const SIDE_CHAT_TAB_PREFIX = 'chat:'
 export const SIDE_CHAT_URL_PARAM = 'sideChat'
+
+export function sideChatLabel(chat: SideChatListItem) {
+  return chat.title || chat.firstMessagePreview || 'Side chat'
+}
 
 export function sideChatTabId(sessionId: string) {
   return `${SIDE_CHAT_TAB_PREFIX}${sessionId}`
@@ -31,6 +38,11 @@ export type StartSideChatArgs = {
   prompt?: string
 }
 
+type SideChatDialog = {
+  kind: 'rename' | 'delete'
+  sessionId: Id<'sessions'>
+}
+
 type SidebarHost = {
   openTab: (tabId: string) => void
   onTabClosed: (tabId: string) => void
@@ -45,7 +57,7 @@ export type SideChatContextValue = {
   openSideChat: (sessionId: string) => void
   closeSideChatTab: (sessionId: string) => void
   promoteSideChat: (sessionId: Id<'sessions'>) => Promise<void>
-  deleteSideChat: (sessionId: Id<'sessions'>) => Promise<void>
+  openSideChatDialog: (dialog: SideChatDialog) => void
   registerSidebarHost: (host: SidebarHost | null) => void
 }
 
@@ -247,17 +259,20 @@ export function SideChatProvider({ children }: { children: ReactNode }) {
     [promoteMutation, closeSideChatTab, navigate],
   )
 
-  const deleteSideChat = useCallback(
-    async (sessionId: Id<'sessions'>) => {
-      try {
-        await removeMutation({ sessionId })
-        closeSideChatTab(sessionId)
-      } catch (err) {
-        toastError(err, 'Could not delete side chat')
-      }
-    },
-    [removeMutation, closeSideChatTab],
-  )
+  const [dialog, setDialog] = useState<SideChatDialog>()
+  const target = dialog && sideChats.find(chat => chat._id === dialog.sessionId)
+  if (dialog && !target) setDialog(undefined)
+
+  async function confirmDelete() {
+    if (!target) return
+    const sessionId = target._id
+    try {
+      await removeMutation({ sessionId })
+      closeSideChatTab(sessionId)
+    } catch (err) {
+      toastError(err, 'Could not delete side chat')
+    }
+  }
 
   const value = useMemo<SideChatContextValue>(
     () => ({
@@ -269,7 +284,7 @@ export function SideChatProvider({ children }: { children: ReactNode }) {
       openSideChat,
       closeSideChatTab,
       promoteSideChat,
-      deleteSideChat,
+      openSideChatDialog: setDialog,
       registerSidebarHost,
     }),
     [
@@ -281,10 +296,37 @@ export function SideChatProvider({ children }: { children: ReactNode }) {
       openSideChat,
       closeSideChatTab,
       promoteSideChat,
-      deleteSideChat,
       registerSidebarHost,
     ],
   )
 
-  return <SideChatContext value={value}>{children}</SideChatContext>
+  return (
+    <SideChatContext value={value}>
+      {children}
+      {dialog?.kind === 'rename' && target && (
+        <SessionRenameDialog
+          key={target._id}
+          sessionId={target._id}
+          initialValue={target.title ?? target.firstMessagePreview}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      <ConfirmDialog
+        open={dialog?.kind === 'delete'}
+        onOpenChange={open => {
+          if (!open) setDialog(undefined)
+        }}
+        title='Delete side chat?'
+        description={
+          <>
+            This permanently deletes “{target && sideChatLabel(target)}” and its messages.
+            Your main session will not be affected.
+          </>
+        }
+        confirmText='Delete'
+        variant='destructive'
+        onConfirm={confirmDelete}
+      />
+    </SideChatContext>
+  )
 }

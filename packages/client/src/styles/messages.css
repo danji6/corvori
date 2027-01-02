@@ -71,6 +71,12 @@
     container: chat-pane / inline-size;
   }
 
+  [data-slot='side-chat-pane'] [data-slot='chat-pane'] {
+    container-type: size;
+    --chat-rail-height: 100cqh;
+    --chat-agents-strip-bottom: 0px;
+  }
+
   /* Keep desktop message cards clear of docked sidebar dividers even when narrow. */
   @media (width >= 48rem) {
     [data-slot='message-list'] {
@@ -109,7 +115,7 @@
     }
   }
 
-  [data-slot='chat-area'][data-has-agents-strip]
+  [data-slot='chat-area'][data-has-agents-strip] > main
     [data-slot='message-list'] {
     /* Keep narrow-viewport messages clear of the floating 44px (+2px ring) agents strip. */
     --chat-strip-margin: calc(
@@ -122,7 +128,7 @@
     );
   }
 
-  [data-slot='chat-area'][data-has-agents-strip]
+  [data-slot='chat-area'][data-has-agents-strip] > main
     [data-slot='message-list'][data-message-backgrounds] {
     --chat-rail-clearance: calc(
       max(var(--chat-rail-margin, 0px), var(--chat-strip-margin, 0px)) +

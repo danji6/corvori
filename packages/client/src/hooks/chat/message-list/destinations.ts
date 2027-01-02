@@ -1,6 +1,7 @@
 import type { OverlayInset } from '@/components/chat/messages/message-list/message-list-content'
 import type { MessageListHandle } from '@/components/chat/messages/message-list/message-list-handle'
 import type { MessageRow } from '@/lib/chat/rows'
+import type { ScrollViewport } from '@/lib/scroll-viewport'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { usePaginatedQuery } from 'convex/react'
@@ -9,6 +10,8 @@ import type { WindowVirtualizerHandle } from 'virtua'
 
 export type MessageNavigationProps = {
   sessionId: Id<'sessions'>
+  afterPosition?: string
+  viewport: ScrollViewport
   inset: OverlayInset
   rows: readonly MessageRow[]
   virtualizer: RefObject<WindowVirtualizerHandle | null>
@@ -20,10 +23,10 @@ export type MessageNavigationProps = {
 const PAGE_SIZE = 100
 
 /** Load identities newest first, independently of the transcript's moving window. */
-function useHistory(sessionId: Id<'sessions'>) {
+function useHistory(sessionId: Id<'sessions'>, afterPosition?: string) {
   const { results, loadMore, status } = usePaginatedQuery(
     api.chat.messageDestinations,
-    { sessionId },
+    { sessionId, afterPosition },
     { initialNumItems: PAGE_SIZE },
   )
 
@@ -41,19 +44,20 @@ function useHistory(sessionId: Id<'sessions'>) {
 
 type PositionOptions = Pick<
   MessageNavigationProps,
-  'rows' | 'virtualizer' | 'inset' | 'atTail'
+  'rows' | 'virtualizer' | 'viewport' | 'inset' | 'atTail'
 >
 
 /** Skip non-message rows at the reading edge, including context dividers. */
 function readingPosition(
-  { rows, virtualizer, inset, atTail }: PositionOptions,
+  { rows, virtualizer, viewport, inset, atTail }: PositionOptions,
   indices: Map<string, number>,
 ) {
   const view = virtualizer.current
   if (!view) return
-  const bottom = document.documentElement.scrollHeight - window.innerHeight
-  if (atTail && window.scrollY >= bottom - 1) return rows.at(-1)?.messageId
-  const first = view.findItemIndex(window.scrollY + inset.top + 1)
+  const top = viewport.getScrollTop()
+  const bottom = viewport.getScrollHeight() - viewport.getClientHeight()
+  if (atTail && top >= bottom - 1) return rows.at(-1)?.messageId
+  const first = view.findItemIndex(top + inset.top + 1)
   for (let i = first; i < rows.length; i++) {
     const id = rows[i]?.messageId
     if (id && indices.has(id)) return id
@@ -64,6 +68,8 @@ function readingPosition(
 export function useMessageDestinations(props: MessageNavigationProps) {
   const {
     sessionId,
+    afterPosition,
+    viewport,
     requestScrollToMessage,
     onNavigate,
     rows,
@@ -71,13 +77,13 @@ export function useMessageDestinations(props: MessageNavigationProps) {
     inset,
     atTail,
   } = props
-  const { items, indices } = useHistory(sessionId)
+  const { items, indices } = useHistory(sessionId, afterPosition)
   const [selected, setSelected] = useState<string>()
   const pending = useRef<string | null>(null)
 
   const sync = useEffectEvent(() => {
     if (pending.current) return
-    setSelected(readingPosition({ rows, virtualizer, inset, atTail }, indices))
+    setSelected(readingPosition(props, indices))
   })
 
   useEffect(() => {
@@ -91,20 +97,20 @@ export function useMessageDestinations(props: MessageNavigationProps) {
       })
     }
 
-    window.addEventListener('scroll', schedule, { passive: true })
-    window.addEventListener('resize', schedule)
+    const removeScroll = viewport.addScrollListener(schedule, { passive: true })
+    const removeResize = viewport.addResizeListener(schedule)
 
     return () => {
-      window.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
+      removeScroll()
+      removeResize()
       if (frame) cancelAnimationFrame(frame)
     }
-  }, [])
+  }, [viewport])
 
   useEffect(() => {
     const frame = requestAnimationFrame(sync)
     return () => cancelAnimationFrame(frame)
-  }, [rows, virtualizer, inset, atTail, indices])
+  }, [rows, virtualizer, viewport, inset, atTail, indices])
 
   const jump = useCallback(
     (index: number) => {

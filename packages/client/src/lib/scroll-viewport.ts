@@ -16,6 +16,7 @@ export type ScrollViewport = {
   /** Scrolls smoothly/instantly through the guarded target (used by tool seeks). */
   scrollToGuarded(options: ScrollToOptions): void // dprint-ignore
   addScrollListener(listener: EventListener, options?: AddEventListenerOptions): () => void
+  addResizeListener(listener: () => void): () => void
   query<T extends Element = HTMLElement>(selector: string): T | null
 }
 
@@ -41,6 +42,10 @@ export function createScrollViewport(
         window.addEventListener('scroll', listener, options)
         return () => window.removeEventListener('scroll', listener)
       },
+      addResizeListener: (listener) => {
+        window.addEventListener('resize', listener)
+        return () => window.removeEventListener('resize', listener)
+      },
       query: <T extends Element = HTMLElement>(selector: string) =>
         document.querySelector<T>(selector),
     }
@@ -63,6 +68,12 @@ export function createScrollViewport(
       if (!el) return () => {}
       el.addEventListener('scroll', listener, options)
       return () => el.removeEventListener('scroll', listener)
+    },
+    addResizeListener: (listener) => {
+      if (!element) return () => {}
+      const observer = new ResizeObserver(() => listener())
+      observer.observe(element)
+      return () => observer.disconnect()
     },
     query: <T extends Element = HTMLElement>(selector: string) =>
       element?.querySelector<T>(selector) ?? null,

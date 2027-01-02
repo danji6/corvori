@@ -42,6 +42,7 @@ export type MessageListProps = Omit<React.ComponentProps<'div'>, 'ref'> & {
   innerStyle?: React.CSSProperties
   showBackgrounds: boolean
   scrollMode?: 'window' | 'element'
+  afterPosition?: string
   scrollbar?: boolean
   onScrollbarNavigate?: () => void
   topPadding?: number
@@ -69,6 +70,7 @@ export function MessageList({
   innerStyle,
   showBackgrounds,
   scrollMode: viewportScrollMode = 'window',
+  afterPosition,
   scrollbar = false,
   onScrollbarNavigate,
   topPadding,
@@ -385,10 +387,10 @@ export function MessageList({
     const removeScroll = viewport.addScrollListener(handleScrollChange, {
       passive: true,
     })
-    window.addEventListener('resize', handleScrollChange, { passive: true })
+    const removeResize = viewport.addResizeListener(handleScrollChange)
     return () => {
       removeScroll()
-      window.removeEventListener('resize', handleScrollChange)
+      removeResize()
     }
   }, [onScrollChange, handleScrollChange, viewport])
 
@@ -482,9 +484,7 @@ export function MessageList({
     ],
   )
 
-  const navigationSession = viewportScrollMode === 'window' && desktop && !isEmpty
-    ? activeSession?._id
-    : undefined
+  const navigationSession = desktop && !isEmpty ? activeSession?._id : undefined
   const overlayInset = useMemo(
     () => ({ top: getNavPaddingPx(topPad), bottom: bottomPadding ?? 0 }),
     [topPad, bottomPadding],
@@ -509,6 +509,8 @@ export function MessageList({
             <MessageNavigation
               key={navigationSession}
               sessionId={navigationSession}
+              afterPosition={afterPosition}
+              viewport={viewport}
               inset={overlayInset}
               rows={rows}
               virtualizer={virtuaRef}

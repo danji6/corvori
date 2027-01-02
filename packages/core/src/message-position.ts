@@ -16,10 +16,15 @@ function chronologicalKey({ _creationTime, _id }: MessageIdentity) {
   return `${time.getBigUint64(0).toString(16).padStart(16, '0')}!${_id}!`
 }
 
+/** Returns the lower bound for a message and any notes anchored before it. */
+export function messageSpanStart(position: string): string {
+  return position.endsWith('!2') ? position.slice(0, -1) : position
+}
+
 /** Preserves the original anchor prefix when an anchor was CoW-cloned. */
 function anchorPrefix(anchor: MessageIdentity) {
   if (anchor.position?.endsWith('!2')) {
-    return anchor.position.slice(0, -1)
+    return messageSpanStart(anchor.position)
   }
   return chronologicalKey(anchor)
 }

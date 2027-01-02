@@ -20,17 +20,15 @@ export function SessionTitleEditor({
   const [value, setValue] = useState(initialValue ?? '')
   const [isRegenerating, setIsRegenerating] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const didFocusRef = useRef(false)
 
   useEffect(() => {
-    if (!show || !value || didFocusRef.current) return
+    if (!show) return
     const id = setTimeout(() => {
       inputRef.current?.focus()
       inputRef.current?.select()
-      didFocusRef.current = true
     }, 0)
     return () => clearTimeout(id)
-  }, [show, value])
+  }, [show])
 
   async function handleRegenerate() {
     if (!onRegenerate) return
@@ -49,7 +47,7 @@ export function SessionTitleEditor({
         <Dialog.Header>
           <Dialog.Title>Rename Session</Dialog.Title>
         </Dialog.Header>
-        <div className="py-4">
+        <div className='py-4'>
           <Input
             ref={inputRef}
             value={value}
@@ -59,35 +57,33 @@ export function SessionTitleEditor({
               if (e.key === 'Escape') onClose()
             }}
             disabled={isRegenerating}
-            size="sm"
+            size='sm'
             data-vaul-no-drag
           />
         </div>
         <Dialog.Footer>
           {onRegenerate && (
             <RippleButton
-              variant="surface"
+              variant='surface'
               onClick={handleRegenerate}
               disabled={isRegenerating}
-              className="mr-auto"
+              className='mr-auto'
             >
-              {isRegenerating ? (
-                <Loader2Icon className="size-4 animate-spin" />
-              ) : (
-                <SparklesIcon className="size-4" />
-              )}
+              {isRegenerating
+                ? <Loader2Icon className='size-4 animate-spin' />
+                : <SparklesIcon className='size-4' />}
               Regenerate
             </RippleButton>
           )}
           <RippleButton
-            variant="surface"
+            variant='surface'
             onClick={onClose}
             disabled={isRegenerating}
           >
             Cancel
           </RippleButton>
           <RippleButton
-            variant="primary"
+            variant='primary'
             onClick={() => onConfirm(value)}
             disabled={isRegenerating}
           >

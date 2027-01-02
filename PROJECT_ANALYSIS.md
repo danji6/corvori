@@ -86,9 +86,9 @@ the parent's prompt cache prefix. For side chats only, `copySession` appends
 a hidden `type: 'sideChat'` `<system-note>` right after the copied history
 (before the user's first side-chat message) informing the agent it is in a
 side chat and can reach the main chat via `send_message`, and sets
-`sideChat.branchPosition` to that note so auto-titling and user-facing
-transcript/search queries start cleanly after it (revealing earlier branched
-context and a promotion note if promoted to a full session).
+`sideChat.branchPosition` to that note. Auto-titling and search start after
+it. The side transcript includes the note in the first message footer and
+hides earlier context until promotion to a full session.
 
 The right sidebar hosts `Session`, side chats, read-only files, browser tabs, and the
 New Tab page in a unified tab bar. Side chats render a full `ChatSession`

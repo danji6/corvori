@@ -24,7 +24,7 @@ import { useOptionalSideChats } from './side-chats/side-chat-context'
 type ChatSessionProps = Pick<ChatProps, 'width' | 'onError'> & {
   sessionId: string
   surface?: 'main' | 'side'
-  afterPosition?: string
+  branchPosition?: string
   transcriptReady?: boolean
   pendingMessage: PendingMessage | null
   onPendingStarted: () => void
@@ -36,7 +36,7 @@ type ChatSessionProps = Pick<ChatProps, 'width' | 'onError'> & {
 export function ChatSession(props: ChatSessionProps) {
   const inner = (
     <ChatMessagesProvider
-      afterPosition={props.afterPosition}
+      branchPosition={props.branchPosition}
       ready={props.transcriptReady}
     >
       <StreamStoreProvider>
@@ -79,7 +79,7 @@ function EvalCompletionNotifier({
 function ChatSessionContent({
   sessionId,
   surface = 'main',
-  afterPosition,
+  branchPosition,
   pendingMessage,
   onPendingStarted,
   activeAgentName,
@@ -354,7 +354,7 @@ function ChatSessionContent({
     >
       <ChatSessionView
         surface={surface}
-        afterPosition={afterPosition}
+        afterPosition={branchPosition}
         dockWidth={`min(95%, ${width ?? '800px'} - var(--spacing)*36)`}
         topPadding={isSide ? 2 : navPadding}
         status={status}

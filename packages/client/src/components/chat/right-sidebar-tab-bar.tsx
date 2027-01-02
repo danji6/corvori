@@ -8,7 +8,8 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { sidebarPanelId, sidebarTabId } from './browser/browser-tabs'
 import type { FileTab } from './files/file-tabs'
-import { sideChatTabId } from './side-chats/side-chat-context'
+import { sideChatLabel, sideChatTabId } from './side-chats/side-chat-context'
+import { SideChatMenu } from './side-chats/side-chat-menu'
 
 const restrictToHorizontalAxis: Modifier = ({ transform }) => ({
   ...transform,
@@ -35,10 +36,6 @@ type RightSidebarTabBarProps = {
 
 function browserTabLabel(tab: BrowserTabInfo) {
   return tab.title || browserUrl(tab.url)?.host || 'Page'
-}
-
-function sideChatTabLabel(chat: SideChatListItem) {
-  return chat.title || chat.firstMessagePreview || 'Side chat'
 }
 
 function handleTabListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -80,7 +77,7 @@ function ContentTab({
 }: ContentTabProps) {
   const value = file ? file.id : sideChatTabId(chat._id)
   const closeId = file ? file.id : chat._id
-  const label = file ? file.path.split(/[\\/]/).at(-1)! : sideChatTabLabel(chat)
+  const label = file ? file.path.split(/[\\/]/).at(-1)! : sideChatLabel(chat)
 
   return (
     <div
@@ -341,14 +338,15 @@ export function RightSidebarTabBar({
           onSelect={onSelect}
         />
         {sideChats.map((chat) => (
-          <ContentTab
-            key={chat._id}
-            idPrefix={idPrefix}
-            chat={chat}
-            active={selected === sideChatTabId(chat._id)}
-            onSelect={onSelect}
-            onClose={onCloseSideChat}
-          />
+          <SideChatMenu key={chat._id} sessionId={chat._id}>
+            <ContentTab
+              idPrefix={idPrefix}
+              chat={chat}
+              active={selected === sideChatTabId(chat._id)}
+              onSelect={onSelect}
+              onClose={onCloseSideChat}
+            />
+          </SideChatMenu>
         ))}
         {files.map(file => (
           <ContentTab

@@ -87,16 +87,25 @@ function convertDoc(doc: WindowMessage): ConvertedEntry {
   return entry
 }
 
-export function convertMessages(docs: WindowMessage[]): Messages {
+export function convertMessages(
+  docs: WindowMessage[],
+  branchPosition?: string,
+): Messages {
   const messages: Message[] = []
   const byId = new Map<string, MessageRecord>()
   const partMetaById = new Map<string, PartMetadata>()
   let summaryId: string | undefined
 
   for (const doc of docs) {
+    const isBranchNote = branchPosition !== undefined
+      && doc.position === branchPosition && doc.type === 'sideChat'
+    // Keep an empty side chat empty until the note has a message to accompany.
+    if (isBranchNote && docs.length === 1) continue
+    if (branchPosition && doc.position <= branchPosition && !isBranchNote) continue
+
     const { message, record, partMeta, isSummary } = convertDoc(doc)
     messages.push(message)
-    byId.set(doc._id, record)
+    byId.set(doc._id, isBranchNote ? { ...record, isBranchNote } : record)
     partMetaById.set(doc._id, partMeta)
     if (isSummary) summaryId = doc._id
   }

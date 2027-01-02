@@ -1,8 +1,25 @@
 import type { RowTransition } from './row-expansion-state'
 import type { MessageRow } from './rows'
 import { isTranscriptDividerRow } from './sender-groups'
+import type { MessageRecord } from './types'
 
 type NoteRow = Extract<MessageRow, { kind: 'hidden' | 'note-group' }>
+
+/** Groups the branch note with the first footer without reordering history. */
+export function placeSideChatNote(
+  rows: MessageRow[],
+  getMetadata: (id: string) => MessageRecord | undefined,
+) {
+  const note = rows[0]
+  if (note?.kind !== 'hidden') return
+  if (!getMetadata(note.messageId)?.isBranchNote) return
+
+  const footer = rows.findIndex((row) => row.kind === 'footer')
+  if (footer < 0) return
+
+  rows.shift()
+  rows.splice(footer, 0, note)
+}
 
 /** Groups consecutive notes and attaches them to nearby message surfaces. */
 export function groupNoteRows(

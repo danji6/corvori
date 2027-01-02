@@ -13,11 +13,15 @@ import { MessageRowView } from '@/components/chat/messages/message-row-view'
 import { MessageSeekProvider, type TranscriptHandle } from '@/components/chat/messages/message-seek-context'
 import { NoteGroupBlock } from '@/components/chat/messages/note-group-block'
 import { WorkBlock } from '@/components/chat/messages/work-block'
+import { RightSidebarPanel } from '@/components/chat/right-sidebar-panel'
 import { ChatSearchProvider } from '@/components/chat/search/chat-search-context'
 import { SessionAgentList } from '@/components/chat/sessions/session-agent-list'
 import { SessionMemberList } from '@/components/chat/sessions/session-member-list'
 import { SessionPlanSection } from '@/components/chat/sessions/session-plan-section'
+import { SideChatProvider } from '@/components/chat/side-chats/side-chat-context'
+import { SideChatPane } from '@/components/chat/side-chats/side-chat-pane'
 import { LightboxProvider } from '@/components/ui/lightbox'
+import { Sidebar } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
 import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
@@ -33,6 +37,7 @@ import { useWorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { useScroller } from '@/hooks/scroller'
 import { useTheme } from '@/hooks/theme'
 import type { MessageRow } from '@/lib/chat/rows'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider } from 'convex/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
@@ -326,6 +331,31 @@ export function NotesFixture() {
   )
 }
 
+function SidePaneFixture() {
+  if (composerParams.get('sidePane') === 'tabs') {
+    return (
+      <Sidebar.Shell className='h-dvh'>
+        <main className='flex-1' />
+        <Sidebar side='right' width={80} defaultCollapsed={false}>
+          <RightSidebarPanel
+            canStartSideChat
+            session='Session settings'
+            resize={{ initial: 480, save: noop }}
+          />
+        </Sidebar>
+      </Sidebar.Shell>
+    )
+  }
+
+  return (
+    <div data-slot='chat-area' data-has-agents-strip=''>
+      <aside className='bg-m3-surface-container-low flex h-dvh w-[560px] flex-col'>
+        <SideChatPane sessionId={'notes' as Id<'sessions'>} />
+      </aside>
+    </div>
+  )
+}
+
 function NotesSession() {
   return (
     <ConvexProvider client={notesClient}>
@@ -340,7 +370,13 @@ function NotesSession() {
       )}
       <ConvexQueryCacheProvider>
         {backgrounds && <BackgroundSettings />}
-        {composerParams.has('plan')
+        {composerParams.has('sidePane')
+          ? (
+            <SideChatProvider>
+              <SidePaneFixture />
+            </SideChatProvider>
+          )
+          : composerParams.has('plan')
           ? <SessionPlanSection />
           : composerParams.has('contextReset')
               || composerParams.has('editHistory')

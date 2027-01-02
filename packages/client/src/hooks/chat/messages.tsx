@@ -18,6 +18,7 @@ import { isWaitingForegroundShell, type ShellRowSource, waitingShellsByRow } fro
 import { workExpansion } from '@/lib/chat/work-state'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
+import { messageSpanStart } from '@cv/core/message-position'
 import type { UIMessage } from 'ai'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -37,13 +38,13 @@ function createSeededMessageStore(input: MessageStoreInput): MessageStore {
 }
 
 type ChatMessagesProviderProps = {
-  afterPosition?: string
+  branchPosition?: string
   ready?: boolean
   children: ReactNode
 }
 
 export function ChatMessagesProvider({
-  afterPosition,
+  branchPosition,
   ready = true,
   children,
 }: ChatMessagesProviderProps) {
@@ -52,16 +53,17 @@ export function ChatMessagesProvider({
 
   const { messages, meta, controls } = useMessageWindow(
     ready ? activeSessionId : null,
-    afterPosition,
+    // Include the branch note in the transcript, keeping parent history out.
+    branchPosition && messageSpanStart(branchPosition),
   )
 
   const converted = useMemo(() => {
-    const conversion = convertMessages(messages)
+    const conversion = convertMessages(messages, branchPosition)
     const filtered = conversion.messages.filter((message) =>
       isVisibleMessage(message, conversion.byId.get(message.id))
     )
     return { ...conversion, messages: filtered }
-  }, [messages])
+  }, [messages, branchPosition])
 
   const groupBySender = settings?.groupBySender
     ?? DEFAULT_SETTINGS.groupBySender
@@ -77,15 +79,15 @@ export function ChatMessagesProvider({
 
   const [storeState, setStoreState] = useState(() => ({
     sessionId: activeSessionId,
-    afterPosition,
+    branchPosition,
     store: createSeededMessageStore(storeInput),
   }))
   const store = storeState.sessionId === activeSessionId
-      && storeState.afterPosition === afterPosition
+      && storeState.branchPosition === branchPosition
     ? storeState.store
     : createSeededMessageStore(storeInput)
   if (store !== storeState.store) {
-    setStoreState({ sessionId: activeSessionId, afterPosition, store })
+    setStoreState({ sessionId: activeSessionId, branchPosition, store })
   }
 
   useLayoutEffect(() => {

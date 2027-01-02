@@ -22,6 +22,8 @@ import { memoryToolParts } from './memory-tool-parts'
 
 type NoteType =
   | 'skills'
+  | 'sideChat'
+  | 'capabilities'
   | 'mcp'
   | 'workspace'
   | 'command'
@@ -108,6 +110,7 @@ function noteText(id: string) {
 }
 
 function noteExtra(type?: NoteType) {
+  if (type === 'sideChat') return { phase: 'started' } as const
   if (type === 'mode') {
     return {
       from: 'normal',
@@ -354,7 +357,17 @@ function deletionMessages(): ReturnType<typeof message>[] {
   return [earlier, work, sibling]
 }
 
+function historyMessages(start = 0) {
+  return Array.from({ length: 32 }, (_, i) => message(`history${i}`, start + i))
+}
+
 function initialMessages() {
+  if (params.has('sidePane')) {
+    const history = [message('parent', 1), message('start', 2, 'sideChat')]
+    if (params.get('sidePane') === 'empty') return history
+    if (params.get('sidePane') === 'history') return history.concat(historyMessages(3))
+    return [...history, message('prompt', 3), message('tools', 4, 'capabilities')]
+  }
   if (livePlan) {
     return [reviewMessage('old-review', 2), reviewMessage('current-review', 3)]
   }
@@ -446,9 +459,7 @@ function initialMessages() {
   const showHistory = params.has('editHistory')
     || params.has('shellComposer')
     || params.has('composer')
-  if (showHistory) {
-    return Array.from({ length: 32 }, (_, index) => message(`history${index}`, index))
-  }
+  if (showHistory) return historyMessages()
   if (params.has('todoWork')) {
     return params.get('todoWork') === 'malformed'
       ? failedToolWorkMessages()
@@ -1466,7 +1477,15 @@ const secondRewordAgent = {
 }
 let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
 
+let hasSideChat = params.has('sidePane')
+let sideTitle = 'Research'
+
 function query(name: string, args: Record<string, unknown>) {
+  if (name === 'sessions:listSideChats') {
+    return hasSideChat && args.sessionId === 'parent'
+      ? [{ _id: 'notes', _creationTime: 1, title: sideTitle, isStreaming: false }]
+      : []
+  }
   if (planTranscript && name === 'plans:review') {
     return {
       current: pendingPlanReview,
@@ -1625,6 +1644,20 @@ function query(name: string, args: Record<string, unknown>) {
     }
   }
   if (name === 'sessions:get') {
+    if (params.has('sidePane') && (!hasSideChat || args.sessionId !== 'notes')) {
+      return { _id: args.sessionId, ownerId: 'owner' }
+    }
+    if (hasSideChat) {
+      return {
+        _id: 'notes',
+        ownerId: 'owner',
+        title: sideTitle,
+        sideChat: {
+          parentSessionId: 'parent',
+          branchPosition: messagePosition(messages[1]),
+        },
+      }
+    }
     return {
       _id: 'notes',
       ownerId: 'owner',
@@ -1686,15 +1719,23 @@ function query(name: string, args: Record<string, unknown>) {
     }
     const start = Number(cursor)
     const end = start + numItems
-    const page = [...messages].reverse().slice(start, end)
+    const after = String(args.afterPosition ?? '')
+    const history = messages.filter(row => messagePosition(row) > after)
+    const page = history.reverse().slice(start, end)
       .filter(row => !row.hidden && !row.type)
       .map(row => ({ id: row._id, role: row.role }))
-    return { page, continueCursor: String(end), isDone: end >= messages.length }
+    return { page, continueCursor: String(end), isDone: end >= history.length }
   }
   if (name === 'chat:messageDestinationPreview') {
     return noteText(String(args.messageId))
   }
   if (name === 'chat:messagesWindow') {
+    if (params.has('sidePane')) {
+      const after = String(args.afterPosition ?? '')
+      const page = messages.map(row => ({ ...row, position: messagePosition(row) }))
+        .filter(row => row.position > after)
+      return { page, hasOlder: false, hasNewer: false, atTail: true }
+    }
     if (bufferedWork) {
       const work = message('buffered-work', 1)
       work.role = 'assistant'
@@ -1783,6 +1824,7 @@ export const notesClient = {
     }
   },
   async action(reference: FunctionReference<'action'>, args: {
+    sessionId?: string
     data: string
     selection?: string
     agentId?: string
@@ -1790,6 +1832,9 @@ export const notesClient = {
     draftText?: string
   }) {
     const name = getFunctionName(reference)
+    if (name === 'actions/sessions:regenerateTitle' && args.sessionId === 'notes') {
+      return 'Regenerated title'
+    }
     if (params.has('reword') && name === 'actions/messages:reword') {
       const allowed = new Set([rewordSelection(), 'Rewritten.'])
       if (!args.selection || !allowed.has(args.selection)) {
@@ -1815,6 +1860,8 @@ export const notesClient = {
   async mutation(
     reference: FunctionReference<'mutation'>,
     args: {
+      sessionId?: string
+      title?: string
       messageId?: string
       groupMembers?: string[]
       content?: string
@@ -1835,6 +1882,18 @@ export const notesClient = {
     options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (hasSideChat && name === 'sessions:update' && args.sessionId === 'notes') {
+      sideTitle = args.title ?? sideTitle
+      refresh()
+      return
+    }
+    const sideAction = name === 'sessions:remove' || name === 'sessions:promoteSideChat'
+    if (hasSideChat && sideAction) {
+      if (args.sessionId !== 'notes') throw new Error('Wrong side chat')
+      hasSideChat = false
+      refresh()
+      return
+    }
     if (livePlan && (name === 'plans:editReview' || name === 'plans:approveReview')) {
       if (livePlanBusy || args.revision !== livePlanRevision) {
         throw new Error('Review changed')

@@ -12,7 +12,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { closestCenter, DndContext, type DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
-import { useAction, useMutation } from 'convex/react'
+import { useAction } from 'convex/react'
 import { memo, useMemo, useRef, useState } from 'react'
 
 import { useUnreadNotificationSessionIds } from '../notifications/notification-provider'
@@ -25,8 +25,8 @@ import { SessionListMenu } from './session-list-menu'
 import { SessionListRow } from './session-list-row'
 import { SessionListScrollArea } from './session-list-scroll-area'
 import type { SessionPageControls } from './session-page'
+import { SessionRenameDialog } from './session-rename-dialog'
 import { SessionSearch } from './session-search'
-import { SessionTitleEditor } from './session-title-editor'
 import { SessionTree } from './session-tree'
 
 // Keep sensor identity stable so folder toggles don't update every draggable.
@@ -321,7 +321,7 @@ export const SessionListView = memo(function SessionListView({
           />
         </SessionListScrollArea>
         {renamingId && (
-          <SessionRenameDialog
+          <SessionListRenameDialog
             id={renamingId}
             onClose={() => setRenamingId(null)}
           />
@@ -388,27 +388,13 @@ export const SessionListView = memo(function SessionListView({
   )
 })
 
-function SessionRenameDialog({
-  id,
-  onClose,
-}: {
-  id: string
-  onClose: () => void
-}) {
+function SessionListRenameDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const session = useSession(id)
-  const updateSession = useMutation(api.sessions.update)
-  const regenerateTitle = useAction(api.actions.sessions.regenerateTitle)
-
   return (
-    <SessionTitleEditor
-      show
+    <SessionRenameDialog
+      sessionId={id as Id<'sessions'>}
       initialValue={session?.title}
       onClose={onClose}
-      onConfirm={async (title) => {
-        await updateSession({ sessionId: id as Id<'sessions'>, title })
-        onClose()
-      }}
-      onRegenerate={() => regenerateTitle({ sessionId: id as Id<'sessions'> })}
     />
   )
 }

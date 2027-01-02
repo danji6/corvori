@@ -6,7 +6,7 @@ import { dequal } from 'dequal'
 import type { CombinedWork } from './adjacent-work'
 import { foldAdjacentWork, workForMessage } from './adjacent-work'
 import { isHiddenMessage, messageExtra } from './messages'
-import { groupNoteRows } from './note-rows'
+import { groupNoteRows, placeSideChatNote } from './note-rows'
 import { type FooterHandoff, groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
 import type { SenderGroupFooter } from './sender-groups'
 import { isTranscriptDivider, messageSenderKey, senderGroupFooters } from './sender-groups'
@@ -484,6 +484,7 @@ export function buildRows(
     getPartMetadata,
     resolveWorkId,
   })
+  placeSideChatNote(folded, getMessageMetadata)
   return groupNoteRows(folded,
     (id) => messageExtra(getMessageMetadata(id), 'command')?.source === 'contextWindow')
 }

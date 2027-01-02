@@ -1,3 +1,5 @@
+import { messageSpanStart } from '@cv/core/message-position'
+
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
@@ -199,15 +201,6 @@ export async function truncateFrozenSlicesFrom(
 
   await replaceSessionSegments(ctx, session._id, nextSlices, nextTailSegmentId)
   await advanceCompletedHistoryRevision(ctx, session._id)
-}
-
-/**
- * Normal messages end with `!2`, while their anchored context notes (`!0!...`)
- * and compaction chips (`!1!...`) sort immediately before them under the same
- * prefix. Splitting at the prefix excludes both the message and its notes.
- */
-function messageSpanStart(position: string): string {
-  return position.endsWith('!2') ? position.slice(0, -1) : position
 }
 
 /**

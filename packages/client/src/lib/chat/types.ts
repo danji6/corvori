@@ -78,6 +78,8 @@ export type MessageRecord =
     | 'position'
   >
   & {
+    /** This note opens the active side chat, before its first prompt. */
+    isBranchNote?: boolean
     metadata?: Pick<MessageMetadata, 'error' | 'warnings' | 'usage' | 'recalledMemories'>
     /** Sum of the loaded segments' serialized sizes. */
     sizeBytes: number

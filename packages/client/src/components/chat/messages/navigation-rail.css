@@ -13,29 +13,31 @@
 }
 
 [data-slot='message-navigation'] {
+  --rail-height: var(--chat-rail-height, 100dvh);
+  --rail-padding: calc(var(--rail-height) / 5);
   --rail-min-top: max(var(--rail-top), var(--chat-agents-strip-bottom, 0px));
-  --rail-min-bottom: 20dvh;
+  --rail-min-bottom: var(--rail-padding);
 
   /* Mirror the dock clearance only when the rail cannot fit beside it. */
   @container rail-gutter (width < 4.25rem) {
-    --rail-min-bottom: max(20dvh, var(--rail-bottom));
+    --rail-min-bottom: max(var(--rail-padding), var(--rail-bottom));
   }
 
-  --rail-edge: max(20dvh, var(--rail-min-top), var(--rail-min-bottom));
+  --rail-edge: max(var(--rail-min-top), var(--rail-min-bottom));
 
   /* Keep the rail centered when at least 6rem fits; otherwise release the opposite edge first. */
   --rail-start: clamp(
     var(--rail-min-top),
-    100dvh - var(--rail-min-bottom) - 6rem,
+    var(--rail-height) - var(--rail-min-bottom) - 6rem,
     var(--rail-edge)
   );
   --rail-end: clamp(
     var(--rail-min-bottom),
-    100dvh - var(--rail-start) - 6rem,
+    var(--rail-height) - var(--rail-start) - 6rem,
     var(--rail-edge)
   );
   top: var(--rail-start);
-  height: max(0px, 100dvh - var(--rail-start) - var(--rail-end));
+  height: max(0px, var(--rail-height) - var(--rail-start) - var(--rail-end));
 }
 
 [data-slot='message-navigation-preview'] {

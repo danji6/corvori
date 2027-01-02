@@ -60,7 +60,7 @@ export function ChatScrollArea({
         )}
         <div
           ref={contentRef}
-          className='flex min-h-full w-full flex-col'
+          className='flex min-h-full w-full shrink-0 flex-col'
           style={{ paddingBottom: bottomPadding }}
         >
           {children}
