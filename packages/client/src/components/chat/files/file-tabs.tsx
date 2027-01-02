@@ -1,5 +1,6 @@
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useIsAdmin } from '@/hooks/chat/tools'
+import type { FileItem } from '@/hooks/file-previews'
 import { toastError } from '@/lib/notifications'
 import type { ReadingPosition } from '@/lib/viewer-pages'
 import { api } from '@cv/convex/_generated/api'
@@ -8,26 +9,71 @@ import { type FileTarget, VIEWER_PATH, type ViewerFile } from '@cv/core/workspac
 import { useAction } from 'convex/react'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
-type FileRequest = {
+export type FileViewMode = 'rich' | 'source'
+
+export type FileDraftState = {
+  /** Unsaved LF-normalized buffer text. Undefined when clean. */
+  content?: string
+  /** Disk version that `content` was branched from. */
+  baseVersion?: string
+  /** Whether the loaded disk file ended with `\n`. */
+  trailingNewline?: boolean
+  /** Current Markdown editor view mode. */
+  viewMode?: FileViewMode
+  /** Word wrap preference for CodeMirror. */
+  lineWrapping?: boolean
+}
+
+export type HostFileRequest = {
   source: 'picker' | 'link'
   sessionId: Id<'sessions'>
   target: FileTarget
 }
 
-export type FileTab = FileRequest & {
+export type AttachmentFileRequest = {
+  source: 'attachment'
+  key: string
+  name: string
+  sourceData: File | string
+  mediaType?: string
+  byteLength?: number
+  downloadUrl?: string
+}
+
+export type HostFileTab = HostFileRequest & {
+  id: string
+  path: string
+  name: string
+  position: ReadingPosition
+  takeInitial: () => ViewerFile | undefined
+  patchDraft: (patch: Partial<FileDraftState>) => void
+  requestId: string
+  dirty: boolean
+  draft: FileDraftState
+}
+
+export type AttachmentFileTab = AttachmentFileRequest & {
   id: string
   path: string
   position: ReadingPosition
-  takeInitial: () => ViewerFile | undefined
+  patchDraft: (patch: Partial<FileDraftState>) => void
   requestId: string
+  dirty: false
+  draft: FileDraftState
 }
 
-type Host = (request: FileRequest) => void
-const HostContext = createContext<React.MutableRefObject<Host | null> | null>(null)
+export type FileTab = HostFileTab | AttachmentFileTab
 
-/** Bridge message links and the sidebar without subscribing messages to tab state. */
+type FileHost = {
+  openHost: (request: HostFileRequest) => void
+  openAttachment: (request: AttachmentFileRequest) => void
+}
+
+const HostContext = createContext<React.MutableRefObject<FileHost | null> | null>(null)
+
+/** Bridge message links, chat attachments, and the sidebar without subscribing messages to tab state. */
 export function FileHostProvider({ children }: { children: ReactNode }) {
-  const hostRef = useRef<Host | null>(null)
+  const hostRef = useRef<FileHost | null>(null)
   return <HostContext.Provider value={hostRef}>{children}</HostContext.Provider>
 }
 
@@ -36,14 +82,36 @@ export function useOpenFile() {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
   const admin = useIsAdmin()
   if (!hostRef || !sessionId || !admin) return
-  return (source: FileRequest['source'], target: FileTarget) =>
-    hostRef.current?.({ sessionId, source, target })
+  return (source: HostFileRequest['source'], target: FileTarget) =>
+    hostRef.current?.openHost({ sessionId, source, target })
+}
+
+/** Opens a chat text attachment inside the right-sidebar file pane for any session member. */
+export function useOpenAttachment() {
+  const hostRef = useContext(HostContext)
+  const sessionId = useActiveSessionId() as Id<'sessions'> | null
+  if (!hostRef || !sessionId) return
+  return (item: FileItem) => {
+    const sourceData = item.originalFile ?? item.originalUrl ?? item.url
+    const key = item.originalFile
+      ? `local:${item.id}`
+      : `url:${item.originalUrl ?? item.url}`
+    hostRef.current?.openAttachment({
+      source: 'attachment',
+      key,
+      name: item.file.name,
+      sourceData,
+      mediaType: item.file.type || undefined,
+      byteLength: item.byteLength ?? item.file.size,
+      downloadUrl: item.originalUrl,
+    })
+  }
 }
 
 export function useAuthorizeFile() {
   const picker = useAction(api.actions.workspaces.openPickerFile)
   const link = useAction(api.actions.workspaces.openLinkedFile)
-  return useCallback((request: FileRequest, previous?: string) => {
+  return useCallback((request: HostFileRequest, previous?: string) => {
     const open = request.source === 'picker' ? picker : link
     return open({ sessionId: request.sessionId, path: request.target.path, previous })
   }, [picker, link])
@@ -54,19 +122,38 @@ export function releaseFile(file: ViewerFile) {
     .catch(() => {})
 }
 
-function updateTabs(tabs: FileTab[], intent: FileRequest, file: ViewerFile, id: string) {
-  const index = tabs.findIndex(tab => tab.path === file.path)
-  const current = tabs[index]
+function fileBasename(path: string): string {
+  return path.split(/[\\/]/).at(-1) || path
+}
+
+function updateHostTabs(
+  tabs: FileTab[],
+  intent: HostFileRequest,
+  file: ViewerFile,
+  id: string,
+) {
+  const index = tabs.findIndex(
+    (tab): tab is HostFileTab => tab.source !== 'attachment' && tab.path === file.path,
+  )
+  const current = index >= 0 ? (tabs[index] as HostFileTab) : undefined
   const position = !intent.target.start && !current?.target.start && current
     ? current.position
     : { pages: 1 }
+  const draft: FileDraftState = current ? current.draft : {}
+  const patchDraft = current?.patchDraft ?? ((patch: Partial<FileDraftState>) => {
+    Object.assign(draft, patch)
+  })
   let initial: ViewerFile | undefined = file
-  const tab = {
+  const tab: HostFileTab = {
     ...intent,
     id: current?.id ?? id,
     path: file.path,
+    name: fileBasename(file.path),
     position,
     requestId: id,
+    dirty: current?.dirty ?? false,
+    draft,
+    patchDraft,
     takeInitial() {
       const result = initial
       initial = undefined
@@ -74,7 +161,38 @@ function updateTabs(tabs: FileTab[], intent: FileRequest, file: ViewerFile, id: 
     },
   }
   const next = current
-    ? tabs.map((item, i) => i === index ? tab : item)
+    ? tabs.map((item, i) => (i === index ? tab : item))
+    : [...tabs, tab]
+
+  return { next, selected: tab.id }
+}
+
+function updateAttachmentTabs(
+  tabs: FileTab[],
+  request: AttachmentFileRequest,
+  id: string,
+) {
+  const index = tabs.findIndex(
+    (tab): tab is AttachmentFileTab =>
+      tab.source === 'attachment' && tab.key === request.key,
+  )
+  const current = index >= 0 ? (tabs[index] as AttachmentFileTab) : undefined
+  const draft: FileDraftState = current?.draft ?? {}
+  const patchDraft = current?.patchDraft ?? ((patch: Partial<FileDraftState>) => {
+    Object.assign(draft, patch)
+  })
+  const tab: AttachmentFileTab = {
+    ...request,
+    id: current?.id ?? id,
+    path: request.name,
+    position: current?.position ?? { pages: 1 },
+    requestId: id,
+    dirty: false,
+    draft,
+    patchDraft,
+  }
+  const next = current
+    ? tabs.map((item, i) => (i === index ? tab : item))
     : [...tabs, tab]
 
   return { next, selected: tab.id }
@@ -95,13 +213,17 @@ export function useFileTabs(activate: (id: string) => void) {
     sequence.current++
   }, [])
 
-  const open = useCallback(async (intent: FileRequest) => {
+  const openHost = useCallback(async (intent: HostFileRequest) => {
     const request = ++sequence.current
     try {
       const file = await authorize(intent)
       if (sequence.current !== request) return releaseFile(file)
-      const { next, selected } = updateTabs(current.current, intent, file,
-        'file:' + request)
+      const { next, selected } = updateHostTabs(
+        current.current,
+        intent,
+        file,
+        'file:' + request,
+      )
       setTabs(next)
       activate(selected)
     } catch (error) {
@@ -109,18 +231,40 @@ export function useFileTabs(activate: (id: string) => void) {
     }
   }, [activate, authorize])
 
+  const openAttachment = useCallback((request: AttachmentFileRequest) => {
+    const id = 'file:' + ++sequence.current
+    const { next, selected } = updateAttachmentTabs(current.current, request, id)
+    setTabs(next)
+    activate(selected)
+  }, [activate])
+
   useEffect(() => {
     if (!hostRef) return
-    hostRef.current = open
+    hostRef.current = { openHost, openAttachment }
     return () => {
       hostRef.current = null
     }
-  }, [hostRef, open])
+  }, [hostRef, openHost, openAttachment])
   useEffect(() => cancel, [cancel])
 
-  function close(id: string) {
+  const setDirty = useCallback((id: string, dirty: boolean) => {
+    setTabs((all) => {
+      const target = all.find((tab) => tab.id === id)
+      if (!target || target.source === 'attachment' || target.dirty === dirty) {
+        return all
+      }
+      return all.map((tab) =>
+        tab.id === id && tab.source !== 'attachment' ? { ...tab, dirty } : tab
+      )
+    })
+  }, [])
+
+  const close = useCallback((id: string) => {
     cancel()
-    setTabs(all => all.filter(tab => tab.id !== id))
-  }
-  return { tabs, close, cancel }
+    setTabs((all) => all.filter((tab) => tab.id !== id))
+  }, [cancel])
+
+  const hasDirtyTabs = tabs.some((tab) => tab.dirty)
+
+  return { tabs, close, cancel, setDirty, hasDirtyTabs }
 }

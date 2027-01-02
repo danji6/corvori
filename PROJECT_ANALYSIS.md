@@ -90,7 +90,7 @@ side chat and can reach the main chat via `send_message`, and sets
 it. The side transcript includes the note in the first message footer and
 hides earlier context until promotion to a full session.
 
-The right sidebar hosts `Session`, side chats, read-only files, browser tabs, and the
+The right sidebar hosts `Session`, side chats, file tabs, browser tabs, and the
 New Tab page in a unified tab bar. Side chats render a full `ChatSession`
 inside `SessionScopeProvider` with container-scoped virtualization
 (`createContainerDriver` + `ScrollViewport`) and pane-isolated shortcuts,
@@ -105,10 +105,16 @@ cascade-deletes its unpromoted side chats.
 File tabs are local to the active chat. Admins can browse the sidecar host via
 the picker. Agent Markdown links use absolute project paths with an optional
 `:line` or `:start-end` suffix and always go through workspace authorization.
-Convex issues a temporary file grant through the sidecar. The frontend relays
-bounded text pages, image previews, video ranges, and Chokidar change events
-for the visible file via `/_file-viewer/`. Viewing never attaches the file to a
-message.
+Convex issues a temporary file grant through the sidecar. Text files up to
+1 MiB open for full editing via `/_file-viewer/` — Markdown files (`.md`,
+`.markdown`) in a reusable TipTap `MarkdownEditor` with a Rich/Source toggle,
+and code/text files in CodeMirror 6 with Material You syntax highlighting,
+search, folding, and line targeting — saving back with optimistic concurrency
+(`PUT /_file-viewer/:token/content`), BOM/line-ending preservation, and
+Chokidar conflict detection. Oversized or non-UTF-8 files fall back to bounded
+read-only text pages, and image/video previews remain read-only. Chat text
+attachments also open read-only in the same file pane (for all session members)
+instead of a modal dialog. Viewing never attaches a local file to a message.
 
 Side-chat agents automatically receive `send_message` (`canMessageMain`) so
 they can post `sidechat-message` parts directly into the main session and wake

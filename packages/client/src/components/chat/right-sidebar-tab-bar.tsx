@@ -77,7 +77,7 @@ function ContentTab({
 }: ContentTabProps) {
   const value = file ? file.id : sideChatTabId(chat._id)
   const closeId = file ? file.id : chat._id
-  const label = file ? file.path.split(/[\\/]/).at(-1)! : sideChatLabel(chat)
+  const label = file ? file.name : sideChatLabel(chat)
 
   return (
     <div
@@ -115,6 +115,12 @@ function ContentTab({
           )
           : <MessagesSquareIcon className='size-3.5 shrink-0 opacity-80' />}
         <span className='max-w-36 truncate'>{label}</span>
+        {file?.dirty && (
+          <span
+            aria-label='Unsaved changes'
+            className='size-1.5 shrink-0 rounded-full bg-current opacity-85'
+          />
+        )}
       </button>
       <button
         type='button'

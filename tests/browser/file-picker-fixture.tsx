@@ -1,8 +1,10 @@
-import { FileHostProvider } from '@/components/chat/files/file-tabs'
+import { FileHostProvider, useOpenAttachment } from '@/components/chat/files/file-tabs'
 import { SmoothText } from '@/components/chat/messages/smooth-text'
 import { RightSidebarPanel } from '@/components/chat/right-sidebar-panel'
 import { FilePickerDialog } from '@/components/file-picker/file-picker-dialog'
+import { FileStrip } from '@/components/ui/file-strip'
 import { Sidebar } from '@/components/ui/sidebar'
+import type { FileItem } from '@/hooks/file-previews'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import '@/globals.css'
 import { type FileBrowserEntry, type FilePickerMode, matchesExtension, normalizeExtensions, splitPathForCompletion } from '@cv/core/fs/browser'
@@ -131,12 +133,17 @@ function createMockClient() {
         name === 'actions/workspaces:openLinkedFile'
         || name === 'actions/workspaces:openPickerFile'
       ) {
+        const path = String(args.path)
+        const token = typeof args.previous === 'string'
+          ? args.previous
+          : crypto.randomUUID()
         return {
           kind: 'text',
-          path: args.path,
-          size: 64_000,
+          path,
+          size: 4096,
           version: '1',
-          token: args.previous ?? crypto.randomUUID(),
+          token,
+          writable: true,
         }
       }
 
@@ -258,13 +265,13 @@ export function FilePickerFixture() {
         <ConvexQueryCacheProvider>
           <FileHostProvider>
             <Sidebar.Shell className='h-dvh'>
-              <main className='min-w-0 flex-1 p-4'>
+              <main className='min-w-0 flex-1 space-y-4 p-4'>
                 <SmoothText
                   agentLinks
                   part={{
                     type: 'text',
                     text:
-                      '[Section](/workspace/notes.txt:275-290) [Start](/workspace/notes.txt:2) [All](/workspace/notes.txt)',
+                      '[Section](/workspace/notes.txt:275-290) [Start](/workspace/notes.txt:2) [All](/workspace/notes.txt) [Readme](/workspace/alpha/README.md) [Readme range](/workspace/alpha/README.md:3-4) [Readme item](/workspace/alpha/README.md:6)',
                   }}
                 />
                 <SmoothText
@@ -275,11 +282,12 @@ export function FilePickerFixture() {
                     text: '[Gone](/workspace/notes.txt:500)',
                   }}
                 />
+                <FixtureAttachments />
               </main>
               <Sidebar side='right' width={80} defaultCollapsed={false}>
                 <RightSidebarPanel
                   session='Session'
-                  resize={{ initial: 480, save: () => {} }}
+                  resize={{ initial: 520, save: () => {} }}
                 />
               </Sidebar>
             </Sidebar.Shell>
@@ -314,5 +322,38 @@ export function FilePickerFixture() {
         onSelect={setSelected}
       />
     </ConvexProvider>
+  )
+}
+
+function FixtureAttachments() {
+  const openAttachment = useOpenAttachment()
+  const files = useMemo<FileItem[]>(
+    () => [
+      {
+        id: 'att-txt',
+        url: 'data:text/plain;charset=utf-8,some%20text',
+        file: new File(['some text'], 'snippet.txt', { type: 'text/plain' }),
+        originalFile: new File(['some text'], 'snippet.txt', { type: 'text/plain' }),
+        byteLength: 9,
+      },
+      {
+        id: 'att-md',
+        url: 'data:text/markdown;charset=utf-8,%23%20Attached%20Doc',
+        file: new File(['# Attached Doc'], 'attached.md', { type: 'text/markdown' }),
+        originalFile: new File(['# Attached Doc'], 'attached.md', {
+          type: 'text/markdown',
+        }),
+        byteLength: 14,
+      },
+    ],
+    [],
+  )
+  return (
+    <FileStrip
+      files={files}
+      onOpenTextFile={openAttachment}
+      noAnimation
+      className='p-0'
+    />
   )
 }

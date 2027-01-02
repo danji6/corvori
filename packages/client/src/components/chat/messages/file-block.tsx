@@ -9,6 +9,7 @@ import type { FileUIPart } from 'ai'
 import { useMemo } from 'react'
 
 import { FileStrip } from '../../ui'
+import { useOpenAttachment } from '../files/file-tabs'
 import { useMessage } from './message-context'
 
 export type FileBlockProps = {
@@ -18,6 +19,7 @@ export type FileBlockProps = {
 
 export function FileBlock({ parts, attachmentIds }: FileBlockProps) {
   const upload = useMessageUploadState(useMessage()?.id)
+  const openAttachment = useOpenAttachment()
   const ids = useMemo(
     () =>
       attachmentIds
@@ -73,6 +75,7 @@ export function FileBlock({ parts, attachmentIds }: FileBlockProps) {
         files={files}
         size={128}
         actionsInContextMenu
+        onOpenTextFile={openAttachment}
         discardMessage={discard && discardTarget
           ? { fileId: discardTarget.id, onClick: discard }
           : undefined}

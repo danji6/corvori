@@ -25,6 +25,24 @@
   overflow-wrap: anywhere;
 }
 
+.ProseMirror [data-highlighted='true'] {
+  background-color: color-mix(in oklab, var(--primary) 16%, transparent);
+  border-radius: 0.25rem;
+}
+
+.ProseMirror .node-codeBlock[data-highlighted='true'] {
+  background-color: transparent;
+}
+
+.ProseMirror .node-codeBlock[data-highlighted='true'] .tiptap-code-block {
+  box-shadow: inset 3px 0 0 var(--primary);
+  background-color: color-mix(
+    in oklab,
+    var(--primary) 10%,
+    var(--surface-container-low)
+  );
+}
+
 /* Extend text hit areas into the gutters while keeping line wrapping. */
 :where(
     .chat-transcript-column .chat-markdown,

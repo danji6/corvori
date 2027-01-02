@@ -1,5 +1,9 @@
 export const VIEWER_PATH = '/_file-viewer/'
 export const VIEWER_LEASE_MS = 90_000
+/** Maximum file size (1 MiB) loaded as a full editable document in the file pane. */
+export const VIEWER_EDIT_MAX_BYTES = 1024 * 1024
+
+export type ViewerReadonlyReason = 'too-large' | 'permissions'
 
 export type ViewerFile = {
   path: string
@@ -7,6 +11,21 @@ export type ViewerFile = {
   token: string
   size: number
   kind: 'text' | 'image' | 'video'
+  writable?: boolean
+  readonlyReason?: ViewerReadonlyReason
+}
+
+export type ViewerDocument = {
+  content: string
+  version: string
+  size: number
+  lineEnding: '\r\n' | '\n'
+  trailingNewline: boolean
+}
+
+export type ViewerSaveResult = {
+  version: string
+  size: number
 }
 
 export type ViewerPage = {
@@ -21,6 +40,11 @@ export type FileTarget = {
   path: string
   start?: number
   end?: number
+}
+
+/** Identifies Markdown files that open in the rich TipTap editor by default. */
+export function isMarkdownPath(path: string): boolean {
+  return /\.(?:md|markdown|mdown|mkd|mkdn)$/i.test(path)
 }
 
 /** Parse Markdown destinations without confusing a drive letter with a line. */

@@ -74,7 +74,7 @@ export function RightSidebarNewTab({
                 <FileTextIcon className='text-primary mb-1 size-5' />
                 <span className='font-medium wrap-anywhere'>File</span>
                 <span className='text-muted-foreground text-xs font-normal wrap-anywhere'>
-                  View a file
+                  View or edit a file
                 </span>
               </RippleButton>
             </>

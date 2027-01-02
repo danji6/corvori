@@ -29,6 +29,67 @@ function serializeBlock(manager: MarkdownManager, node: Node): string {
   return serialized
 }
 
+/** Computes the Markdown newline separator before a non-blank block. */
+function gapSeparator(
+  previous: Node | undefined,
+  node: Node,
+  blanks: number,
+  block: string,
+): string {
+  if (!previous) return blanks ? '\n'.repeat(blanks) : ''
+  if (isHeading(previous) || isHeading(node)) return '\n'.repeat(blanks + 2)
+  if (blanks) return '\n'.repeat(blanks + 1)
+  return blockSeparator(previous, node, block)
+}
+
+function countNewlines(text: string): number {
+  let count = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) count++
+  }
+  return count
+}
+
+export type BlockLineSpan = {
+  node: Node
+  pos: number
+  startLine: number
+  endLine: number
+}
+
+/** Maps each non-blank block in a fragment to its 1-based serialized Markdown line span. */
+export function fragmentBlockSpans(
+  manager: MarkdownManager,
+  content: Fragment,
+  basePos = 0,
+  baseLine = 1,
+): { spans: BlockLineSpan[]; totalLines: number } {
+  const spans: BlockLineSpan[] = []
+  let line = baseLine
+  let previous: Node | undefined
+  let blanks = 0
+
+  content.forEach((node, offset) => {
+    if (isBlank(node)) {
+      blanks++
+      return
+    }
+    const block = serializeBlock(manager, node)
+    line += countNewlines(gapSeparator(previous, node, blanks, block))
+    const endLine = line + countNewlines(block)
+    spans.push({ node, pos: basePos + offset, startLine: line, endLine })
+    line = endLine
+    previous = node
+    blanks = 0
+  })
+
+  const trailing = blanks ? (previous ? blanks : blanks - 1) : 0
+  const totalLines = previous
+    ? line + trailing
+    : Math.max(baseLine, baseLine + trailing)
+  return { spans, totalLines }
+}
+
 /** Preserves explicit blank lines and separates other blocks as Markdown. */
 function renderDocument(editor: Editor, content: Fragment): string {
   const manager = editor.markdown!
@@ -41,16 +102,7 @@ function renderDocument(editor: Editor, content: Fragment): string {
       return
     }
     const block = serializeBlock(manager, node)
-    if (!previous) {
-      if (blanks) markdown += '\n'.repeat(blanks)
-    } else if (isHeading(previous) || isHeading(node)) {
-      markdown += '\n'.repeat(blanks + 2)
-    } else if (blanks) {
-      markdown += '\n'.repeat(blanks + 1)
-    } else {
-      markdown += blockSeparator(previous, node, block)
-    }
-    markdown += block
+    markdown += gapSeparator(previous, node, blanks, block) + block
     previous = node
     blanks = 0
   })

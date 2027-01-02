@@ -33,6 +33,30 @@ export function revokeViewers(sessionIds?: string[], userId?: string) {
   }
 }
 
+export function updateLeaseVersion(token: string, version: string, size: number) {
+  const grant = leases.get(token)
+  if (!grant) return
+  grant.version = version
+  grant.size = size
+  grant.expiry.refresh()
+}
+
+function toViewerFile(
+  info: FileInfo,
+  token: string,
+): ViewerFile {
+  const { path, size, version, kind, writable, readonlyReason } = info
+  return {
+    path,
+    size,
+    version,
+    kind,
+    token,
+    ...(writable !== undefined && { writable }),
+    ...(readonlyReason && { readonlyReason }),
+  }
+}
+
 function sameScope(a: ViewerRequest, b: ViewerRequest) {
   return a.userId === b.userId && a.sessionId === b.sessionId
     && a.path === b.path && a.workspace?.workspaceId === b.workspace?.workspaceId
@@ -43,11 +67,12 @@ function sameScope(a: ViewerRequest, b: ViewerRequest) {
 export async function grantViewer(request: ViewerRequest): Promise<ViewerFile> {
   const info = await inspectFile(request)
   const prior = request.previous ? leases.get(request.previous) : undefined
-  const { path, size, version, kind } = info
   if (prior && sameScope(prior.request, request)) {
-    if (prior.path === path && prior.version === version) {
+    if (prior.path === info.path && prior.version === info.version) {
+      prior.writable = info.writable
+      prior.readonlyReason = info.readonlyReason
       prior.expiry.refresh()
-      return { path, size, version, kind, token: prior.token }
+      return toViewerFile(prior, prior.token)
     }
     revokeLease(prior.token)
   }
@@ -61,5 +86,5 @@ export async function grantViewer(request: ViewerRequest): Promise<ViewerFile> {
     expiry,
     lifetime: new AbortController(),
   })
-  return { path, size, version, kind, token }
+  return toViewerFile(info, token)
 }

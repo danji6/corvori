@@ -29,6 +29,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'
 import { DropZone, FileStrip, FullscreenEditor, fullscreenFill, fullscreenGrow, InputGroup } from '../../ui'
+import { useOpenAttachment } from '../files/file-tabs'
 import { useChatShortcuts } from '../shortcuts'
 import { TokenWidget } from '../widgets/token-widget'
 import { FileMentionPicker } from '../workspace'
@@ -148,6 +149,7 @@ export function ChatComposer({
   const shortcuts = useChatShortcuts()
   const invertSend = useInvertSend()
   const fullscreen = useFullscreenView(fullscreenId)
+  const openAttachment = useOpenAttachment()
   const dropZoneRef = useRef<DropZoneHandle>(null)
   const editorRef = useRef<Editor | null>(null)
   const recoveredMessage = useRef<PendingMessage | null>(null)
@@ -623,6 +625,12 @@ export function ChatComposer({
               files={attachments.files}
               className='max-h-[min(40dvh,20rem)] overflow-x-hidden overflow-y-auto'
               hideOnExit={hideAttachmentExit}
+              onOpenTextFile={openAttachment
+                ? (item) => {
+                  if (fullscreen.active) fullscreen.exit()
+                  openAttachment(item)
+                }
+                : undefined}
               onRemove={(id) => {
                 setHideAttachmentExit(false)
                 attachments.removeFile(id)

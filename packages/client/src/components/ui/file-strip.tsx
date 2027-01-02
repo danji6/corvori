@@ -1,22 +1,16 @@
-import {
-  type AttachmentUploadStatus,
-  type FileItem,
-  type FilePreview,
-  isTextFileItem,
-  useFilePreviews,
-} from '@/hooks/file-previews'
+import { DownloadIcon, FileIcon, LinkIcon, TextCursorInputIcon, XIcon } from '@/components/ui/icons'
+import { type AttachmentUploadStatus, type FileItem, type FilePreview, isTextFileItem, useFilePreviews } from '@/hooks/file-previews'
 import { downloadAttachment } from '@/lib/chat/attachment-download'
 import { writeClipboardText } from '@/lib/clipboard'
 import { isDisplayableUrl } from '@/lib/io'
 import { toast, toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { formatByteLength } from '@cv/core/utils/size'
-import { DownloadIcon, FileIcon, LinkIcon, TextCursorInputIcon, XIcon } from '@/components/ui/icons'
 import { AnimatePresence, motion, useIsPresent, usePresenceData, useReducedMotion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 
-import { FilterableList, RippleButton, Skeleton } from '../ui'
 import type { FilterableListProps } from '../ui'
+import { FilterableList, RippleButton, Skeleton } from '../ui'
 import { describeFileStripMedia, FileStripThumbnail } from './file-strip-media'
 import { type LightboxEntry, useLightbox } from './lightbox'
 import { TextFileViewer } from './text-file-viewer'
@@ -34,20 +28,23 @@ const ANIMATED_ITEM_PROPS = {
   exit: { scale: 0.5, opacity: 0 },
 }
 
-export type FileStripProps = Omit<
-  FilterableListProps<FileItem>,
-  'items' | 'keys' | 'empty' | 'placeholder' | 'render'
-> & {
-  files: FileItem[]
-  onRemove?: (id: string) => void
-  onInsertInline?: (id: string) => void
-  discardMessage?: { fileId: string; onClick: () => void }
-  actionsInContextMenu?: boolean
-  size?: number
-  noAnimation?: boolean
-  /** Hides outgoing cards while the strip still animates its height. */
-  hideOnExit?: boolean
-}
+export type FileStripProps =
+  & Omit<
+    FilterableListProps<FileItem>,
+    'items' | 'keys' | 'empty' | 'placeholder' | 'render'
+  >
+  & {
+    files: FileItem[]
+    onRemove?: (id: string) => void
+    onInsertInline?: (id: string) => void
+    onOpenTextFile?: (item: FileItem) => void
+    discardMessage?: { fileId: string; onClick: () => void }
+    actionsInContextMenu?: boolean
+    size?: number
+    noAnimation?: boolean
+    /** Hides outgoing cards while the strip still animates its height. */
+    hideOnExit?: boolean
+  }
 
 export function FileStrip(props: FileStripProps) {
   const {
@@ -55,6 +52,7 @@ export function FileStrip(props: FileStripProps) {
     files,
     onRemove,
     onInsertInline,
+    onOpenTextFile,
     discardMessage,
     actionsInContextMenu = false,
     size = DEFAULT_SIZE,
@@ -64,9 +62,7 @@ export function FileStrip(props: FileStripProps) {
   } = props
   const previews = useFilePreviews(files)
   const lightbox = useLightbox()
-  const [failedSources, setFailedSources] = useState<Set<string>>(() =>
-    new Set()
-  )
+  const [failedSources, setFailedSources] = useState<Set<string>>(() => new Set())
   const previewsById = new Map(
     files.map((item, index) => {
       const preview = previews[index]
@@ -77,13 +73,11 @@ export function FileStrip(props: FileStripProps) {
       return [item.id, { index, preview, source, ...description }]
     }),
   )
-  const gallery = [...previewsById.values()].flatMap(({ media }) =>
-    media ? [media] : [],
-  )
+  const gallery = [...previewsById.values()].flatMap(({ media }) => media ? [media] : [])
 
   const list = files.length > 0 && (
     <FilterableList<FileItem>
-      data-slot="file-strip"
+      data-slot='file-strip'
       items={files}
       keys={(item) => item.id}
       empty={() => null}
@@ -103,10 +97,9 @@ export function FileStrip(props: FileStripProps) {
             actionsInContextMenu={actionsInContextMenu}
             onRemove={onRemove}
             onInsertInline={onInsertInline}
+            onOpenTextFile={onOpenTextFile}
             onMediaError={() =>
-              setFailedSources((failed) =>
-                new Set(failed).add(description.source)
-              )}
+              setFailedSources((failed) => new Set(failed).add(description.source))}
             onDiscardMessage={discardMessage?.fileId === item.id
               ? discardMessage.onClick
               : undefined}
@@ -122,7 +115,7 @@ export function FileStrip(props: FileStripProps) {
 
   if (noAnimation) return list || null
   return (
-    <AnimatePresence mode="wait" custom={hideOnExit}>
+    <AnimatePresence mode='wait' custom={hideOnExit}>
       {list && <CollapsibleFileStrip>{list}</CollapsibleFileStrip>}
     </AnimatePresence>
   )
@@ -161,14 +154,14 @@ type FileStripItemProps = {
   actionsInContextMenu: boolean
   onRemove?: (id: string) => void
   onInsertInline?: (id: string) => void
+  onOpenTextFile?: (item: FileItem) => void
   onDiscardMessage?: () => void
   onMediaError: () => void
   onOpen?: (trigger: HTMLElement) => void
 }
 
 function FileStripItem(props: FileStripItemProps) {
-  const { item, index, size, media, awaitingMedia, actionsInContextMenu } =
-    props
+  const { item, index, size, media, awaitingMedia, actionsInContextMenu } = props
   const originalUrl = item.originalUrl ?? item.localPreview?.url
   const square = !!media || awaitingMedia
 
@@ -187,10 +180,12 @@ function FileStripItem(props: FileStripItemProps) {
       data-attachment-url={actionsInContextMenu ? originalUrl : undefined}
       data-attachment-share-url={actionsInContextMenu ? item.shareUrl : undefined} // prettier-ignore
     >
-      {square ? <SquarePreview {...props} /> : <FileCardPreview item={item} />}
+      {square
+        ? <SquarePreview {...props} />
+        : <FileCardPreview item={item} onOpenTextFile={props.onOpenTextFile} />}
       {item.upload?.phase === 'failed' && item.upload.retry && (
         <button
-          type="button"
+          type='button'
           aria-label={`Retry upload for ${item.file.name}`}
           onClick={item.upload.retry}
           className={cn(
@@ -213,25 +208,28 @@ function FileStripItemActions({
   onInsertInline,
   onRemove,
   onDiscardMessage,
-}: Pick<
-  FileStripItemProps,
-  | 'item'
-  | 'actionsInContextMenu'
-  | 'onInsertInline'
-  | 'onRemove'
-  | 'onDiscardMessage'
-> & { square: boolean }) {
+}:
+  & Pick<
+    FileStripItemProps,
+    | 'item'
+    | 'actionsInContextMenu'
+    | 'onInsertInline'
+    | 'onRemove'
+    | 'onDiscardMessage'
+  >
+  & { square: boolean })
+{
   if (onDiscardMessage) {
     return (
       <RippleButton
-        size="icon"
-        variant="surface"
+        size='icon'
+        variant='surface'
         onClick={onDiscardMessage}
         className={cn('size-7', square ? 'absolute top-1 right-1' : 'mr-2')}
-        aria-label="Discard message"
-        title="Discard message"
+        aria-label='Discard message'
+        title='Discard message'
       >
-        <XIcon className="size-3" />
+        <XIcon className='size-3' />
       </RippleButton>
     )
   }
@@ -248,8 +246,8 @@ function FileStripItemActions({
       )}
       {onRemove && (
         <RippleButton
-          size="icon"
-          variant="surface"
+          size='icon'
+          variant='surface'
           onClick={() => onRemove(item.id)}
           className={cn(
             'size-7 rounded-full',
@@ -257,7 +255,7 @@ function FileStripItemActions({
           )}
           aria-label={`Remove file ${item.file.name}`}
         >
-          <XIcon className="size-3" />
+          <XIcon className='size-3' />
         </RippleButton>
       )}
     </div>
@@ -281,41 +279,39 @@ function FileActions({
     <div className={cn('flex max-w-full flex-wrap gap-1', className)}>
       {item.canInsertInline && onInsertInline && (
         <RippleButton
-          size="icon"
-          variant="surface"
-          className="size-7 rounded-full"
+          size='icon'
+          variant='surface'
+          className='size-7 rounded-full'
           aria-label={`Insert ${item.file.name} inline`}
           onClick={() => onInsertInline(item.id)}
         >
-          <TextCursorInputIcon className="size-3" />
+          <TextCursorInputIcon className='size-3' />
         </RippleButton>
       )}
       {copyText && (
         <RippleButton
-          size="icon"
-          variant="surface"
-          className="size-7 rounded-full"
+          size='icon'
+          variant='surface'
+          className='size-7 rounded-full'
           aria-label={`Copy link to ${item.file.name}`}
           onClick={() => {
             void writeClipboardText(copyText)
               .then(() => toast.success('Attachment link copied'))
-              .catch((error) =>
-                toastError(error, 'Failed to copy attachment link'),
-              )
+              .catch((error) => toastError(error, 'Failed to copy attachment link'))
           }}
         >
-          <LinkIcon className="size-3" />
+          <LinkIcon className='size-3' />
         </RippleButton>
       )}
       {downloadUrl && (
         <RippleButton
-          size="icon"
-          variant="surface"
-          className="size-7 rounded-full"
+          size='icon'
+          variant='surface'
+          className='size-7 rounded-full'
           aria-label={`Download ${item.file.name}`}
           onClick={() => void downloadAttachment(downloadUrl, item.file.name)}
         >
-          <DownloadIcon className="size-3" />
+          <DownloadIcon className='size-3' />
         </RippleButton>
       )}
     </div>
@@ -328,19 +324,19 @@ function SquarePreview(
   const { byteLength } = item
   return (
     <>
-      {media ? (
-        <FileStripThumbnail
-          item={item}
-          media={media}
-          preview={preview}
-          onOpen={onOpen}
-          onError={onMediaError}
-        />
-      ) : (
-        <Skeleton className="size-full rounded-lg" />
-      )}
+      {media
+        ? (
+          <FileStripThumbnail
+            item={item}
+            media={media}
+            preview={preview}
+            onOpen={onOpen}
+            onError={onMediaError}
+          />
+        )
+        : <Skeleton className='size-full rounded-lg' />}
       {byteLength !== undefined && byteLength > 0 && preview.thumbnailUrl && (
-        <span className="bg-m3-surface-container/90 pointer-events-none absolute top-1 left-1 rounded-full px-2 py-0.5 text-[10px]">
+        <span className='bg-m3-surface-container/90 pointer-events-none absolute top-1 left-1 rounded-full px-2 py-0.5 text-[10px]'>
           {formatByteLength(byteLength)}
         </span>
       )}
@@ -361,7 +357,13 @@ function SquarePreview(
   )
 }
 
-function FileCardPreview({ item }: { item: FileItem }) {
+function FileCardPreview({
+  item,
+  onOpenTextFile,
+}: {
+  item: FileItem
+  onOpenTextFile?: (item: FileItem) => void
+}) {
   const { name } = item.file
   const details = (
     <FileCardDetails
@@ -371,25 +373,39 @@ function FileCardPreview({ item }: { item: FileItem }) {
     />
   )
   const link = item.shareUrl && item.originalUrl
+  const canPreviewText = isTextFileItem(item)
+    && (item.originalFile || isDisplayableUrl(item.url))
 
   return (
-    <div className="min-w-0 flex-[1_1_6rem]">
-      {isTextFileItem(item) &&
-      (item.originalFile || isDisplayableUrl(item.url)) ? (
-        <TextFileViewer item={item}>{details}</TextFileViewer>
-      ) : link ? (
-        <a
-          className="file-preview-focus text-primary block rounded-lg"
-          aria-label={`Open ${name}`}
-          href={link}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {details}
-        </a>
-      ) : (
-        details
-      )}
+    <div className='min-w-0 flex-[1_1_6rem]'>
+      {canPreviewText
+        ? (
+          onOpenTextFile
+            ? (
+              <button
+                type='button'
+                aria-label={`Preview ${name}`}
+                onClick={() => onOpenTextFile(item)}
+                className='file-preview-focus size-full cursor-pointer rounded-lg text-left'
+              >
+                {details}
+              </button>
+            )
+            : <TextFileViewer item={item}>{details}</TextFileViewer>
+        )
+        : link
+        ? (
+          <a
+            className='file-preview-focus text-primary block rounded-lg'
+            aria-label={`Open ${name}`}
+            href={link}
+            target='_blank'
+            rel='noopener noreferrer'
+          >
+            {details}
+          </a>
+        )
+        : details}
     </div>
   )
 }
@@ -404,19 +420,17 @@ function FileCardDetails({
   upload?: AttachmentUploadStatus
 }) {
   return (
-    <span className="flex min-h-15 items-center gap-2.5 px-3 py-2">
+    <span className='flex min-h-15 items-center gap-2.5 px-3 py-2'>
       <FileIcon
-        className="text-m3-on-surface-variant size-7 shrink-0"
+        className='text-m3-on-surface-variant size-7 shrink-0'
         aria-hidden
       />
-      <span className="block min-w-0 flex-1">
-        <span title={name} className="block truncate text-sm leading-5">
+      <span className='block min-w-0 flex-1'>
+        <span title={name} className='block truncate text-sm leading-5'>
           {name}
         </span>
-        <span className="text-m3-on-surface-variant block min-h-4 text-xs leading-4">
-          {upload ? (
-            <AttachmentUploadFeedback name={name} status={upload} />
-          ) : (
+        <span className='text-m3-on-surface-variant block min-h-4 text-xs leading-4'>
+          {upload ? <AttachmentUploadFeedback name={name} status={upload} /> : (
             byteLength !== undefined && formatByteLength(byteLength)
           )}
         </span>
@@ -435,9 +449,9 @@ function AttachmentUploadFeedback({
   if (status.phase === 'failed') {
     return (
       <span
-        role="status"
+        role='status'
         title={status.error}
-        className="text-destructive block wrap-break-word"
+        className='text-destructive block wrap-break-word'
       >
         {status.error}
       </span>
@@ -449,13 +463,11 @@ function AttachmentUploadFeedback({
     <WavyProgressBar
       aria-label={`Uploading ${name}`}
       aria-valuetext={finishing ? 'Finishing upload' : undefined}
-      value={
-        finishing
-          ? 1
-          : status.phase === 'uploading'
-            ? status.fraction
-            : undefined
-      }
+      value={finishing
+        ? 1
+        : status.phase === 'uploading'
+        ? status.fraction
+        : undefined}
     />
   )
 }

@@ -1,13 +1,16 @@
 import { readSse } from '@/lib/sse'
-import { VIEWER_PATH } from '@cv/core/workspace/viewer'
+import { VIEWER_EDIT_MAX_BYTES, VIEWER_PATH } from '@cv/core/workspace/viewer'
 import { collapseHome } from '@cv/sidecar/mcp/workspace/paths'
 import { viewerRequest } from '@cv/sidecar/viewer/access'
 import { grantViewer, revokeViewers } from '@cv/sidecar/viewer/leases'
 import { viewerStreams } from '@cv/sidecar/viewer/routes'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+import { viewerMiddleware } from '../../../packages/client/server/viewer'
 
 let root: string
 let project: string
@@ -126,4 +129,162 @@ test('video grants support metadata and repeated seeks until closed', async () =
   expect((await seek('bytes=900-')).status).toBe(416)
   await viewerStreams.request(url, { method: 'DELETE' })
   expect((await seek('bytes=20-')).status).toBe(404)
+})
+
+test('full text read and optimistic-concurrency PUT preserve BOM, CRLF, and active lease', async () => {
+  const path = join(project, 'guide.md')
+  await writeFile(path, '\uFEFF# Title\r\n\r\nHello\r\n', 'utf8')
+  const file = await grantViewer(linked(path))
+  expect(file.writable).toBe(true)
+
+  const url = VIEWER_PATH + file.token + '/content'
+  const full = await viewerStreams.request(url + '?full=1')
+  expect(full.status).toBe(200)
+  expect(await full.json()).toMatchObject({
+    content: '# Title\n\nHello\n',
+    version: file.version,
+    lineEnding: '\r\n',
+    trailingNewline: true,
+  })
+
+  // Saving with the current version succeeds, preserves BOM + CRLF, and keeps the lease valid.
+  const saveRes = await viewerStreams.request(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content: '# Title\n\nUpdated\n',
+      expectedVersion: file.version,
+    }),
+  })
+  expect(saveRes.status).toBe(200)
+  const saved = await saveRes.json() as { version: string; size: number }
+  expect(saved.version).not.toBe(file.version)
+  expect(await readFile(path, 'utf8')).toBe('\uFEFF# Title\r\n\r\nUpdated\r\n')
+
+  // Re-authorizing after a self-write preserves the exact token without revoking.
+  const renewed = await grantViewer({ ...linked(path), previous: file.token })
+  expect(renewed.token).toBe(file.token)
+  expect(renewed.version).toBe(saved.version)
+
+  // Stale version fails with 409 Conflict; explicit force overwrites cleanly.
+  const staleRes = await viewerStreams.request(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content: '# Stale\n',
+      expectedVersion: file.version,
+    }),
+  })
+  expect(staleRes.status).toBe(409)
+  expect(await readFile(path, 'utf8')).toBe('\uFEFF# Title\r\n\r\nUpdated\r\n')
+
+  const forceRes = await viewerStreams.request(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content: '# Forced\n',
+      expectedVersion: file.version,
+      force: true,
+    }),
+  })
+  expect(forceRes.status).toBe(200)
+  expect(await readFile(path, 'utf8')).toBe('\uFEFF# Forced\r\n')
+})
+
+test('full text read rejects oversized and invalid UTF-8 files, and write guards read-only files', async () => {
+  const large = join(project, 'huge.txt')
+  await writeFile(large, 'a'.repeat(VIEWER_EDIT_MAX_BYTES + 16))
+  const largeFile = await grantViewer(linked(large))
+  expect(largeFile.writable).toBe(false)
+  expect(largeFile.readonlyReason).toBe('too-large')
+  expect(
+    (await viewerStreams.request(`${VIEWER_PATH}${largeFile.token}/content?full=1`))
+      .status,
+  ).toBe(413)
+
+  const invalidUtf8 = join(project, 'bad.txt')
+  await writeFile(invalidUtf8, Buffer.from([0x68, 0x69, 0xff, 0x0a]))
+  const badFile = await grantViewer(linked(invalidUtf8))
+  expect(
+    (await viewerStreams.request(`${VIEWER_PATH}${badFile.token}/content?full=1`)).status,
+  ).toBe(422)
+
+  if (process.getuid?.() !== 0) {
+    const readonly = join(project, 'locked.txt')
+    await writeFile(readonly, 'locked\n')
+    await chmod(readonly, 0o444)
+    try {
+      const roFile = await grantViewer(linked(readonly))
+      expect(roFile.writable).toBe(false)
+      expect(roFile.readonlyReason).toBe('permissions')
+      const saveRes = await viewerStreams.request(`${VIEWER_PATH}${roFile.token}/content`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: 'hack', expectedVersion: roFile.version }),
+        })
+      expect(saveRes.status).toBe(403)
+    } finally {
+      await chmod(readonly, 0o644)
+    }
+  }
+})
+
+test('viewerMiddleware forwards same-origin PUT and blocks cross-origin or oversized writes', async () => {
+  let receivedBody = ''
+  const upstream = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      receivedBody = Buffer.concat(chunks).toString('utf8')
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ version: '2', size: receivedBody.length }))
+    })
+  })
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const upstreamPort = String((upstream.address() as { port: number }).port)
+
+  const mw = viewerMiddleware(upstreamPort)
+  const proxy = createServer((req, res) => mw(req, res, () => res.writeHead(404).end()))
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  const proxyPort = (proxy.address() as { port: number }).port
+  const baseUrl =
+    `http://127.0.0.1:${proxyPort}${VIEWER_PATH}${crypto.randomUUID()}/content`
+
+  try {
+    const ok = await fetch(baseUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'same-origin',
+        Origin: `http://127.0.0.1:${proxyPort}`,
+      },
+      body: JSON.stringify({ content: 'hello', expectedVersion: '1' }),
+    })
+    expect(ok.status).toBe(200)
+    expect(JSON.parse(receivedBody)).toEqual({ content: 'hello', expectedVersion: '1' })
+
+    const crossOrigin = await fetch(baseUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example',
+      },
+      body: JSON.stringify({ content: 'bad', expectedVersion: '1' }),
+    })
+    expect(crossOrigin.status).toBe(403)
+
+    const tooLarge = await fetch(baseUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+      body: 'x'.repeat(2 * 1024 * 1024 + 100),
+    })
+    expect(tooLarge.status).toBe(413)
+  } finally {
+    proxy.close()
+    upstream.close()
+  }
 })

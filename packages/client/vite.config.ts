@@ -92,6 +92,8 @@ export default defineConfig({
       '~': path.resolve(root, '../..'),
     },
     dedupe: [
+      '@codemirror/state',
+      '@codemirror/view',
       'prosemirror-changeset',
       'prosemirror-commands',
       'prosemirror-dropcursor',

@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SettingsAlert } from '@/components/ui/settings-alert'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
 import type { SidebarResize } from '@/components/ui/sidebar-resize'
@@ -48,6 +49,7 @@ export function RightSidebarPanel({
   const { state, epoch, image, clearFrame, send } = useBrowser(grant)
   const [intent, setIntent] = useState<RightSidebarSelectionIntent>()
   const [closing, setClosing] = useState<{ epoch: number; ids: string[] }>()
+  const [pendingCloseFileId, setPendingCloseFileId] = useState<string | null>(null)
   const idPrefix = useId()
 
   const browserControl = grant?.access === 'control'
@@ -74,9 +76,27 @@ export function RightSidebarPanel({
 
   const files = useFileTabs(activate)
   const cancelOpen = files.cancel
-  const fileIds = canView ? files.tabs.map(tab => tab.id) : emptyIds
-  const canOpenNewTab = canView || canStartSideChat || (connected && browserControl)
-  const showTabBar = canView || canStartSideChat || connected || sideChatTabs.length > 0
+
+  const visibleFiles = useMemo(
+    () =>
+      canView
+        ? files.tabs
+        : files.tabs.filter((tab) => tab.source === 'attachment'),
+    [canView, files.tabs],
+  )
+  const fileIds = useMemo(
+    () => visibleFiles.map((tab) => tab.id),
+    [visibleFiles],
+  )
+
+  const canOpenNewTab = canView
+    || canStartSideChat
+    || (connected && browserControl)
+  const showTabBar = canView
+    || canStartSideChat
+    || connected
+    || sideChatTabs.length > 0
+    || visibleFiles.length > 0
 
   const selected = resolveRightSidebarTab({
     connected,
@@ -87,7 +107,11 @@ export function RightSidebarPanel({
     intent,
     canOpenNewTab,
   })
-  const activeFile = files.tabs.find(tab => tab.id === selected)
+
+  const activeFile = visibleFiles.find((tab) => tab.id === selected)
+  const pendingCloseFile = pendingCloseFileId
+    ? visibleFiles.find((tab) => tab.id === pendingCloseFileId)
+    : undefined
   const draft = canOpenNewTab && selected === 'new'
   const activeSideChatId = sideChatIdFromTab(selected)
   const activeBrowserTab = connected
@@ -134,6 +158,7 @@ export function RightSidebarPanel({
       serverSelected: currentServerSelected,
       connected: isConnected,
     } = latestRef.current
+
     cancelOpen()
     const isSideChat = sideChatIdFromTab(value) !== null
     const isNonBrowser = value === 'session' || value === 'new' || isSideChat
@@ -164,6 +189,7 @@ export function RightSidebarPanel({
       canOpenNewTab: allowNew,
     } = latestRef.current
     const tabId = sideChatTabId(sessionId)
+
     if (currentSelected === tabId) {
       const next = nextTabAfterSideChatClose(
         currentSideChatIds,
@@ -178,10 +204,9 @@ export function RightSidebarPanel({
         && next !== 'new'
         && !next.startsWith('file:')
         && sideChatIdFromTab(next) === null
-      ) {
-        send({ action: 'select', tabId: next })
-      }
+      ) send({ action: 'select', tabId: next })
     }
+
     closeSideChatTab?.(sessionId)
   }, [closeSideChatTab, send])
 
@@ -193,11 +218,13 @@ export function RightSidebarPanel({
       visibleTabs: currentBrowserTabs,
       canOpenNewTab: allowNew,
     } = latestRef.current
+
     setClosing((current) => {
       const base = current?.epoch === epoch ? current.ids : []
       const live = base.filter((id) => tabs.some((tab) => tab.id === id))
       return { epoch, ids: live.includes(tabId) ? live : [...live, tabId] }
     })
+
     if (tabId === currentSelected) {
       const target = nextTabAfterBrowserClose(
         currentBrowserTabs,
@@ -208,12 +235,14 @@ export function RightSidebarPanel({
       )
       if (target) setIntent({ base: currentServerSelected, target })
     }
+
     send({ action: 'close', tabId })
   }, [epoch, tabs, send])
 
   // Register imperative bridge so /btw, Branch menu, and message chips can open side chats.
   useEffect(() => {
     if (!registerSidebarHost) return
+
     registerSidebarHost({
       openTab: (tabId) => {
         reveal()
@@ -241,6 +270,7 @@ export function RightSidebarPanel({
         setIntent({ base: currentServerSelected, target: next })
       },
     })
+
     return () => registerSidebarHost(null)
   }, [registerSidebarHost, reveal, select])
 
@@ -249,16 +279,22 @@ export function RightSidebarPanel({
 
     function click(event: MouseEvent) {
       if (
-        event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
-        || event.shiftKey || event.altKey
+        event.defaultPrevented
+        || event.button !== 0
+        || event.ctrlKey
+        || event.metaKey
+        || event.shiftKey
+        || event.altKey
+        || !(event.target instanceof Element)
       ) return
-      if (!(event.target instanceof Element)) return
+
       const link = event.target.closest<HTMLAnchorElement>(
         '[data-slot="message-row"] a[href]:not([download])',
       )
       if (!link || link.closest('[data-attachment-name]')) return
       const url = browserUrl(link.getAttribute('href') ?? '')
       if (!url || url.href.length > 4096) return
+
       event.preventDefault()
       event.stopPropagation()
       open()
@@ -269,12 +305,30 @@ export function RightSidebarPanel({
     return () => document.removeEventListener('click', click, true)
   }, [browserControl, open, connected, send])
 
-  function closeFile(id: string) {
+  useEffect(() => {
+    if (!files.hasDirtyTabs) return
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [files.hasDirtyTabs])
+
+  function closeFileNow(id: string) {
     if (selected === id) {
       const index = fileIds.indexOf(id)
       select(fileIds[index - 1] ?? fileIds[index + 1] ?? 'session')
     }
     files.close(id)
+  }
+
+  function closeFile(id: string) {
+    const target = visibleFiles.find((tab) => tab.id === id)
+    if (target?.dirty) {
+      setPendingCloseFileId(id)
+      return
+    }
+    closeFileNow(id)
   }
 
   const content = <Sidebar.Content>{session}</Sidebar.Content>
@@ -292,7 +346,7 @@ export function RightSidebarPanel({
               <RightSidebarTabBar
                 idPrefix={idPrefix}
                 sideChats={sideChatTabs}
-                files={canView ? files.tabs : []}
+                files={visibleFiles}
                 onCloseFile={closeFile}
                 browserTabs={visibleTabs}
                 selected={selected}
@@ -350,7 +404,11 @@ export function RightSidebarPanel({
                   className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
                 >
                   <Suspense fallback={null}>
-                    <FilePanel key={activeFile.requestId} tab={activeFile} />
+                    <FilePanel
+                      key={activeFile.id}
+                      tab={activeFile}
+                      onDirtyChange={files.setDirty}
+                    />
                   </Suspense>
                 </div>
               )}
@@ -384,6 +442,21 @@ export function RightSidebarPanel({
                   />
                 </div>
               )}
+              <ConfirmDialog
+                open={pendingCloseFile !== undefined}
+                onOpenChange={(isOpen) => !isOpen && setPendingCloseFileId(null)}
+                variant='destructive'
+                title='Discard unsaved changes?'
+                description={pendingCloseFile
+                  ? `You have unsaved changes in ${pendingCloseFile.name} that will be lost.`
+                  : undefined}
+                confirmText='Discard'
+                cancelText='Keep editing'
+                onConfirm={() => {
+                  if (pendingCloseFile) closeFileNow(pendingCloseFile.id)
+                  setPendingCloseFileId(null)
+                }}
+              />
             </div>
           )
           : content}
