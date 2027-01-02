@@ -2,16 +2,19 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SettingsAlert } from '@/components/ui/settings-alert'
 import { Sidebar, useSidebar } from '@/components/ui/sidebar'
 import type { SidebarResize } from '@/components/ui/sidebar-resize'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useIsAdmin } from '@/hooks/chat/tools'
+import { useWorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { useIsDarkMode } from '@/hooks/theme'
 import { lazyWithPrefetch } from '@/lib/lazy'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { type BrowserColorScheme, browserUrl } from '@cv/core/browser'
+import type { FileTarget } from '@cv/core/workspace/viewer'
 import { type ReactNode, Suspense, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { BrowserPanel, type Grant, useBrowser } from './browser/browser-panel'
 import { sidebarPanelId, sidebarTabId, visibleBrowserTabs } from './browser/browser-tabs'
-import { useFileTabs } from './files/file-tabs'
+import { useFileTabs, useOpenFile } from './files/file-tabs'
 import { RightSidebarNewTab } from './right-sidebar-new-tab'
 import { RightSidebarTabBar } from './right-sidebar-tab-bar'
 import { nextTabAfterBrowserClose, nextTabAfterSideChatClose, resolveRightSidebarTab, type RightSidebarSelectionIntent } from './right-sidebar-tabs'
@@ -67,6 +70,20 @@ export function RightSidebarPanel({
     [sideChatTabs],
   )
   const canView = useIsAdmin()
+  const sessionId = useActiveSessionId() as Id<'sessions'> | null
+  const openFile = useOpenFile()
+
+  const fileIndex = useWorkspaceFileIndex(
+    openFile ? (sessionId ?? undefined) : undefined,
+    Boolean(openFile),
+  )
+  const openWorkspaceFile = useMemo(
+    () =>
+      openFile
+        ? (target: FileTarget) => openFile('link', target)
+        : undefined,
+    [openFile],
+  )
 
   const activate = useCallback((id: string) => {
     reveal()
@@ -393,6 +410,8 @@ export function RightSidebarPanel({
                     canStartSideChat={canStartSideChat}
                     browserControl={connected && browserControl}
                     sendBrowser={connected ? send : undefined}
+                    fileIndex={fileIndex}
+                    onOpenFile={openWorkspaceFile}
                   />
                 </div>
               )}
@@ -439,6 +458,8 @@ export function RightSidebarPanel({
                     send={send}
                     image={image}
                     clearFrame={clearFrame}
+                    fileIndex={fileIndex}
+                    onOpenFile={openWorkspaceFile}
                   />
                 </div>
               )}

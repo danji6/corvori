@@ -1,12 +1,7 @@
 /// <reference types="bun-types" />
+import { parseAddressFileQuery } from '@/lib/chat/address-file-query'
 import { filterMentions } from '@/lib/chat/file-mentions'
-import {
-  findMentions,
-  getActiveMention,
-  mentionToken,
-  normalizeMentionPath,
-  parseFileMentions,
-} from '@cv/core/mentions/parse'
+import { findMentions, getActiveMention, mentionToken, normalizeMentionPath, parseFileMentions } from '@cv/core/mentions/parse'
 import { describe, expect, test } from 'bun:test'
 
 describe('parseFileMentions', () => {
@@ -210,11 +205,94 @@ describe('filterMentions', () => {
     const matches = (query: string) =>
       filterMentions(scoped, query).map(({ path }) => path)
     expect(matches('')).toEqual([
-      'agent://', 'session://', 'workspace://', 'report.txt',
+      'agent://',
+      'session://',
+      'workspace://',
+      'report.txt',
     ])
     expect(matches('workspace:')[0]).toBe('workspace://')
     for (const prefix of ['agent://', 'session://', 'workspace://']) {
       expect(matches(`${prefix}rep`)).toEqual([`${prefix}report.txt`])
     }
+  })
+})
+
+describe('parseAddressFileQuery', () => {
+  test('activates only on % prefix in URL+file mode and ignores URLs and @', () => {
+    expect(parseAddressFileQuery('', false)).toBeNull()
+    expect(parseAddressFileQuery('https://example.com/@user', false)).toBeNull()
+    expect(parseAddressFileQuery('localhost:3000/foo%20bar', false)).toBeNull()
+    expect(parseAddressFileQuery('@', false)).toBeNull()
+    expect(parseAddressFileQuery('@src/app', false)).toBeNull()
+    expect(parseAddressFileQuery('%', false)).toEqual({ prefix: '%', query: '' })
+    expect(parseAddressFileQuery('%src/app', false)).toEqual({
+      prefix: '%',
+      query: 'src/app',
+    })
+    expect(parseAddressFileQuery('%packages/', false)).toEqual({
+      prefix: '%',
+      query: 'packages/',
+    })
+  })
+
+  test('accepts bare queries in files-only mode once text is entered', () => {
+    expect(parseAddressFileQuery('', true)).toBeNull()
+    expect(parseAddressFileQuery('   ', true)).toBeNull()
+    expect(parseAddressFileQuery('readme', true)).toEqual({
+      prefix: '',
+      query: 'readme',
+    })
+    expect(parseAddressFileQuery('%readme', true)).toEqual({
+      prefix: '%',
+      query: 'readme',
+    })
+  })
+
+  test('extracts optional line numbers and ranges without breaking scopes or quotes', () => {
+    expect(parseAddressFileQuery('%src/app.ts:14', false)).toEqual({
+      prefix: '%',
+      query: 'src/app.ts',
+      start: 14,
+      end: 14,
+    })
+    expect(parseAddressFileQuery('%src/app.ts:14-20', false)).toEqual({
+      prefix: '%',
+      query: 'src/app.ts',
+      start: 14,
+      end: 20,
+    })
+    expect(parseAddressFileQuery('%agent://notes.md:5-8', false)).toEqual({
+      prefix: '%',
+      query: 'agent://notes.md',
+      start: 5,
+      end: 8,
+    })
+    expect(parseAddressFileQuery('%agent://', false)).toEqual({
+      prefix: '%',
+      query: 'agent://',
+    })
+    expect(parseAddressFileQuery('%"my folder/file.md":3-4', false)).toEqual({
+      prefix: '%',
+      query: 'my folder/file.md',
+      start: 3,
+      end: 4,
+    })
+    expect(parseAddressFileQuery('%"my ', false)).toEqual({
+      prefix: '%',
+      query: 'my ',
+    })
+  })
+
+  test('flags invalid line numbers or inverted ranges', () => {
+    expect(parseAddressFileQuery('%src/app.ts:0', false)).toEqual({
+      prefix: '%',
+      query: 'src/app.ts',
+      invalidLine: true,
+    })
+    expect(parseAddressFileQuery('%src/app.ts:20-10', false)).toEqual({
+      prefix: '%',
+      query: 'src/app.ts',
+      invalidLine: true,
+    })
   })
 })

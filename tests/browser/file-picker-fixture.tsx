@@ -129,11 +129,26 @@ function createMockClient() {
     ) {
       const name = getFunctionName(reference)
 
+      if (name === 'actions/workspaces:listFiles') {
+        return {
+          files: [
+            'alpha/README.md',
+            'alpha/config.json',
+            'notes.txt',
+            'package.json',
+          ],
+          truncated: false,
+        }
+      }
+
       if (
         name === 'actions/workspaces:openLinkedFile'
         || name === 'actions/workspaces:openPickerFile'
       ) {
-        const path = String(args.path)
+        const rawPath = String(args.path)
+        const path = rawPath.startsWith('/')
+          ? rawPath
+          : `/workspace/${rawPath.replace(/^workspace:\/\//, '')}`
         const token = typeof args.previous === 'string'
           ? args.previous
           : crypto.randomUUID()

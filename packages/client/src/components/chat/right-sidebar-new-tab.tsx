@@ -2,7 +2,9 @@ import { FilePickerDialog } from '@/components/file-picker/file-picker-dialog'
 import { RippleButton } from '@/components/ui'
 import { FileTextIcon, MessagesSquareIcon } from '@/components/ui/icons'
 import { OverlayScrollArea } from '@/components/ui/overlay-scroll-area'
+import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import type { ViewerInput } from '@cv/core/browser'
+import type { FileTarget } from '@cv/core/workspace/viewer'
 import { useState } from 'react'
 import { useOpenFile } from './files/file-tabs'
 
@@ -14,12 +16,16 @@ type RightSidebarNewTabProps = {
   canStartSideChat: boolean
   browserControl: boolean
   sendBrowser?: (input: ViewerInput) => void
+  fileIndex?: WorkspaceFileIndex
+  onOpenFile?: (target: FileTarget) => void
 }
 
 export function RightSidebarNewTab({
   canStartSideChat,
   browserControl,
   sendBrowser,
+  fileIndex,
+  onOpenFile,
 }: RightSidebarNewTabProps) {
   const [picking, setPicking] = useState(false)
   const openFile = useOpenFile()
@@ -28,12 +34,22 @@ export function RightSidebarNewTab({
   const isCreating = sideChatCtx?.isCreating ?? false
   const startSideChat = sideChatCtx?.startSideChat
 
+  const canBrowse = Boolean(browserControl && sendBrowser)
+  const showAddressBar = canBrowse || Boolean(onOpenFile && fileIndex?.enabled)
+
   return (
     <OverlayScrollArea
       className='flex-1'
       contentClassName='mx-auto flex min-h-full w-full max-w-xl flex-col justify-center gap-6 px-5 py-8'
     >
-      {browserControl && sendBrowser && <AddressBar active send={sendBrowser} />}
+      {showAddressBar && (
+        <AddressBar
+          active
+          send={canBrowse ? sendBrowser : undefined}
+          fileIndex={fileIndex}
+          onOpenFile={onOpenFile}
+        />
+      )}
 
       <section aria-label='Open'>
         <div className='grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3'>

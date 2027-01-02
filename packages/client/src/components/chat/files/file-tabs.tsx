@@ -81,9 +81,14 @@ export function useOpenFile() {
   const hostRef = useContext(HostContext)
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
   const admin = useIsAdmin()
-  if (!hostRef || !sessionId || !admin) return
-  return (source: HostFileRequest['source'], target: FileTarget) =>
-    hostRef.current?.openHost({ sessionId, source, target })
+
+  const open = useCallback(
+    (source: HostFileRequest['source'], target: FileTarget) =>
+      hostRef?.current?.openHost({ sessionId: sessionId!, source, target }),
+    [hostRef, sessionId],
+  )
+
+  return hostRef && sessionId && admin ? open : undefined
 }
 
 /** Opens a chat text attachment inside the right-sidebar file pane for any session member. */

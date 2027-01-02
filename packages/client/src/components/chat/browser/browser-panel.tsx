@@ -1,11 +1,15 @@
 import { ArrowLeftIcon, ArrowRightIcon, RefreshCwIcon } from '@/components/ui/icons'
 import { Input } from '@/components/ui/input'
 import { RippleButton } from '@/components/ui/ripple-button'
+import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { api } from '@cv/convex/_generated/api'
 import { type BrowserState, type BrowserTabInfo, browserUrl, type ViewerInput } from '@cv/core/browser'
+import type { FileTarget } from '@cv/core/workspace/viewer'
 import { useAction } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { FileMentionPicker } from '../workspace/file-mention-picker'
+import { useAddressBarFiles } from './address-bar-files'
 import { BrowserViewportStatus, PendingOriginBanner } from './browser-status'
 import { browserPoint, connectBrowser, keyboardInput } from './connection'
 import { NativeSurface } from './native-surface'
@@ -92,6 +96,8 @@ type PanelProps = Pick<ReturnType<typeof useBrowser>, 'image' | 'send' | 'clearF
   grant: Grant
   state: BrowserState
   tab: BrowserTabInfo
+  fileIndex?: WorkspaceFileIndex
+  onOpenFile?: (target: FileTarget) => void
 }
 
 const minViewport = 100
@@ -142,7 +148,16 @@ function useViewportResize(
   }, [active, tabId, viewportRef])
 }
 
-export function BrowserPanel({ grant, state, tab, send, image, clearFrame }: PanelProps) {
+export function BrowserPanel({
+  grant,
+  state,
+  tab,
+  send,
+  image,
+  clearFrame,
+  fileIndex,
+  onOpenFile,
+}: PanelProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const ready = state.selected === tab.id
   const active = ready && grant.access === 'control'
@@ -159,7 +174,14 @@ export function BrowserPanel({ grant, state, tab, send, image, clearFrame }: Pan
 
   return (
     <section aria-label='Live browser' className='flex min-h-0 flex-1 flex-col gap-2 p-3'>
-      <AddressBar key={tab.id} state={addressState} active={active} send={send} />
+      <AddressBar
+        key={tab.id}
+        state={addressState}
+        active={active}
+        send={send}
+        fileIndex={fileIndex}
+        onOpenFile={onOpenFile}
+      />
       {pending && active && (
         <PendingOriginBanner
           origin={pending.origin}
@@ -197,14 +219,40 @@ export function BrowserPanel({ grant, state, tab, send, image, clearFrame }: Pan
   )
 }
 
-export function AddressBar(
-  { state, send, active }: Omit<Controls, 'state'> & { state?: BrowserState },
-) {
+export type AddressBarProps = {
+  state?: BrowserState
+  send?: Send
+  active: boolean
+  fileIndex?: WorkspaceFileIndex
+  onOpenFile?: (target: FileTarget) => void
+}
+
+export function AddressBar({
+  state,
+  send,
+  active,
+  fileIndex,
+  onOpenFile,
+}: AddressBarProps) {
   const [draft, setDraft] = useState<string>()
+  const formRef = useRef<HTMLFormElement>(null)
   const addressRef = useRef<HTMLInputElement>(null)
 
+  const canBrowse = Boolean(send)
+  const canOpenFile = Boolean(active && onOpenFile && fileIndex?.enabled)
+  const filesOnly = !canBrowse && canOpenFile
+
+  const files = useAddressBarFiles({
+    draft,
+    setDraft,
+    filesOnly,
+    enabled: canOpenFile,
+    fileIndex,
+    onOpenFile,
+  })
+
   useEffect(() => {
-    if (!state?.native) return
+    if (!state?.native || !send) return
     return window.corvori?.onBrowserShortcut(command => {
       if (command.token !== state.native) return
       if (command.action === 'open') return send({ action: 'open', url: command.url })
@@ -219,22 +267,31 @@ export function AddressBar(
     ['reload', RefreshCwIcon],
   ] as const
 
+  const placeholder = canBrowse && canOpenFile
+    ? 'Enter URL or %file'
+    : canBrowse
+    ? 'Enter URL'
+    : 'Open workspace file…'
+
   return (
     <form
+      ref={formRef}
       className={state
         ? 'flex min-w-0 shrink-0 items-center gap-1'
         : 'w-full'}
       onSubmit={event => {
         event.preventDefault()
+        const field = addressRef.current
+        if (field && files.submitQuery(field)) return
+        if (!send) return
         const address = (draft ?? state?.url ?? '').trim()
         if (!address) return
         const local = /^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(address)
         const prefix = local ? 'http://' : 'https://'
         const url = browserUrl(address.includes('://') ? address : prefix + address)
         if (!url || url.href.length > 4096) {
-          const field = event.currentTarget.querySelector('input')!
-          field.setCustomValidity('Enter a valid HTTP or HTTPS address.')
-          field.reportValidity()
+          field?.setCustomValidity('Enter a valid HTTP or HTTPS address.')
+          field?.reportValidity()
           return
         }
         send(
@@ -243,9 +300,10 @@ export function AddressBar(
             : { action: 'open', url: url.href },
         )
         setDraft(undefined)
+        files.reset()
       }}
     >
-      {state && controls.map(([action, Icon]) => (
+      {state && send && controls.map(([action, Icon]) => (
         <RippleButton
           key={action}
           aria-label={action}
@@ -258,24 +316,41 @@ export function AddressBar(
           <Icon />
         </RippleButton>
       ))}
-      <Input
-        ref={addressRef}
-        onFocus={event => event.currentTarget.select()}
-        autoFocus={!state}
-        size={state ? 'sm' : undefined}
-        aria-label={state ? 'Browser address' : 'New tab address'}
-        placeholder='Enter URL'
-        readOnly={!active}
-        value={draft ?? state?.url ?? ''}
-        onChange={event => {
-          event.currentTarget.setCustomValidity('')
-          setDraft(event.target.value)
-        }}
-        onBlur={event => {
-          event.currentTarget.setCustomValidity('')
-          setDraft(undefined)
-        }}
-      />
+      <div className='relative min-w-0 flex-1'>
+        <Input
+          ref={addressRef}
+          onFocus={event => {
+            event.currentTarget.select()
+            files.warmIndex()
+          }}
+          autoFocus={!state}
+          size={state ? 'sm' : undefined}
+          aria-label={state ? 'Browser address' : 'New tab address'}
+          placeholder={placeholder}
+          readOnly={!active}
+          value={draft ?? state?.url ?? ''}
+          onChange={event => {
+            event.currentTarget.setCustomValidity('')
+            setDraft(event.target.value)
+          }}
+          onKeyDown={files.handleKeyDown}
+          onBlur={event => {
+            if (formRef.current?.contains(event.relatedTarget)) return
+            event.currentTarget.setCustomValidity('')
+            setDraft(undefined)
+            files.reset()
+          }}
+        />
+        {files.open && (
+          <FileMentionPicker
+            placement='below'
+            matches={files.matches}
+            selectedIndex={files.selectedIndex}
+            onSelectedIndexChange={files.setSelectedIndex}
+            onSelect={entry => files.selectEntry(entry, 'activate')}
+          />
+        )}
+      </div>
     </form>
   )
 }

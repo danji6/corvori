@@ -6,6 +6,7 @@ import '@/globals.css'
 
 const client = {
   action: async () => (await fetch('/ticket')).json(),
+  watchQuery: () => ({ localQueryResult: () => null, onUpdate: () => () => {} }),
 } as unknown as ConvexReactClient
 
 export default function BrowserFixture() {

@@ -182,4 +182,31 @@ test('file pane edits code in CodeMirror, markdown in TipTap, and opens chat att
     'true',
   )
   await expect(page.locator('[data-slot="editor"]')).toContainText('Attached Doc')
+
+  // Open workspace files from the New Tab address bar via %file autocomplete and %path:line.
+  activeFile = 'readme'
+  await page.getByRole('button', { name: 'New tab' }).click()
+  const address = page.getByLabel('New tab address')
+  const picker = page.locator('[data-slot="file-mention-picker"]')
+  await address.fill('@')
+  await expect(picker).toHaveCount(0)
+  await address.fill('%')
+  await expect(picker).toBeVisible()
+  await expect(picker).toContainText('alpha/')
+  await expect(picker).toContainText('notes.txt')
+  await address.press('Enter')
+  await expect(address).toHaveValue('%alpha/')
+  await expect(picker).toContainText('README.md')
+  await address.press('ArrowDown')
+  await address.press('Enter')
+  await expect(readmeTab).toHaveAttribute('aria-selected', 'true')
+  await expect(tiptap).toContainText('Initial body')
+
+  activeFile = 'notes'
+  await page.getByRole('button', { name: 'New tab' }).click()
+  await address.fill('%notes.txt:2')
+  await address.press('Enter')
+  await expect(notesTab).toHaveAttribute('aria-selected', 'true')
+  await expect(highlight).toHaveCount(1)
+  await expect(highlight).toContainText('row 2')
 })

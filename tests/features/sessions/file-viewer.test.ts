@@ -46,7 +46,40 @@ test('only picker requests expand home paths returned by directory listings', ()
   const path = collapseHome(absolute)
   expect(viewerRequest.parse({ ...owner, path }).path).toBe(absolute)
   expect(viewerRequest.safeParse(linked(path)).success).toBe(false)
+  expect(viewerRequest.safeParse(linked('workspace://~/secret.txt')).success).toBe(false)
+  expect(viewerRequest.safeParse(linked('file:///etc/passwd')).success).toBe(false)
+  expect(viewerRequest.safeParse(linked('http://example.com')).success).toBe(false)
   expect(viewerRequest.safeParse({ ...owner, path: 'relative.ts' }).success).toBe(false)
+})
+
+test('link requests resolve workspace-relative and scoped paths within bounds', async () => {
+  const nested = join(project, 'src', 'app.ts')
+  await mkdir(join(project, 'src'), { recursive: true })
+  await writeFile(nested, 'export const ok = true\n')
+
+  const relFile = await grantViewer(linked('src/app.ts'))
+  expect(relFile.path).toBe(nested)
+
+  const scopedWorkspace = await grantViewer(linked('workspace://src/app.ts'))
+  expect(scopedWorkspace.path).toBe(nested)
+
+  const outside = join(root, 'outside.txt')
+  await writeFile(outside, 'secret')
+  await expect(grantViewer(linked('../outside.txt'))).rejects.toThrow()
+  await expect(grantViewer(linked('workspace://../outside.txt'))).rejects.toThrow()
+
+  const agentDir = join(root, 'agent-home')
+  await mkdir(agentDir, { recursive: true })
+  const agentNote = join(agentDir, 'notes.md')
+  await writeFile(agentNote, '# Agent Note\n')
+  const agentFile = await grantViewer({
+    ...linked('agent://notes.md'),
+    workspace: {
+      ...linked('agent://notes.md').workspace,
+      agentHome: { agentId: 'agent', ownerId: 'owner', path: agentDir, revision: 1 },
+    },
+  })
+  expect(agentFile.path).toBe(agentNote)
 })
 
 test('link permissions are independent of picker grants and symlinks', async () => {

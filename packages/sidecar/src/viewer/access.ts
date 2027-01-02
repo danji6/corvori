@@ -1,5 +1,6 @@
 import { hasMp4Signature, hasWebmSignature } from '@cv/core/attachment-video'
 import { detectLineEnding, normalizeToLf, restoreLineEndings, stripBom } from '@cv/core/workspace/edit'
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import { VIEWER_EDIT_MAX_BYTES, type ViewerDocument, type ViewerFile, type ViewerReadonlyReason, type ViewerSaveResult } from '@cv/core/workspace/viewer'
 import { type BigIntStats, constants } from 'node:fs'
 import { access, type FileHandle, lstat, open, realpath } from 'node:fs/promises'
@@ -12,7 +13,20 @@ import { resolveToolPath } from '../mcp/workspace/access'
 import { withFilesystemOperation, workspaceContextSchema } from '../mcp/workspace/context'
 import { assertFileContentAccess } from '../mcp/workspace/file-access'
 import { expandHome } from '../mcp/workspace/paths'
+import { resolveAlias } from '../mcp/workspace/resolve-aliases'
 import { requireWorkspace } from '../mcp/workspace/resolve-workspace'
+
+/** Accepts absolute, workspace-relative, or scoped (`workspace://`, `agent://`, `session://`) paths while rejecting `~` home expansion and arbitrary URI schemes. */
+function isAllowedLinkPath(value: string): boolean {
+  if (!value || value.includes('\0')) return false
+  if (isScopedPath(value)) {
+    const rest = value.slice(value.indexOf('://') + 3)
+    return Boolean(rest) && !/^~(?:[\\/]|$)/.test(rest)
+  }
+  if (/^~(?:[\\/]|$)/.test(value)) return false
+  if (isAbsolute(value)) return true
+  return !/^[a-z][a-z\d+.-]*:\/\//i.test(value)
+}
 
 const viewerBase = z.object({
   sessionId: z.string(),
@@ -28,7 +42,7 @@ export const viewerRequest = z.discriminatedUnion('source', [
   }),
   viewerBase.extend({
     source: z.literal('link'),
-    path: z.string().refine(isAbsolute),
+    path: z.string().refine(isAllowedLinkPath),
     workspace: workspaceContextSchema,
   }),
 ])
@@ -56,6 +70,15 @@ export async function authorizedPath(input: ViewerRequest) {
     return absolutePath
   }
   const { workspace } = input
+  if (isScopedPath(path)) {
+    const { selected, target } = await resolveAlias(
+      { sessionId, workspaceId: workspace.workspaceId, workspace },
+      path,
+    )
+    if (target.forbidden) throw new Error('This file requires explicit approval.')
+    await assertFileContentAccess({ sessionId, workspace: selected }, target)
+    return target.absolutePath
+  }
   const scope = await requireWorkspace(sessionId, workspace.workspaceId, workspace)
   const target = await resolveToolPath(scope.root, path, [], scope.roots)
   if (target.forbidden) throw new Error('This file requires explicit approval.')

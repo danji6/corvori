@@ -1,13 +1,16 @@
 import { Command } from '@/components/ui/command'
-import type { MentionEntry } from '@/lib/chat/file-mentions'
-import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import { FileIcon, FolderIcon } from '@/components/ui/icons'
+import type { MentionEntry } from '@/lib/chat/file-mentions'
+import { cn } from '@/lib/utils'
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
 
 export type FileMentionPickerProps = {
   matches: MentionEntry[]
   selectedIndex: number
   onSelectedIndexChange: (index: number) => void
   onSelect: (entry: MentionEntry) => void
+  placement?: 'above' | 'below'
+  className?: string
 }
 
 export function FileMentionPicker({
@@ -15,6 +18,8 @@ export function FileMentionPicker({
   selectedIndex,
   onSelectedIndexChange,
   onSelect,
+  placement = 'above',
+  className,
 }: FileMentionPickerProps) {
   if (matches.length === 0) return null
 
@@ -22,8 +27,13 @@ export function FileMentionPicker({
 
   return (
     <div
-      data-slot="file-mention-picker"
-      className="bg-m3-surface-container-low absolute right-0 bottom-full left-0 mb-1 max-h-72 overflow-hidden rounded-xl border shadow-lg"
+      data-slot='file-mention-picker'
+      onMouseDown={(event) => event.preventDefault()}
+      className={cn(
+        'bg-m3-surface-container-low absolute right-0 left-0 z-50 max-h-72 overflow-hidden rounded-xl border shadow-lg',
+        placement === 'below' ? 'top-full mt-1' : 'bottom-full mb-1',
+        className,
+      )}
     >
       <Command
         shouldFilter={false}
@@ -39,17 +49,15 @@ export function FileMentionPicker({
               key={entry.path}
               value={entry.path}
               onSelect={() => onSelect(entry)}
-              className="flex items-center gap-2 rounded-lg px-3 py-2"
+              className='flex items-center gap-2 rounded-lg px-3 py-2'
             >
-              {entry.isDir ? (
-                <FolderIcon className="text-muted-foreground size-4 shrink-0" />
-              ) : (
-                <FileIcon className="text-muted-foreground size-4 shrink-0" />
-              )}
-              <span className="truncate font-mono text-sm">
+              {entry.isDir
+                ? <FolderIcon className='text-muted-foreground size-4 shrink-0' />
+                : <FileIcon className='text-muted-foreground size-4 shrink-0' />}
+              <span className='truncate font-mono text-sm'>
                 {basename(entry.path)}
               </span>
-              <span className="text-muted-foreground truncate text-xs">
+              <span className='text-muted-foreground truncate text-xs'>
                 {dirname(entry.path)}
               </span>
             </Command.CommandItem>
